@@ -1,0 +1,59 @@
+package com.example.jaasremote.domain.model
+
+enum class ProtocolType {
+    AUTO,
+    MILINK,
+    ANDROID_TV_REMOTE_V2,
+}
+
+enum class ActiveProtocol(val displayName: String, val shortLabel: String) {
+    MILINK("Xiaomi MiLink (TCP 6091)", "MiLink"),
+    ANDROID_TV_REMOTE_V2("Android TV Remote v2 (TLS 6466)", "ATV v2"),
+}
+
+enum class UiStyle {
+    CLASSIC,
+    LIQUID_GLASS,
+}
+
+data class TvDevice(
+    val id: String,
+    val name: String,
+    val host: String,
+    val model: String = "MIBOX4",
+    val preferredProtocol: ProtocolType = ProtocolType.AUTO,
+    val miLinkPort: Int = DEFAULT_MILINK_PORT,
+    val remotePort: Int = DEFAULT_REMOTE_PORT,
+    val pairingPort: Int = DEFAULT_PAIRING_PORT,
+    val isPaired: Boolean = false,
+    val lastConnectedProtocol: ActiveProtocol? = null,
+    val lastConnectedAtMs: Long = 0L,
+) {
+    companion object {
+        const val DEFAULT_MILINK_PORT = 6091
+        const val DEFAULT_REMOTE_PORT = 6466
+        const val DEFAULT_PAIRING_PORT = 6467
+    }
+}
+
+data class DiscoveredDevice(
+    val id: String,
+    val name: String,
+    val host: String,
+    val model: String,
+    val supportsMiLink: Boolean,
+    val supportsAndroidTvRemoteV2: Boolean,
+    val source: String,
+)
+
+data class AppSettings(
+    val selectedDeviceId: String? = null,
+    val uiStyle: UiStyle = UiStyle.CLASSIC,
+    val autoConnect: Boolean = true,
+    val autoReconnect: Boolean = true,
+    val vibrationEnabled: Boolean = true,
+    val keepScreenOn: Boolean = false,
+    val touchpadSensitivity: Float = 1.0f,
+    val showFavoriteAppsStrip: Boolean = true,
+    val activeProfileId: String = RemoteProfile.ID_STANDARD,
+)

@@ -1,0 +1,821 @@
+package com.example.jaasremote.ui.screens.customize
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SettingsRemote
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.jaasremote.domain.model.BuiltInButtonId
+import com.example.jaasremote.domain.model.CustomButtonDefinition
+import com.example.jaasremote.domain.model.RemoteBackgroundStyle
+import com.example.jaasremote.domain.model.RemoteCustomizationConfig
+import com.example.jaasremote.domain.model.RemoteLayoutPreset
+import com.example.jaasremote.domain.model.RemoteProfile
+import com.example.jaasremote.domain.model.UiStyle
+import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.jaasremote.ui.components.resolveCustomButtonIcon
+import com.example.ui.theme.AmoledBlack
+import com.example.ui.theme.ClassicButtonBorder
+import com.example.ui.theme.ClassicButtonSurface
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.PowerCoral
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun RemoteCustomizationScreen(
+    onBack: () -> Unit,
+    onOpenLayoutEditor: () -> Unit,
+    viewModel: RemoteCustomizationViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val profile = uiState.activeProfile
+    val cfg = profile.customization
+    val accent = parseAccentColor(cfg.accentColorHex, ElectricCyan)
+
+    var showCreateProfile by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<RemoteProfile?>(null) }
+    var deleteProfileTarget by remember { mutableStateOf<RemoteProfile?>(null) }
+    var editingButton by remember { mutableStateOf<CustomButtonDefinition?>(null) }
+    var showNewButtonDialog by remember { mutableStateOf(false) }
+    var deleteButtonTarget by remember { mutableStateOf<CustomButtonDefinition?>(null) }
+    var confirmResetLayout by remember { mutableStateOf(false) }
+    var confirmResetButtons by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { msg ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    Scaffold(
+        containerColor = AmoledBlack,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = ObsidianSurface,
+                    contentColor = TextPrimary,
+                    actionColor = accent,
+                    shape = RoundedCornerShape(16.dp),
+                )
+            }
+        },
+    ) { _ ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AmoledBlack)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ClassicButtonSurface)
+                            .testTag("customize_back_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back_nav), tint = TextPrimary)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.p4_customize_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = onOpenLayoutEditor,
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = AmoledBlack),
+                        modifier = Modifier.height(48.dp).testTag("open_layout_editor_button"),
+                    ) {
+                        Icon(Icons.Rounded.DashboardCustomize, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit Layout")
+                    }
+                }
+
+                // === REMOTE PROFILES (P4.4) ===
+                CustomizeSectionLabel("Remote Profiles")
+                CardBox {
+                    uiState.profiles.forEachIndexed { idx, p ->
+                        val isActive = p.id == profile.id
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isActive) accent.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable { viewModel.selectProfile(p.id) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("profile_row_${p.id}"),
+                        ) {
+                            Icon(
+                                imageVector = if (isActive) Icons.Rounded.CheckCircle else Icons.Rounded.SettingsRemote,
+                                contentDescription = null,
+                                tint = if (isActive) accent else TextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = buildString {
+                                        append(if (p.uiStyle == UiStyle.LIQUID_GLASS) "Liquid Glass" else "Classic AMOLED")
+                                        if (p.isDefault) append(" · Default")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isActive) accent else TextSecondary,
+                                )
+                            }
+                            IconButton(onClick = { viewModel.setDefaultProfile(p.id) }) {
+                                Icon(
+                                    Icons.Rounded.Star,
+                                    contentDescription = "Set default",
+                                    tint = if (p.isDefault) accent else TextSecondary.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            IconButton(onClick = { viewModel.duplicateProfile(p.id, "${p.name} Copy") }) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate profile", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { renameTarget = p }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Rename profile", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            }
+                            if (p.id != RemoteProfile.ID_STANDARD) {
+                                IconButton(onClick = { deleteProfileTarget = p }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete profile", tint = PowerCoral, modifier = Modifier.size(19.dp))
+                                }
+                            }
+                        }
+                        if (idx < uiState.profiles.lastIndex) HorizontalDivider(color = ClassicButtonBorder)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = { showCreateProfile = true },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("create_profile_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("New Profile")
+                    }
+                }
+
+                // === LAYOUT PRESET & THEME STYLE (P4.1 & P4.7) ===
+                CustomizeSectionLabel("Theme & Layout Preset")
+                CardBox {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SelectableChip(
+                            label = "Classic AMOLED",
+                            selected = profile.uiStyle == UiStyle.CLASSIC,
+                            accent = accent,
+                            onClick = { viewModel.setUiStyle(UiStyle.CLASSIC) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        SelectableChip(
+                            label = "Liquid Glass",
+                            selected = profile.uiStyle == UiStyle.LIQUID_GLASS,
+                            accent = accent,
+                            onClick = { viewModel.setUiStyle(UiStyle.LIQUID_GLASS) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RemoteLayoutPreset.entries.forEach { preset ->
+                            SelectableChip(
+                                label = preset.label,
+                                selected = cfg.layoutPreset == preset,
+                                accent = accent,
+                                onClick = { viewModel.applyLayoutPreset(preset) },
+                                modifier = Modifier.testTag("preset_${preset.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+
+                // === BACKGROUND & ACCENT COLOR ===
+                CustomizeSectionLabel("Background & Accent Color")
+                CardBox {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RemoteBackgroundStyle.entries.forEach { bg ->
+                            SelectableChip(
+                                label = bg.label,
+                                selected = cfg.backgroundStyle == bg,
+                                accent = accent,
+                                onClick = { viewModel.updateCustomization { it.copy(backgroundStyle = bg) } },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        RemoteCustomizationConfig.ACCENT_PRESETS.forEach { (name, hex) ->
+                            val swatch = parseAccentColor(hex)
+                            val active = cfg.accentColorHex.equals(hex, ignoreCase = true)
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .border(if (active) 2.5.dp else 1.dp, if (active) Color.White else ClassicButtonBorder, CircleShape)
+                                    .padding(6.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .clickable { viewModel.updateCustomization { it.copy(accentColorHex = hex) } }
+                                    .testTag("accent_${name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+
+                // === SIZING, GLASS BLUR & GLOW SLIDERS ===
+                CustomizeSectionLabel("Dimensions & Liquid Glass Optics")
+                CardBox {
+                    TuneSlider(
+                        label = "Button Size",
+                        valueText = "${(cfg.buttonSizeScale * 100).toInt()}%",
+                        value = cfg.buttonSizeScale,
+                        range = 0.80f..1.30f,
+                        accent = accent,
+                        onValueChange = { v -> viewModel.updateCustomization { it.copy(buttonSizeScale = v) } },
+                    )
+                    TuneSlider(
+                        label = "Button Spacing",
+                        valueText = "${cfg.buttonSpacingDp} dp",
+                        value = cfg.buttonSpacingDp.toFloat(),
+                        range = 6f..20f,
+                        accent = accent,
+                        onValueChange = { v -> viewModel.updateCustomization { it.copy(buttonSpacingDp = v.toInt()) } },
+                    )
+                    TuneSlider(
+                        label = "Corner Radius",
+                        valueText = "${cfg.cornerRadiusDp} dp",
+                        value = cfg.cornerRadiusDp.toFloat(),
+                        range = 8f..32f,
+                        accent = accent,
+                        onValueChange = { v -> viewModel.updateCustomization { it.copy(cornerRadiusDp = v.toInt()) } },
+                    )
+                    TuneSlider(
+                        label = "Icon Size",
+                        valueText = "${(cfg.iconSizeScale * 100).toInt()}%",
+                        value = cfg.iconSizeScale,
+                        range = 0.80f..1.30f,
+                        accent = accent,
+                        onValueChange = { v -> viewModel.updateCustomization { it.copy(iconSizeScale = v) } },
+                    )
+                    TuneSlider(
+                        label = "Glass Transparency",
+                        valueText = "${(cfg.buttonTransparency * 100).toInt()}%",
+                        value = cfg.buttonTransparency,
+                        range = 0.15f..0.90f,
+                        accent = accent,
+                        onValueChange = { v -> viewModel.updateCustomization { it.copy(buttonTransparency = v) } },
+                    )
+                    TuneSlider(
+                        label = "Glass Blur Intensity",
+                        valueText = "${cfg.glassBlurDp} dp",
+                        value = cfg.glassBlurDp.toFloat(),
+                        range = 8f..36f,
+                        accent = accent,
+                        onValueChange = { v -> viewModel.updateCustomization { it.copy(glassBlurDp = v.toInt()) } },
+                    )
+                    TuneSlider(
+                        label = "Button Glow Intensity",
+                        valueText = "${(cfg.glowIntensity * 100).toInt()}%",
+                        value = cfg.glowIntensity,
+                        range = 0f..1f,
+                        accent = accent,
+                        onValueChange = { v -> viewModel.updateCustomization { it.copy(glowIntensity = v) } },
+                    )
+                    ToggleLine(
+                        label = "Show Button Labels",
+                        checked = cfg.showLabels,
+                        accent = accent,
+                        onCheckedChange = { checked -> viewModel.updateCustomization { it.copy(showLabels = checked) } },
+                    )
+                }
+
+                // === BUTTON GROUPS & INDIVIDUAL VISIBILITY ===
+                CustomizeSectionLabel("Button Groups & Visibility")
+                CardBox {
+                    ToggleLine(
+                        label = "D-Pad Wheel Group",
+                        checked = cfg.dpadEnabled,
+                        accent = accent,
+                        onCheckedChange = { v -> viewModel.updateCustomization { it.copy(dpadEnabled = v, layoutPreset = RemoteLayoutPreset.CUSTOM) } },
+                    )
+                    ToggleLine(
+                        label = "Navigation Row (Back · Home · Voice)",
+                        checked = cfg.navRowEnabled,
+                        accent = accent,
+                        onCheckedChange = { v -> viewModel.updateCustomization { it.copy(navRowEnabled = v, layoutPreset = RemoteLayoutPreset.CUSTOM) } },
+                    )
+                    ToggleLine(
+                        label = "Audio Row (Mute · Play · Volume)",
+                        checked = cfg.audioRowEnabled,
+                        accent = accent,
+                        onCheckedChange = { v -> viewModel.updateCustomization { it.copy(audioRowEnabled = v, layoutPreset = RemoteLayoutPreset.CUSTOM) } },
+                    )
+                    HorizontalDivider(color = ClassicButtonBorder)
+                    BuiltInButtonId.entries.forEach { btnId ->
+                        ToggleLine(
+                            label = btnId.label,
+                            checked = btnId !in cfg.hiddenButtons,
+                            accent = accent,
+                            onCheckedChange = { viewModel.toggleButtonVisibility(btnId) },
+                        )
+                    }
+                }
+
+                // === CUSTOM BUTTON BUILDER (P4.2) ===
+                CustomizeSectionLabel("Custom Buttons (${uiState.customButtons.size})")
+                CardBox {
+                    if (uiState.customButtons.isEmpty()) {
+                        Text(
+                            "Create custom shortcut buttons wired directly to real TV actions or Favourite Apps.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    } else {
+                        uiState.customButtons.forEachIndexed { idx, btn ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                val btnColor = parseAccentColor(btn.colorHex, accent)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(btnColor.copy(alpha = 0.18f))
+                                        .border(1.dp, btnColor.copy(alpha = 0.55f), CircleShape),
+                                ) {
+                                    Icon(resolveCustomButtonIcon(btn.icon), contentDescription = null, tint = btnColor, modifier = Modifier.size(20.dp))
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(btn.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "Tap: ${btn.tapAction.label}" + if (btn.longPressAction.name != "NONE") " · Hold: ${btn.longPressAction.label}" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.moveCustomButton(btn.id, -1) }) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { viewModel.moveCustomButton(btn.id, 1) }) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { viewModel.duplicateCustomButton(btn) }) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { editingButton = btn }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = accent, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { deleteButtonTarget = btn }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = PowerCoral, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (idx < uiState.customButtons.lastIndex) HorizontalDivider(color = ClassicButtonBorder)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { showNewButtonDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = AmoledBlack),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("add_custom_button"),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Button")
+                        }
+                        if (uiState.customButtons.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { confirmResetButtons = true },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = PowerCoral),
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Text("Reset")
+                            }
+                        }
+                    }
+                }
+
+                // === SAMSUNG QUICK PANEL TILE INSTRUCTIONS (P4.6) ===
+                CustomizeSectionLabel("Samsung Quick Settings Tile")
+                CardBox {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add JAAS Remote to Quick Panel", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    }
+                    Text(
+                        stringResource(R.string.p4_tile_instructions),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+
+                // === RESTORE DEFAULT LAYOUT ===
+                OutlinedButton(
+                    onClick = { confirmResetLayout = true },
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("restore_default_layout_button"),
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Restore Default Layout for ${profile.name}")
+                }
+
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+
+    if (showCreateProfile) {
+        ProfileNameDialog(
+            title = "New Remote Profile",
+            initialName = "",
+            showCopyToggle = true,
+            onConfirm = { name, copyCurrent ->
+                showCreateProfile = false
+                viewModel.createProfile(name, copyCurrent)
+            },
+            onDismiss = { showCreateProfile = false },
+        )
+    }
+
+    renameTarget?.let { target ->
+        ProfileNameDialog(
+            title = "Rename Profile",
+            initialName = target.name,
+            showCopyToggle = false,
+            onConfirm = { name, _ ->
+                renameTarget = null
+                viewModel.renameProfile(target.id, name)
+            },
+            onDismiss = { renameTarget = null },
+        )
+    }
+
+    deleteProfileTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteProfileTarget = null },
+            containerColor = ObsidianSurface,
+            title = { Text("Delete \"${target.name}\"?", color = TextPrimary) },
+            text = { Text("This deletes the profile and its custom buttons. Your TV connection and P3 App Library stay untouched.", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteProfileTarget = null
+                        viewModel.deleteProfile(target.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PowerCoral, contentColor = AmoledBlack),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteProfileTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showNewButtonDialog || editingButton != null) {
+        CustomButtonEditorDialog(
+            profileId = profile.id,
+            existing = editingButton,
+            favoriteApps = uiState.tvApps,
+            onSave = { btn ->
+                viewModel.saveCustomButton(btn)
+                showNewButtonDialog = false
+                editingButton = null
+            },
+            onDelete = if (editingButton != null) { btn ->
+                viewModel.deleteCustomButton(btn)
+                editingButton = null
+            } else null,
+            onDismiss = {
+                showNewButtonDialog = false
+                editingButton = null
+            },
+        )
+    }
+
+    deleteButtonTarget?.let { btn ->
+        AlertDialog(
+            onDismissRequest = { deleteButtonTarget = null },
+            containerColor = ObsidianSurface,
+            title = { Text("Delete \"${btn.name}\"?", color = TextPrimary) },
+            text = { Text("Remove this custom button from ${profile.name}?", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteButtonTarget = null
+                        viewModel.deleteCustomButton(btn)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PowerCoral, contentColor = AmoledBlack),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteButtonTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (confirmResetLayout) {
+        AlertDialog(
+            onDismissRequest = { confirmResetLayout = false },
+            containerColor = ObsidianSurface,
+            title = { Text("Restore Default Layout?", color = TextPrimary) },
+            text = { Text("All built-in button visibility, order, sizing, and optics for \"${profile.name}\" will reset to defaults.", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmResetLayout = false
+                        viewModel.restoreDefaultLayout()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = AmoledBlack),
+                ) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetLayout = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (confirmResetButtons) {
+        AlertDialog(
+            onDismissRequest = { confirmResetButtons = false },
+            containerColor = ObsidianSurface,
+            title = { Text("Reset Custom Buttons?", color = TextPrimary) },
+            text = { Text("Remove all custom buttons created in \"${profile.name}\"?", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmResetButtons = false
+                        viewModel.resetCustomButtons()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PowerCoral, contentColor = AmoledBlack),
+                ) { Text("Reset All") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetButtons = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CustomizeSectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = TextSecondary,
+        modifier = Modifier.padding(start = 4.dp),
+    )
+}
+
+@Composable
+private fun CardBox(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(ObsidianSurface)
+            .border(1.dp, ClassicButtonBorder, RoundedCornerShape(22.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SelectableChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) accent.copy(alpha = 0.20f) else ClassicButtonSurface)
+            .border(1.dp, if (selected) accent else ClassicButtonBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) accent else TextPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun TuneSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    accent: Color,
+    onValueChange: (Float) -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+            Text(valueText, style = MaterialTheme.typography.labelMedium, color = accent)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun ToggleLine(
+    label: String,
+    checked: Boolean,
+    accent: Color,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = AmoledBlack,
+                checkedTrackColor = accent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun ProfileNameDialog(
+    title: String,
+    initialName: String,
+    showCopyToggle: Boolean,
+    onConfirm: (name: String, copyCurrent: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var copyCurrent by rememberSaveable { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = { Text(title, color = TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(40) },
+                    label = { Text("Profile name") },
+                    placeholder = { Text("e.g. Movie Night") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("profile_name_input"),
+                )
+                if (showCopyToggle) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth().clickable { copyCurrent = !copyCurrent },
+                    ) {
+                        Text("Copy active profile layout", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        Switch(checked = copyCurrent, onCheckedChange = { copyCurrent = it })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name.trim().ifBlank { "Custom Profile" }, copyCurrent) },
+                colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = AmoledBlack),
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}

@@ -1,0 +1,133 @@
+package com.example.jaasremote.ui.screens.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.jaasremote.data.repository.TvRepository
+import com.example.jaasremote.domain.model.AppSettings
+import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.ProtocolType
+import com.example.jaasremote.domain.model.TvDevice
+import com.example.jaasremote.domain.model.UiStyle
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class SettingsUiState(
+    val settings: AppSettings = AppSettings(),
+    val selectedDevice: TvDevice? = null,
+    val connectionState: ConnectionState = ConnectionState.Disconnected,
+    val statusNote: String? = null,
+    val isTesting: Boolean = false,
+)
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val repository: TvRepository,
+) : ViewModel() {
+
+    private val _statusNote = MutableStateFlow<String?>(null)
+    private val _isTesting = MutableStateFlow(false)
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        repository.settings,
+        repository.selectedDevice,
+        repository.connectionState,
+        _statusNote,
+        _isTesting,
+    ) { settings, selected, connState, note, testing ->
+        SettingsUiState(
+            settings = settings,
+            selectedDevice = selected,
+            connectionState = connState,
+            statusNote = note,
+            isTesting = testing,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SettingsUiState(),
+    )
+
+    fun setUiStyle(style: UiStyle) {
+        viewModelScope.launch { repository.setUiStyle(style) }
+    }
+
+    fun setAutoConnect(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoConnect(enabled) }
+    }
+
+    fun setAutoReconnect(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoReconnect(enabled) }
+    }
+
+    fun setVibration(enabled: Boolean) {
+        viewModelScope.launch { repository.setVibrationEnabled(enabled) }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { repository.setKeepScreenOn(enabled) }
+    }
+
+    fun setShowFavoriteAppsStrip(enabled: Boolean) {
+        viewModelScope.launch { repository.setShowFavoriteAppsStrip(enabled) }
+    }
+
+    fun setProtocolPreference(protocolType: ProtocolType) {
+        val device = uiState.value.selectedDevice ?: return
+        viewModelScope.launch {
+            _statusNote.value = "Switching method to ${protocolType.name}…"
+            repository.updateProtocolPreference(device.id, protocolType, device)
+        }
+    }
+
+    fun testConnection() {
+        val device = uiState.value.selectedDevice
+        if (device == null) {
+            _statusNote.value = "No TV selected to test."
+            return
+        }
+        viewModelScope.launch {
+            _isTesting.value = true
+            val probe = repository.probeHost(device.host)
+            val pingMs = if (uiState.value.connectionState.isConnected) {
+                repository.pingActive().getOrNull()
+            } else null
+            _isTesting.value = false
+            _statusNote.value = buildString {
+                if (probe.isAnyOpen) {
+                    append("Ports reachable: ${probe.summary()}")
+                } else {
+                    append("No remote ports responded at ${device.host}.")
+                }
+                if (pingMs != null) {
+                    append(" · Live ping ${pingMs}ms")
+                }
+            }
+        }
+    }
+
+    fun disconnect() {
+        viewModelScope.launch {
+            repository.disconnect()
+            _statusNote.value = "Disconnected from TV."
+        }
+    }
+
+    fun reconnect() {
+        repository.reconnect()
+        _statusNote.value = "Reconnecting…"
+    }
+
+    fun forgetSelectedDevice() {
+        val device = uiState.value.selectedDevice ?: return
+        viewModelScope.launch {
+            repository.forgetDevice(device.id)
+            _statusNote.value = "Removed ${device.name} and cleared its saved trust certificate."
+        }
+    }
+}

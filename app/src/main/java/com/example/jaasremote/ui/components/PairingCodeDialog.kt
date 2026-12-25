@@ -1,0 +1,151 @@
+package com.example.jaasremote.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.jaasremote.data.protocol.androidtv.AndroidTvPairingCodec
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.PowerCoral
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun PairingCodeDialog(
+    deviceName: String,
+    isSubmitting: Boolean,
+    errorMessage: String?,
+    onSubmit: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var code by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+    val invalidMsg = stringResource(R.string.pairing_error_invalid_code)
+
+    fun trySubmit() {
+        val trimmed = code.trim().uppercase()
+        if (!AndroidTvPairingCodec.isValidHexCode(trimmed)) {
+            localError = invalidMsg
+            return
+        }
+        localError = null
+        onSubmit(trimmed)
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        containerColor = ObsidianSurface,
+        shape = RoundedCornerShape(28.dp),
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Key,
+                contentDescription = null,
+                tint = ElectricCyan,
+                modifier = Modifier.size(28.dp),
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.pairing_title),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.pairing_subtitle, deviceName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { raw ->
+                        val filtered = raw.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(6)
+                        code = filtered
+                        localError = null
+                    },
+                    label = { Text(stringResource(R.string.pairing_code_label)) },
+                    placeholder = { Text(stringResource(R.string.pairing_code_hint)) },
+                    singleLine = true,
+                    enabled = !isSubmitting,
+                    isError = localError != null || errorMessage != null,
+                    textStyle = MaterialTheme.typography.headlineSmall,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { trySubmit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pairing_code_input"),
+                )
+                val shownError = localError ?: errorMessage
+                if (!shownError.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = shownError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PowerCoral,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { trySubmit() },
+                enabled = !isSubmitting && code.length == 6,
+                modifier = Modifier.testTag("pairing_submit_button"),
+            ) {
+                if (isSubmitting) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.action_pair))
+                    }
+                } else {
+                    Text(stringResource(R.string.action_pair))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSubmitting,
+                modifier = Modifier.testTag("pairing_cancel_button"),
+            ) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}

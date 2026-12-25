@@ -1,0 +1,6 @@
+{
+  "name": "JAAS Remote",
+  "description": "Fast local Wi-Fi remote for Xiaomi Mi Box 4K and Android TV with Classic and Liquid Glass interfaces.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

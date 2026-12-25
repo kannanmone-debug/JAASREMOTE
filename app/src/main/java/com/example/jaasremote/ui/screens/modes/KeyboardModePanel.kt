@@ -1,0 +1,489 @@
+package com.example.jaasremote.ui.screens.modes
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.SpaceBar
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.jaasremote.domain.model.ActiveProtocol
+import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.ImeSessionState
+import com.example.jaasremote.domain.model.KeyAction
+import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
+import com.example.jaasremote.ui.components.RemoteSurfaceStyle
+import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.ui.theme.ClassicButtonBorder
+import com.example.ui.theme.ConnectedEmerald
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.PairingAmber
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+/**
+ * Full Phone Keyboard panel backed by real Android TV Remote Protocol v2 IME messages
+ * (RemoteImeBatchEdit / RemoteImeKeyInject / RemoteImeShowRequest).
+ * Honestly reports when MiLink is active (discrete keys still work).
+ */
+@Composable
+fun KeyboardModePanel(
+    connectionState: ConnectionState,
+    imeState: ImeSessionState,
+    surfaceStyle: RemoteSurfaceStyle,
+    vibrationEnabled: Boolean,
+    onSendText: (text: String, replaceAll: Boolean) -> Unit,
+    onClearTvField: () -> Unit,
+    onCommand: (RemoteCommand, KeyAction) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    var replaceAll by rememberSaveable { mutableStateOf(true) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    val activeProtocol = (connectionState as? ConnectionState.Connected)?.protocol
+    val isMiLink = activeProtocol == ActiveProtocol.MILINK
+    val statusDotColor = if (imeState.isActive) ConnectedEmerald else PairingAmber
+
+    LaunchedEffect(isMiLink) {
+        if (!isMiLink) {
+            runCatching { focusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
+
+    val dispatchSend = {
+        if (draft.isNotEmpty() || replaceAll) {
+            onSendText(draft, replaceAll)
+            if (!replaceAll) {
+                draft = ""
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // IME lifecycle status card
+        AdaptiveSurfaceBox(
+            surfaceStyle = surfaceStyle,
+            shape = RoundedCornerShape(20.dp),
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("keyboard_status_card"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(statusDotColor),
+                    )
+                    Text(
+                        text = if (imeState.isActive) {
+                            stringResource(R.string.p2_keyboard_status_active)
+                        } else {
+                            stringResource(R.string.p2_keyboard_status_idle)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (imeState.fieldLabel.isNotBlank()) {
+                        Text(
+                            text = imeState.fieldLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                val note = imeState.statusNote
+                    ?: imeState.packageName?.let { "Focused app: $it" }
+                if (!note.isNullOrBlank()) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // Honest MiLink limitation banner
+        if (isMiLink) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(PairingAmber.copy(alpha = 0.14f))
+                    .padding(12.dp)
+                    .testTag("keyboard_milink_notice"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = PairingAmber,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.p2_keyboard_milink_unsupported),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextPrimary,
+                )
+            }
+        }
+
+        // Input box
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.p2_keyboard_field_hint),
+                    color = TextSecondary,
+                )
+            },
+            enabled = !isMiLink,
+            minLines = 2,
+            maxLines = 4,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Send,
+            ),
+            keyboardActions = KeyboardActions(
+                onSend = { dispatchSend() },
+            ),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ElectricCyan,
+                unfocusedBorderColor = ClassicButtonBorder,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary,
+                cursorColor = ElectricCyan,
+                focusedContainerColor = ObsidianSurface.copy(alpha = 0.65f),
+                unfocusedContainerColor = ObsidianSurface.copy(alpha = 0.45f),
+            ),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .testTag("keyboard_text_input"),
+        )
+
+        // Replace vs Append mode toggle + Send button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AdaptiveSurfaceBox(
+                surfaceStyle = surfaceStyle,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                ) {
+                    KeyboardModeChip(
+                        label = stringResource(R.string.p2_keyboard_replace),
+                        selected = replaceAll,
+                        onClick = { replaceAll = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("keyboard_toggle_replace"),
+                    )
+                    KeyboardModeChip(
+                        label = stringResource(R.string.p2_keyboard_append),
+                        selected = !replaceAll,
+                        onClick = { replaceAll = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("keyboard_toggle_append"),
+                    )
+                }
+            }
+
+            Button(
+                onClick = dispatchSend,
+                enabled = !isMiLink && (draft.isNotEmpty() || replaceAll),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ElectricCyan,
+                    contentColor = Color(0xFF041016),
+                ),
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("keyboard_send_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.p2_keyboard_send),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+
+        // Quick discrete editing row: Space · Backspace · Clear · Enter
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QuickKeyButton(
+                icon = Icons.Rounded.SpaceBar,
+                label = stringResource(R.string.p2_keyboard_space),
+                surfaceStyle = surfaceStyle,
+                vibrationEnabled = vibrationEnabled,
+                onTap = {
+                    if (!isMiLink && replaceAll) draft += " "
+                    onCommand(RemoteCommand.SPACE, KeyAction.TAP)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("keyboard_key_space"),
+            )
+            QuickKeyButton(
+                icon = Icons.AutoMirrored.Rounded.Backspace,
+                label = stringResource(R.string.p2_keyboard_backspace),
+                surfaceStyle = surfaceStyle,
+                vibrationEnabled = vibrationEnabled,
+                supportsRepeat = true,
+                onTap = {
+                    if (draft.isNotEmpty()) draft = draft.dropLast(1)
+                    onCommand(RemoteCommand.DEL, KeyAction.TAP)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("keyboard_key_backspace"),
+            )
+            QuickKeyButton(
+                icon = Icons.Rounded.DeleteSweep,
+                label = stringResource(R.string.p2_keyboard_clear),
+                surfaceStyle = surfaceStyle,
+                vibrationEnabled = vibrationEnabled,
+                onTap = {
+                    draft = ""
+                    onClearTvField()
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("keyboard_key_clear"),
+            )
+            QuickKeyButton(
+                icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
+                label = stringResource(R.string.p2_keyboard_enter),
+                surfaceStyle = surfaceStyle,
+                vibrationEnabled = vibrationEnabled,
+                accentHighlight = ElectricCyan,
+                onTap = { onCommand(RemoteCommand.ENTER, KeyAction.TAP) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("keyboard_key_enter"),
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.p2_keyboard_unicode_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        // Clean close button
+        RemoteTouchSurface(
+            contentDescription = stringResource(R.string.p2_keyboard_close),
+            vibrationEnabled = vibrationEnabled,
+            onTap = {
+                keyboardController?.hide()
+                onClose()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .testTag("keyboard_close_button"),
+        ) { pressed ->
+            AdaptiveSurfaceBox(
+                surfaceStyle = surfaceStyle,
+                shape = RoundedCornerShape(24.dp),
+                pressed = pressed,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.p2_keyboard_close),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .defaultMinSize(minHeight = 42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) ElectricCyan.copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) ElectricCyan else TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun QuickKeyButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    surfaceStyle: RemoteSurfaceStyle,
+    vibrationEnabled: Boolean,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    supportsRepeat: Boolean = false,
+    accentHighlight: Color? = null,
+) {
+    RemoteTouchSurface(
+        contentDescription = label,
+        vibrationEnabled = vibrationEnabled,
+        supportsRepeat = supportsRepeat,
+        onTap = onTap,
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(16.dp)),
+    ) { pressed ->
+        AdaptiveSurfaceBox(
+            surfaceStyle = surfaceStyle,
+            shape = RoundedCornerShape(16.dp),
+            pressed = pressed,
+            accentHighlight = accentHighlight,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (pressed || accentHighlight != null) ElectricCyan else TextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

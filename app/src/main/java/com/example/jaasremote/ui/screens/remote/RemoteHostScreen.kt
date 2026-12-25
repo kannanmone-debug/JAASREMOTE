@@ -1,0 +1,201 @@
+package com.example.jaasremote.ui.screens.remote
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.RemoteMode
+import com.example.jaasremote.domain.model.UiStyle
+import com.example.jaasremote.ui.components.DeviceSwitcherSheet
+import com.example.jaasremote.ui.components.PairingCodeDialog
+import com.example.ui.theme.AmoledBlack
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.TextPrimary
+
+@Composable
+fun RemoteHostScreen(
+    onOpenSetup: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenLayoutEditor: () -> Unit,
+    onOpenCustomize: () -> Unit,
+    viewModel: RemoteViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showSwitcher by remember { mutableStateOf(false) }
+    var showPairingDialog by remember { mutableStateOf(false) }
+
+    // Pressing system back from Keyboard/Touchpad/Media/Number Pad returns cleanly to main Remote.
+    BackHandler(enabled = uiState.activeMode != RemoteMode.REMOTE) {
+        viewModel.setMode(RemoteMode.REMOTE)
+    }
+
+    // Keep screen on toggle applied cleanly to Activity window
+    val view = LocalView.current
+    DisposableEffect(uiState.settings.keepScreenOn) {
+        val window = (view.context as? Activity)?.window
+        if (uiState.settings.keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Immediate reconnect check on app resume / screen unlock
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Open pairing dialog automatically when Android TV Remote v2 requests code
+    LaunchedEffect(uiState.connectionState) {
+        when (uiState.connectionState) {
+            is ConnectionState.PairingRequired -> showPairingDialog = true
+            is ConnectionState.Connected, is ConnectionState.Disconnected -> showPairingDialog = false
+            else -> Unit
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { message ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    Scaffold(
+        containerColor = AmoledBlack,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = ObsidianSurface,
+                    contentColor = TextPrimary,
+                    actionColor = ElectricCyan,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        },
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            Crossfade(
+                targetState = uiState.settings.uiStyle,
+                animationSpec = tween(260),
+                label = "ui_style_crossfade",
+            ) { style ->
+                when (style) {
+                    UiStyle.CLASSIC -> ClassicRemoteScreen(
+                        uiState = uiState,
+                        onCommand = viewModel::sendCommand,
+                        onKeyboardClick = viewModel::onKeyboardClicked,
+                        onVoiceClick = viewModel::onVoiceClicked,
+                        onSelectMode = viewModel::setMode,
+                        onSendImeText = viewModel::sendImeText,
+                        onClearImeField = viewModel::clearImeField,
+                        onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
+                        onLaunchFavoriteApp = viewModel::launchFavoriteApp,
+                        onOpenAppsLibrary = onOpenApps,
+                        onCustomButtonAction = viewModel::executeCustomButton,
+                        onOpenLayoutEditor = onOpenLayoutEditor,
+                        onOpenCustomize = onOpenCustomize,
+                        onOpenSwitcher = { showSwitcher = true },
+                        onOpenSettings = onOpenSettings,
+                        onOpenSetup = onOpenSetup,
+                        onRetry = viewModel::retryConnection,
+                        onOpenPairing = { showPairingDialog = true },
+                    )
+                    UiStyle.LIQUID_GLASS -> LiquidGlassRemoteScreen(
+                        uiState = uiState,
+                        onCommand = viewModel::sendCommand,
+                        onKeyboardClick = viewModel::onKeyboardClicked,
+                        onVoiceClick = viewModel::onVoiceClicked,
+                        onSelectMode = viewModel::setMode,
+                        onSendImeText = viewModel::sendImeText,
+                        onClearImeField = viewModel::clearImeField,
+                        onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
+                        onLaunchFavoriteApp = viewModel::launchFavoriteApp,
+                        onOpenAppsLibrary = onOpenApps,
+                        onCustomButtonAction = viewModel::executeCustomButton,
+                        onOpenLayoutEditor = onOpenLayoutEditor,
+                        onOpenCustomize = onOpenCustomize,
+                        onOpenSwitcher = { showSwitcher = true },
+                        onOpenSettings = onOpenSettings,
+                        onOpenSetup = onOpenSetup,
+                        onRetry = viewModel::retryConnection,
+                        onOpenPairing = { showPairingDialog = true },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showSwitcher) {
+        DeviceSwitcherSheet(
+            devices = uiState.devices,
+            selectedDeviceId = uiState.selectedDevice?.id,
+            onSelectDevice = viewModel::selectDevice,
+            onAddNewTv = onOpenSetup,
+            onOpenSettings = onOpenSettings,
+            onDismiss = { showSwitcher = false },
+        )
+    }
+
+    val pairingState = uiState.connectionState
+    if (showPairingDialog &&
+        (pairingState is ConnectionState.PairingRequired || pairingState is ConnectionState.PairingInProgress)
+    ) {
+        val deviceName = when (pairingState) {
+            is ConnectionState.PairingRequired -> pairingState.device.name
+            is ConnectionState.PairingInProgress -> pairingState.device.name
+            else -> uiState.selectedDevice?.name ?: "Android TV"
+        }
+        PairingCodeDialog(
+            deviceName = deviceName,
+            isSubmitting = pairingState is ConnectionState.PairingInProgress,
+            errorMessage = uiState.pairingError ?: (pairingState as? ConnectionState.PairingRequired)?.reason,
+            onSubmit = viewModel::submitPairingCode,
+            onDismiss = {
+                showPairingDialog = false
+                viewModel.cancelPairing()
+            },
+        )
+    }
+}

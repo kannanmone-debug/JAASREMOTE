@@ -1,0 +1,185 @@
+<resources>
+    <string name="app_name">JAAS Remote</string>
+
+    <!-- Top bar & general -->
+    <string name="cd_close_remote">Open settings</string>
+    <string name="cd_power">Power button</string>
+    <string name="cd_select_device">Select TV device</string>
+    <string name="cd_back_nav">Navigate back</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_add_tv">Add or set up TV</string>
+
+    <!-- Remote actions -->
+    <string name="action_open_keyboard">Open Keyboard</string>
+    <string name="label_ok">OK</string>
+    <string name="cd_dpad_up">Navigate up</string>
+    <string name="cd_dpad_down">Navigate down</string>
+    <string name="cd_dpad_left">Navigate left</string>
+    <string name="cd_dpad_right">Navigate right</string>
+    <string name="cd_dpad_ok">Select OK</string>
+    <string name="cd_remote_back">Back</string>
+    <string name="cd_remote_home">Home</string>
+    <string name="cd_remote_voice">Voice assistant</string>
+    <string name="cd_remote_mute">Mute audio</string>
+    <string name="cd_remote_vol_down">Volume down</string>
+    <string name="cd_remote_vol_up">Volume up</string>
+    <string name="cd_remote_play_pause">Play or pause</string>
+
+    <!-- Status -->
+    <string name="status_no_tv">No TV selected</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_reconnecting">Reconnecting…</string>
+    <string name="status_failed">Connection failed</string>
+    <string name="status_pairing_required">Pairing required</string>
+    <string name="status_pairing_in_progress">Verifying code…</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_setup_tv">Set Up TV</string>
+    <string name="action_enter_code">Enter Code</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_forget_tv">Forget TV</string>
+    <string name="action_test_connection">Test Connection</string>
+    <string name="action_save_and_use">Save &amp; Select TV</string>
+    <string name="action_scan_network">Scan Wi-Fi</string>
+    <string name="action_stop_scan">Stop Scan</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_pair">Pair TV</string>
+
+    <!-- Messages -->
+    <string name="msg_keyboard_p2">Full keyboard input arrives in P2.</string>
+    <string name="msg_voice_placeholder">Voice shortcut is planned for a future phase.</string>
+    <string name="msg_command_unsupported">%1$s is not supported over %2$s.</string>
+    <string name="msg_not_connected">Not connected to a TV yet.</string>
+    <string name="msg_no_tv_saved">Add your Xiaomi Mi Box 4K or Android TV to begin.</string>
+    <string name="msg_wifi_offline">Wi-Fi disconnected. Will reconnect automatically.</string>
+
+    <!-- Pairing dialog -->
+    <string name="pairing_title">Pair with Android TV</string>
+    <string name="pairing_subtitle">Enter the 6-character code displayed on %1$s (TCP 6467).</string>
+    <string name="pairing_code_label">6-character hex code</string>
+    <string name="pairing_code_hint">e.g. A1B2C3</string>
+    <string name="pairing_error_invalid_code">Enter exactly 6 hex characters (0–9, A–F).</string>
+
+    <!-- Setup screen -->
+    <string name="setup_title">TV Setup</string>
+    <string name="setup_subtitle">Connect over local Wi-Fi — no ADB or cloud required.</string>
+    <string name="setup_discovered_heading">Discovered Devices</string>
+    <string name="setup_manual_heading">Manual IP Entry</string>
+    <string name="setup_scanning">Scanning local network for TVs…</string>
+    <string name="setup_empty_discovery">No devices discovered yet. Tap Scan Wi-Fi or enter your Mi Box IP manually.</string>
+    <string name="setup_field_name">Device name</string>
+    <string name="setup_field_ip">TV IP address</string>
+    <string name="setup_field_ip_hint">192.168.1.100</string>
+    <string name="setup_error_ip">Enter a valid local IPv4 address (e.g. 192.168.1.50).</string>
+    <string name="setup_protocol_heading">Connection method</string>
+    <string name="setup_test_success">Reachable: %1$s</string>
+
+    <!-- Settings screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_device">Active TV</string>
+    <string name="settings_section_appearance">Interface Style</string>
+    <string name="settings_section_connection">Connection Engine</string>
+    <string name="settings_section_behavior">Controls &amp; Feedback</string>
+    <string name="settings_section_diagnostics">Protocol Verification</string>
+    <string name="settings_style_classic">Classic Android Remote</string>
+    <string name="settings_style_classic_desc">AMOLED matte dark layout with tactile D-Pad.</string>
+    <string name="settings_style_glass">Premium Liquid Glass</string>
+    <string name="settings_style_glass_desc">Frosted Haze blur, translucent glow, spring motion.</string>
+    <string name="settings_auto_connect">Auto-connect on launch</string>
+    <string name="settings_auto_reconnect">Automatic reconnect</string>
+    <string name="settings_vibration">Vibration feedback</string>
+    <string name="settings_keep_screen_on">Keep screen on</string>
+    <string name="settings_selected_tv">Selected TV</string>
+    <string name="settings_ip_address">IP address</string>
+    <string name="settings_connection_method">Connection method</string>
+    <string name="settings_connection_status">Connection status</string>
+    <string name="settings_add_another">Add / Switch TV</string>
+    <string name="settings_forget_confirm_title">Forget TV?</string>
+    <string name="settings_forget_confirm_body">Remove %1$s and delete its saved pairing trust certificate from this phone?</string>
+    <string name="settings_local_only_note">Local network only · Zero cloud, ads, or analytics.</string>
+    <string name="settings_diagnostics_note">MiLink TCP 6091 is tried first when available. If MiLink is unavailable or fails verification, Android TV Remote v2 (TLS 6467/6466) activates automatically. Hardware testing on Xiaomi Mi Box 4K (MIBOX4) is required to confirm firmware behavior.</string>
+
+    <!-- Protocols -->
+    <string name="protocol_auto">Auto (MiLink → ATV v2)</string>
+    <string name="protocol_milink">Xiaomi MiLink (TCP 6091)</string>
+    <string name="protocol_atv_v2">Android TV Remote v2 (TLS 6466)</string>
+
+    <!-- Device switcher -->
+    <string name="switcher_title">Select TV</string>
+    <string name="switcher_add_new">Add or configure TV</string>
+
+    <!-- P2 Keyboard Mode -->
+    <string name="p2_keyboard_title">TV Keyboard</string>
+    <string name="p2_keyboard_field_hint">Type text to send to TV…</string>
+    <string name="p2_keyboard_send">Send</string>
+    <string name="p2_keyboard_replace">Replace</string>
+    <string name="p2_keyboard_append">Append</string>
+    <string name="p2_keyboard_space">Space</string>
+    <string name="p2_keyboard_backspace">Backspace</string>
+    <string name="p2_keyboard_clear">Clear</string>
+    <string name="p2_keyboard_enter">Enter</string>
+    <string name="p2_keyboard_close">Close Keyboard</string>
+    <string name="p2_keyboard_status_active">TV field focused</string>
+    <string name="p2_keyboard_status_idle">Waiting for TV focus</string>
+    <string name="p2_keyboard_milink_unsupported">Direct text typing requires Android TV Remote v2. MiLink only supports discrete keys (Enter, Space, Backspace, 0–9).</string>
+    <string name="p2_keyboard_unicode_note">Unicode uses UTF-8 IME batch edit; some TV apps may filter emojis or non-Latin characters.</string>
+
+    <!-- P2 Touchpad Mode -->
+    <string name="p2_touchpad_title">Touchpad</string>
+    <string name="p2_touchpad_surface_hint">Swipe to navigate · Tap for OK · Hold for long press</string>
+    <string name="p2_touchpad_sensitivity">Sensitivity</string>
+    <string name="p2_touchpad_exit">Exit Touchpad</string>
+    <string name="p2_touchpad_note">Maps gestures to D-Pad navigation keys. Android TV Remote v2 does not provide an absolute mouse pointer.</string>
+
+    <!-- P2 Media Controls Mode -->
+    <string name="p2_media_title">Media Controls</string>
+    <string name="p2_media_play">Play</string>
+    <string name="p2_media_pause">Pause</string>
+    <string name="p2_media_play_pause">Play / Pause</string>
+    <string name="p2_media_stop">Stop</string>
+    <string name="p2_media_rewind">Rewind</string>
+    <string name="p2_media_fast_forward">Fast Forward</string>
+    <string name="p2_media_previous">Previous</string>
+    <string name="p2_media_next">Next</string>
+    <string name="p2_media_hold_hint">Hold Rewind or Fast Forward to scrub continuously.</string>
+
+    <!-- P2 Number Pad Mode -->
+    <string name="p2_numpad_title">Number Pad</string>
+    <string name="p2_numpad_note">Channel switching and numeric shortcuts depend on the active TV app.</string>
+    <string name="p2_numpad_clear">Clear</string>
+    <string name="p2_numpad_delete">Delete</string>
+    <string name="p2_numpad_back">Back</string>
+    <string name="p2_numpad_enter">Enter</string>
+
+    <!-- P2 Voice Honest Note -->
+    <string name="p2_voice_unavailable">Voice audio streaming (PCM 8kHz) is not included yet in P2. Use the Keyboard tab to search.</string>
+
+    <!-- P3 App Library & TV Companion -->
+    <string name="settings_show_favorites_strip">Show Favourite Apps strip on remote</string>
+    <string name="p3_apps_title">TV Apps</string>
+    <string name="p3_cd_open_apps">Open TV App Library</string>
+    <string name="p3_scan_tv_apps">Scan TV Apps</string>
+    <string name="p3_refresh">Refresh</string>
+    <string name="p3_search_hint">Search installed TV apps…</string>
+    <string name="p3_empty_unpaired">Pair the JAAS Remote TV Companion app on your Xiaomi Mi Box 4K to automatically discover real installed apps and icons.</string>
+    <string name="p3_empty_search">No apps match your search or filter.</string>
+    <string name="p3_companion_not_connected">Companion Not Connected</string>
+    <string name="p3_companion_connected">Companion Connected</string>
+    <string name="p3_companion_unauthorized">Companion Re-pair Required</string>
+    <string name="p3_pair_companion">Pair Companion</string>
+    <string name="p3_offline_cache_note">Showing cached TV apps (offline). Reconnect companion to refresh or launch.</string>
+    <string name="p3_manual_add">Manual Package</string>
+    <string name="p3_setup_guide">Setup Guide</string>
+    <string name="p3_forget_companion">Forget Companion</string>
+    <string name="p3_setup_instructions">1. Install JAAS Remote TV Companion APK on your Xiaomi Mi Box 4K.\n2. Open it on the TV and press Start Service.\n3. Ensure phone and TV share the same private Wi-Fi.\n4. Tap Pair Companion here and enter the 6-digit code shown on TV.\n\nNo ADB, Wireless Debugging, or cloud account required.</string>
+
+    <!-- P4 Remote Customization, Widgets & Quick Settings Tile -->
+    <string name="p4_customize_title">Remote Customization</string>
+    <string name="p4_tile_instructions">1. Swipe down twice from the top of your Samsung phone to open Quick Panel.\n2. Tap the Pencil (Edit) icon → Edit buttons.\n3. Find \"JAAS Remote\" under Available buttons and drag it to your active Quick Panel.\n4. Tap Done.\n\nTapping the tile opens JAAS Remote directly into your active profile and reconnects to your paired TV automatically. Android Quick Settings tiles are compact launchers, not full embedded D-Pads.</string>
+    <string name="widget_mini_remote_label">JAAS Mini Remote</string>
+    <string name="widget_media_remote_label">JAAS Media Remote</string>
+    <string name="widget_favorite_apps_label">JAAS Favourite Apps</string>
+    <string name="widget_quick_control_label">JAAS Quick Control</string>
+</resources>

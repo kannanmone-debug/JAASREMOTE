@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Local Wi-Fi communication for Xiaomi MiLink (TCP 6091) and Android TV Remote v2 (TCP 6466/6467) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Required for mDNS / NSD device discovery on local Wi-Fi -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Non-blocking tactile feedback for remote buttons -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:name=".jaasremote.JaasRemoteApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MyApplication"
+        android:usesCleartextTraffic="false"
+        tools:targetApi="36">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.MyApplication"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- P4 Shared Widget Configuration Activity -->
+        <activity
+            android:name=".jaasremote.widget.WidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- P4 Home Screen Widgets -->
+        <receiver
+            android:name=".jaasremote.widget.MiniRemoteWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_mini_remote_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_mini_remote_info" />
+        </receiver>
+
+        <receiver
+            android:name=".jaasremote.widget.MediaRemoteWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_media_remote_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_media_remote_info" />
+        </receiver>
+
+        <receiver
+            android:name=".jaasremote.widget.FavoriteAppsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_favorite_apps_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_favorite_apps_info" />
+        </receiver>
+
+        <receiver
+            android:name=".jaasremote.widget.QuickControlWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_control_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_control_info" />
+        </receiver>
+
+        <!-- P4 Samsung Quick Panel / Android Quick Settings Tile -->
+        <service
+            android:name=".jaasremote.tile.JaasQuickSettingsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_remote"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+
+</manifest>

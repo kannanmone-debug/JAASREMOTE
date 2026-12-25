@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">JAAS TV Companion</string>
+    <string name="service_channel_name">Companion Local Service</string>
+    <string name="service_channel_desc">Shows when the local Wi-Fi app launcher service is active.</string>
+    <string name="service_notification_title">JAAS TV Companion is running</string>
+    <string name="service_notification_text">Local Wi-Fi listener active on port %1$d</string>
+    <string name="action_stop_service">Stop Service</string>
+    <string name="action_start_service">Start Service</string>
+    <string name="action_regenerate_code">New Code</string>
+    <string name="action_refresh_apps">Refresh Apps</string>
+    <string name="action_unpair_all">Unpair All</string>
+    <string name="status_running">Running</string>
+    <string name="status_stopped">Stopped</string>
+</resources>

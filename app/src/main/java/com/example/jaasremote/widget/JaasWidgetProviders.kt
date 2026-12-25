@@ -1,0 +1,73 @@
+package com.example.jaasremote.widget
+
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import com.example.jaasremote.domain.model.WidgetType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+abstract class BaseJaasWidgetProvider(
+    private val widgetType: WidgetType,
+) : AppWidgetProvider() {
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        val pending = goAsync()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            try {
+                appWidgetIds.forEach { id ->
+                    JaasWidgetHelper.updateSingleWidget(context, appWidgetManager, id, widgetType, javaClass)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            JaasWidgetHelper.ACTION_SEND_COMMAND -> {
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        JaasWidgetHelper.handleCommandBroadcast(context, intent)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            JaasWidgetHelper.ACTION_LAUNCH_APP -> {
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        JaasWidgetHelper.handleLaunchAppBroadcast(context, intent)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            else -> super.onReceive(context, intent)
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val repo = JaasWidgetHelper.entryPoint(context).customizationRepository()
+                appWidgetIds.forEach { repo.deleteWidgetConfig(it) }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+class MiniRemoteWidgetProvider : BaseJaasWidgetProvider(WidgetType.MINI_REMOTE)
+class MediaRemoteWidgetProvider : BaseJaasWidgetProvider(WidgetType.MEDIA_REMOTE)
+class FavoriteAppsWidgetProvider : BaseJaasWidgetProvider(WidgetType.FAVORITE_APPS)
+class QuickControlWidgetProvider : BaseJaasWidgetProvider(WidgetType.QUICK_CONTROL)
