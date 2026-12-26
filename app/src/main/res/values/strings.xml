@@ -182,4 +182,49 @@
     <string name="widget_media_remote_label">JAAS Media Remote</string>
     <string name="widget_favorite_apps_label">JAAS Favourite Apps</string>
     <string name="widget_quick_control_label">JAAS Quick Control</string>
+
+    <!-- P5 Bluetooth Fallback Read-Only Diagnostics -->
+    <string name="settings_bluetooth_fallback">Bluetooth fallback</string>
+
+    <!-- Concise status messages & diagnostics dialog -->
+    <string name="status_connecting_to">Connecting to %1$s…</string>
+    <string name="status_reconnecting_to">Reconnecting to %1$s…</string>
+    <string name="status_searching_ip">Searching for new TV IP…</string>
+    <string name="status_attempt_n">Attempt #%1$d</string>
+    <string name="status_tap_for_details">Tap for technical details</string>
+    <string name="status_diagnostics_title">Connection Details</string>
+
+    <!-- Short mode & action labels -->
+    <string name="keyboard_short_label">Keyboard</string>
+    <string name="apps_short_label">Apps</string>
+    <string name="mode_remote_short">Remote</string>
+    <string name="mode_keys_short">Keys</string>
+    <string name="mode_touch_short">Touch</string>
+    <string name="mode_media_short">Media</string>
+    <string name="mode_numpad_short">123</string>
+
+    <!-- App Language -->
+    <string name="settings_section_language">Language</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_malayalam">മലയാളം</string>
+
+    <!-- Wake-on-LAN MAC address -->
+    <string name="settings_wol_mac_label">Wake-on-LAN MAC (optional)</string>
+    <string name="settings_wol_mac_hint">AA:BB:CC:DD:EE:FF</string>
+    <string name="settings_wol_mac_save">Save MAC</string>
+    <string name="settings_wol_mac_clear">Clear</string>
+    <string name="settings_wol_mac_saved">Wake-on-LAN MAC saved.</string>
+    <string name="settings_wol_mac_cleared">Wake-on-LAN MAC cleared.</string>
+    <string name="settings_wol_mac_invalid">Enter a valid 6-byte MAC address (e.g. AA:BB:CC:DD:EE:FF).</string>
+
+    <!-- Static app shortcuts -->
+    <string name="shortcut_remote_short">Remote</string>
+    <string name="shortcut_remote_long">Open TV Remote</string>
+    <string name="shortcut_touchpad_short">Touchpad</string>
+    <string name="shortcut_touchpad_long">Open Gesture Touchpad</string>
+    <string name="shortcut_keyboard_short">Keyboard</string>
+    <string name="shortcut_keyboard_long">Open TV Keyboard</string>
+    <string name="shortcut_apps_short">TV Apps</string>
+    <string name="shortcut_apps_long">Open TV App Library</string>
 </resources>

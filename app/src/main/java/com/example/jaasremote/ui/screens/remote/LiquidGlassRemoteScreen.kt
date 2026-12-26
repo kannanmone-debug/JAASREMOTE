@@ -171,7 +171,7 @@ fun LiquidGlassRemoteScreen(
     )
 
     val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_liquid_glass_bg_1798213181042)
+        painterResource(R.drawable.img_liquid_glass_bg)
     } else null
 
     Box(modifier = modifier.fillMaxSize().background(bgBase)) {
@@ -183,7 +183,7 @@ fun LiquidGlassRemoteScreen(
         ) {
             if (cfg.backgroundStyle == RemoteBackgroundStyle.AURORA_GLASS) {
                 AsyncImage(
-                    model = R.drawable.img_liquid_glass_bg_1798213181042,
+                    model = R.drawable.img_liquid_glass_bg,
                     contentDescription = null,
                     placeholder = previewPainter,
                     error = previewPainter,

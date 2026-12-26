@@ -74,8 +74,10 @@ class CompanionClient @Inject constructor(
             }
             val data = resp.getJSONObject("data")
             val token = data.getString("authToken")
-            val fingerprint = data.optString("certFingerprint", capturedFingerprint.orEmpty())
-                .ifBlank { capturedFingerprint.orEmpty() }
+            val fingerprint = capturedFingerprint
+                ?.takeIf { it.isNotBlank() }
+                ?: data.optString("certFingerprint", "").takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("TV Companion certificate fingerprint unavailable.")
             logger.d(TAG, "Companion paired host=$host:$port device=${data.optString("deviceName")}")
             CompanionCredential(
                 tvDeviceId = tvDeviceId,
@@ -216,6 +218,9 @@ class CompanionClient @Inject constructor(
         return socket.use { s ->
             s.tcpNoDelay = true
             s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            if (!CompanionProtocolCodec.isLocalNetworkAddress(s.inetAddress)) {
+                throw SecurityException("Companion connections are restricted to private local networks.")
+            }
             s.soTimeout = READ_TIMEOUT_MS
             s.startHandshake()
             val out = DataOutputStream(BufferedOutputStream(s.outputStream))

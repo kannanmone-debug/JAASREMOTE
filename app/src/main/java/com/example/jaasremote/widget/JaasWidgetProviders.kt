@@ -2,6 +2,7 @@ package com.example.jaasremote.widget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import com.example.jaasremote.domain.model.WidgetType
@@ -31,6 +32,7 @@ abstract class BaseJaasWidgetProvider(
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             JaasWidgetHelper.ACTION_SEND_COMMAND -> {
+                if (!isActiveWidgetInstance(context, intent)) return
                 val pending = goAsync()
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
@@ -41,6 +43,7 @@ abstract class BaseJaasWidgetProvider(
                 }
             }
             JaasWidgetHelper.ACTION_LAUNCH_APP -> {
+                if (!isActiveWidgetInstance(context, intent)) return
                 val pending = goAsync()
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
@@ -52,6 +55,17 @@ abstract class BaseJaasWidgetProvider(
             }
             else -> super.onReceive(context, intent)
         }
+    }
+
+    private fun isActiveWidgetInstance(context: Context, intent: Intent): Boolean {
+        val widgetId = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        )
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return false
+        val activeIds = AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(ComponentName(context, javaClass))
+        return widgetId in activeIds
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {

@@ -410,6 +410,7 @@ class AndroidTvRemoteConnection @Inject constructor(
             return@withContext Result.failure(secretResult.exceptionOrNull()!!)
         }
 
+        val pairingGen = sessionGenCounter.get()
         _state.value = ConnectionState.PairingInProgress(device, "Confirming code with TV…")
         return@withContext try {
             ProtoWireCodec.writeDelimitedMessage(
@@ -421,6 +422,11 @@ class AndroidTvRemoteConnection @Inject constructor(
                 ack.status != AndroidTvPairingCodec.STATUS_OK
             ) {
                 throw IllegalStateException("TV rejected pairing secret (status ${ack.status}).")
+            }
+
+            if (sessionGenCounter.get() != pairingGen) {
+                closePairingSocket()
+                return@withContext Result.failure(CancellationException("Pairing superseded by newer session."))
             }
 
             // Persist pinned TV certificate fingerprint for future verified mTLS sessions.
@@ -441,7 +447,9 @@ class AndroidTvRemoteConnection @Inject constructor(
             closePairingSocket()
             val msg = e.message ?: "Pairing confirmation failed."
             logger.w(TAG, "Pairing confirmation failed: $msg")
-            _state.value = ConnectionState.Failed(device, msg, protocol)
+            if (sessionGenCounter.get() == pairingGen) {
+                _state.value = ConnectionState.Failed(device, msg, protocol)
+            }
             Result.failure(e)
         }
     }
@@ -609,10 +617,12 @@ class AndroidTvRemoteConnection @Inject constructor(
                     when (message) {
                         is AndroidTvRemoteCodec.ParsedRemoteMessage.PingRequest -> {
                             writeMutex.withLock {
-                                ProtoWireCodec.writeDelimitedMessage(
-                                    out,
-                                    AndroidTvRemoteCodec.encodePingResponse(message.val1),
-                                )
+                                if (currentSessionGen == gen && remoteOutput === out && !socket.isClosed) {
+                                    ProtoWireCodec.writeDelimitedMessage(
+                                        out,
+                                        AndroidTvRemoteCodec.encodePingResponse(message.val1),
+                                    )
+                                }
                             }
                         }
                         is AndroidTvRemoteCodec.ParsedRemoteMessage.SetActive -> {

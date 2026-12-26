@@ -127,21 +127,29 @@ class TvConnectionManager @Inject constructor(
         scope.launch {
             networkMonitor.isWifiOrLanConnected.collect { isOnline ->
                 val dev = targetDevice
-                if (!isOnline && dev != null && _snapshot.value.isReadyForCommands) {
-                    logger.w(TAG, "Wi-Fi lost -> tearing down active session for ${dev.name}")
-                    tearDownSession("wifi_lost")
-                    _snapshot.update {
-                        it.copy(
-                            controlReadiness = ControlSessionReadiness.BROKEN,
-                            authStatus = AuthStatus.UNAUTHENTICATED,
-                            lastErrorReason = "Wi-Fi disconnected. Will reconnect automatically.",
+                if (!isOnline && dev != null) {
+                    val wasActive = _snapshot.value.isReadyForCommands ||
+                        connectJob?.isActive == true ||
+                        reconnectJob?.isActive == true
+                    if (wasActive) {
+                        logger.w(TAG, "Wi-Fi lost -> cancelling in-flight attempts and tearing down session for ${dev.name}")
+                        sessionGenCounter.incrementAndGet()
+                        connectJob?.cancel()
+                        reconnectJob?.cancel()
+                        tearDownSession("wifi_lost")
+                        _snapshot.update {
+                            it.copy(
+                                controlReadiness = ControlSessionReadiness.BROKEN,
+                                authStatus = AuthStatus.UNAUTHENTICATED,
+                                lastErrorReason = "Wi-Fi disconnected. Will reconnect automatically.",
+                            )
+                        }
+                        _connectionState.value = ConnectionState.Failed(
+                            device = dev,
+                            message = "Wi-Fi disconnected. Will reconnect automatically.",
+                            protocolTried = stickyProtocol,
                         )
                     }
-                    _connectionState.value = ConnectionState.Failed(
-                        device = dev,
-                        message = "Wi-Fi disconnected. Will reconnect automatically.",
-                        protocolTried = stickyProtocol,
-                    )
                 }
             }
         }
@@ -205,19 +213,24 @@ class TvConnectionManager @Inject constructor(
             return
         }
 
+        val gen = sessionGenCounter.get()
         scope.launch {
             val conn = activeConnection
             if (snap.isReadyForCommands && conn != null && conn.isSessionReady()) {
                 val pingResult = conn.ping()
+                if (sessionGenCounter.get() != gen || activeConnection !== conn) return@launch
                 if (pingResult.isSuccess) {
                     logger.d(TAG, "onAppResumed() healthy ${conn.protocol.shortLabel} session confirmed via ping")
                     return@launch
                 }
                 logger.w(TAG, "onAppResumed() ping failed on ${conn.protocol.shortLabel}: ${pingResult.exceptionOrNull()?.message}")
-                if (autoReconnectEnabled) {
+                if (autoReconnectEnabled && !manuallyDisconnected) {
                     connect(dev, resetBackoff = true, reason = "resume_ping_failed")
                 }
-            } else if (autoReconnectEnabled && networkMonitor.isWifiOrLanConnected.value) {
+            } else if (autoReconnectEnabled && !manuallyDisconnected &&
+                sessionGenCounter.get() == gen &&
+                networkMonitor.isWifiOrLanConnected.value
+            ) {
                 connect(dev, resetBackoff = true, reason = "resume_not_ready")
             }
         }
@@ -254,6 +267,7 @@ class TvConnectionManager @Inject constructor(
 
     suspend fun submitPairingCode(code: String): Result<Unit> {
         val dev = targetDevice ?: return Result.failure(IllegalStateException("No TV selected."))
+        val pairingGen = sessionGenCounter.get()
         _snapshot.update {
             it.copy(
                 device = dev,
@@ -263,9 +277,16 @@ class TvConnectionManager @Inject constructor(
             )
         }
         val result = androidTvRemoteConnection.submitPairingCode(code)
+        if (sessionGenCounter.get() != pairingGen || manuallyDisconnected) {
+            return Result.failure(CancellationException("Pairing cancelled or superseded by a newer session."))
+        }
         if (result.isSuccess) {
             val gen = sessionGenCounter.incrementAndGet()
             lifecycleMutex.withLock {
+                if (sessionGenCounter.get() != gen || manuallyDisconnected) {
+                    runCatching { androidTvRemoteConnection.disconnect() }
+                    return@withLock
+                }
                 commitReadySessionLocked(
                     gen = gen,
                     adapter = androidTvRemoteConnection,
@@ -354,10 +375,16 @@ class TvConnectionManager @Inject constructor(
             }
         }
 
+        val dispatchGen = sessionGenCounter.get()
         return commandMutex.withLock {
+            if (activeConnection !== conn || !conn.isSessionReady() || sessionGenCounter.get() != dispatchGen) {
+                val msg = "Session changed before ${command.label} could be sent."
+                return@withLock CommandResult.NotConnected(msg)
+            }
             val result = conn.sendCommand(command, action)
+            val stillCurrent = activeConnection === conn && sessionGenCounter.get() == dispatchGen
             when (result) {
-                is CommandResult.Success -> {
+                is CommandResult.Success -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             lastCommandStatus = CommandDeliveryStatus.SENT,
@@ -366,7 +393,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.Unsupported -> {
+                is CommandResult.Unsupported -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             lastCommandStatus = CommandDeliveryStatus.REJECTED,
@@ -374,7 +401,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.UnsupportedText -> {
+                is CommandResult.UnsupportedText -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             lastCommandStatus = CommandDeliveryStatus.REJECTED,
@@ -382,7 +409,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.NotConnected -> {
+                is CommandResult.NotConnected -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             controlReadiness = ControlSessionReadiness.BROKEN,
@@ -392,7 +419,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.Error -> {
+                is CommandResult.Error -> if (stillCurrent) {
                     logger.w(TAG, "Command write failed on ${conn.protocol.shortLabel}: ${result.message}")
                     _snapshot.update {
                         it.copy(
@@ -467,10 +494,15 @@ class TvConnectionManager @Inject constructor(
             }
         }
 
+        val dispatchGen = sessionGenCounter.get()
         return commandMutex.withLock {
+            if (activeConnection !== conn || !conn.isSessionReady() || sessionGenCounter.get() != dispatchGen) {
+                return@withLock CommandResult.NotConnected("Session changed before text could be sent.")
+            }
             val result = conn.sendImeText(text, replaceAll)
+            val stillCurrent = activeConnection === conn && sessionGenCounter.get() == dispatchGen
             when (result) {
-                is CommandResult.Success -> {
+                is CommandResult.Success -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             lastCommandStatus = CommandDeliveryStatus.SENT,
@@ -479,7 +511,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.UnsupportedText -> {
+                is CommandResult.UnsupportedText -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             lastCommandStatus = CommandDeliveryStatus.REJECTED,
@@ -487,7 +519,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.Unsupported -> {
+                is CommandResult.Unsupported -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             lastCommandStatus = CommandDeliveryStatus.REJECTED,
@@ -495,7 +527,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.NotConnected -> {
+                is CommandResult.NotConnected -> if (stillCurrent) {
                     _snapshot.update {
                         it.copy(
                             controlReadiness = ControlSessionReadiness.BROKEN,
@@ -505,7 +537,7 @@ class TvConnectionManager @Inject constructor(
                         )
                     }
                 }
-                is CommandResult.Error -> {
+                is CommandResult.Error -> if (stillCurrent) {
                     logger.w(TAG, "IME write failed on ${conn.protocol.shortLabel}: ${result.message}")
                     _snapshot.update {
                         it.copy(
@@ -528,6 +560,7 @@ class TvConnectionManager @Inject constructor(
 
     suspend fun disconnect(manual: Boolean = true) {
         manuallyDisconnected = manual
+        sessionGenCounter.incrementAndGet()
         connectJob?.cancel()
         reconnectJob?.cancel()
         tearDownSession(if (manual) "manual_disconnect" else "system_disconnect")
@@ -658,10 +691,21 @@ class TvConnectionManager @Inject constructor(
                 Result.failure(e)
             }
 
-            if (sessionGenCounter.get() != gen) return
+            if (sessionGenCounter.get() != gen || manuallyDisconnected) {
+                if (result.isSuccess) {
+                    logger.d(TAG, "Closing superseded adapter after late connect success gen=$gen")
+                    runCatching { adapter.disconnect() }
+                }
+                return
+            }
 
             if (result.isSuccess) {
                 lifecycleMutex.withLock {
+                    if (sessionGenCounter.get() != gen || manuallyDisconnected) {
+                        logger.d(TAG, "Discarding superseded connect success gen=$gen")
+                        runCatching { adapter.disconnect() }
+                        return@withLock
+                    }
                     commitReadySessionLocked(
                         gen = gen,
                         adapter = adapter,
@@ -740,7 +784,7 @@ class TvConnectionManager @Inject constructor(
             canRetry = true,
         )
 
-        if (autoReconnectEnabled && !manuallyDisconnected) {
+        if (sessionGenCounter.get() == gen && autoReconnectEnabled && !manuallyDisconnected) {
             scheduleReconnect(device, finalError, reason = "all_attempts_failed")
         }
     }
@@ -903,7 +947,7 @@ class TvConnectionManager @Inject constructor(
     companion object {
         private const val TAG = "ConnMgr"
         const val MAX_AUTO_RETRIES = 6
-        const val MILINK_COOLDOWN_MS = 5 * 60_000L
+        const val MILINK_COOLDOWN_MS = 30_000L
         private const val BASE_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
 

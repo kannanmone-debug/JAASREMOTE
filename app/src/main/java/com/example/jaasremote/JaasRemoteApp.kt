@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.service.quicksettings.TileService
 import com.example.jaasremote.domain.connection.TvConnectionManager
+import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.tile.JaasQuickSettingsTileService
 import com.example.jaasremote.widget.JaasWidgetHelper
 import dagger.hilt.android.HiltAndroidApp
@@ -28,7 +29,7 @@ class JaasRemoteApp : Application() {
         // with the real TvConnectionManager state without polling or extra sockets.
         appScope.launch {
             connectionManager.connectionState
-                .map { it::class.simpleName to (it.isConnected) }
+                .map { Triple(it::class.simpleName, it.isConnected, (it as? ConnectionState.Connected)?.protocol?.name) }
                 .distinctUntilChanged()
                 .collect {
                     runCatching { JaasWidgetHelper.refreshAllWidgets(applicationContext) }

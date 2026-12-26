@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/jaas_remote_icon_1798213182507"
+        android:drawable="@drawable/jaas_remote_icon"
         android:gravity="center" />
 </layer-list>

@@ -152,7 +152,7 @@ fun AppLibraryScreen(
             if (isGlass) {
                 Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
                     AsyncImage(
-                        model = R.drawable.img_liquid_glass_bg_1798213181042,
+                        model = R.drawable.img_liquid_glass_bg,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

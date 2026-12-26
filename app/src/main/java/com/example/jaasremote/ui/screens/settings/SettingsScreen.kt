@@ -54,12 +54,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.jaasremote.domain.connection.BluetoothCapabilityInspector
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.UiStyle
@@ -82,6 +84,11 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val targetModel = uiState.selectedDevice?.model ?: "MIBOX4"
+    val bluetoothAssessment = remember(context, targetModel) {
+        BluetoothCapabilityInspector(context).assess(targetModel)
+    }
     var showForgetConfirm by remember { mutableStateOf(false) }
 
     val statusText = when (val st = uiState.connectionState) {
@@ -406,6 +413,24 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
+                HorizontalDivider(color = ClassicButtonBorder)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_bluetooth_status"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    InfoRow(
+                        label = stringResource(R.string.settings_bluetooth_fallback),
+                        value = bluetoothAssessment.statusLabel,
+                        valueColor = if (bluetoothAssessment.isSupportedForTarget) ConnectedEmerald else PairingAmber,
+                    )
+                    Text(
+                        text = bluetoothAssessment.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
             }
 
             Spacer(Modifier.height(20.dp))

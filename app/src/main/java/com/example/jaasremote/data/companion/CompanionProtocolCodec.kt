@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.security.MessageDigest
 
 /**
@@ -55,6 +56,12 @@ object CompanionProtocolCodec {
         if (packageName.length > MAX_PACKAGE_NAME_LENGTH) return false
         if (packageName.contains("..") || packageName.contains("/") || packageName.contains("\\")) return false
         return PACKAGE_NAME_REGEX.matches(packageName)
+    }
+
+    /** Accepts only private LAN, link-local, or loopback addresses — never public WAN hosts. */
+    fun isLocalNetworkAddress(address: InetAddress?): Boolean {
+        if (address == null) return false
+        return address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress
     }
 
     fun buildRequestJson(
