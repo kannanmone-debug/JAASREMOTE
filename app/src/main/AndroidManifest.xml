@@ -25,6 +25,10 @@
     <!-- Android 12+ (API 31+) runtime Bluetooth permissions: no location or BLUETOOTH_SCAN needed -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- Foreground service keeps Bluetooth HID proxy alive while connected -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".jaasremote.JaasRemoteApp"
@@ -108,6 +112,12 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quick_control_info" />
         </receiver>
+
+        <!-- Foreground Bluetooth HID keep-alive service -->
+        <service
+            android:name=".jaasremote.data.protocol.bluetooth.BluetoothHidService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- P4 Samsung Quick Panel / Android Quick Settings Tile -->
         <service

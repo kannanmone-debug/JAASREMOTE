@@ -8,18 +8,18 @@ enum class RemoteTransport(val label: String, val shortLabel: String) {
 
 /** Honest lifecycle state for Android's native BluetoothHidDevice profile (API 28+). */
 enum class BluetoothHidStatus(val displayLabel: String, val isConnected: Boolean = false) {
-    UNSUPPORTED_API("Requires Android 9+ (API 28)"),
-    NO_HARDWARE("Bluetooth unavailable"),
-    BLUETOOTH_DISABLED("Bluetooth is turned off"),
-    PERMISSION_REQUIRED("Permission required"),
-    UNAVAILABLE_OEM("OEM HID unsupported"),
-    IDLE("Ready to register"),
-    REGISTERING("Registering HID…"),
-    REGISTERED_DISCONNECTED("Waiting for TV host"),
+    UNSUPPORTED_API("Android 9+"),
+    NO_HARDWARE("No Bluetooth"),
+    BLUETOOTH_DISABLED("BT Off"),
+    PERMISSION_REQUIRED("Permission"),
+    UNAVAILABLE_OEM("Unavailable"),
+    IDLE("HID Ready"),
+    REGISTERING("Registering…"),
+    REGISTERED_DISCONNECTED("Standby"),
     CONNECTING("Connecting…"),
-    CONNECTED("Connected · BT HID", isConnected = true),
+    CONNECTED("Connected", isConnected = true),
     DISCONNECTING("Disconnecting…"),
-    ERROR("HID error"),
+    ERROR("HID Error"),
 }
 
 /** Summary of a bonded/connected Bluetooth HID host (no pairing secrets ever stored). */
@@ -45,7 +45,7 @@ data class BluetoothHidState(
     val pairedHosts: List<BluetoothHostInfo> = emptyList(),
     val lastHostAddress: String? = null,
     val lastHostName: String? = null,
-    val statusMessage: String = "Check capability to enable Bluetooth HID Remote.",
+    val statusMessage: String = "HID ready",
     val errorDetail: String? = null,
 ) {
     val canUseHid: Boolean

@@ -1,5 +1,6 @@
 package com.example.jaasremote.data.protocol.milink
 
+import com.example.jaasremote.data.network.NetworkMonitor
 import com.example.jaasremote.domain.connection.TvConnection
 import com.example.jaasremote.domain.diagnostics.RemoteLogger
 import com.example.jaasremote.domain.model.ActiveProtocol
@@ -36,9 +37,19 @@ import javax.inject.Singleton
  * on TCP port 6091. No ADB, no Developer Options, no pairing prompt when supported.
  */
 @Singleton
-class MiLinkConnection @Inject constructor(
+class MiLinkConnection private constructor(
+    private val networkMonitor: NetworkMonitor?,
     private val logger: RemoteLogger,
+    @Suppress("UNUSED_PARAMETER") marker: Boolean,
 ) : TvConnection {
+
+    @Inject
+    constructor(
+        networkMonitor: NetworkMonitor,
+        logger: RemoteLogger,
+    ) : this(networkMonitor, logger, true)
+
+    constructor(logger: RemoteLogger) : this(null, logger, false)
 
     override val protocol: ActiveProtocol = ActiveProtocol.MILINK
 
@@ -85,6 +96,7 @@ class MiLinkConnection @Inject constructor(
                 val newSocket = Socket()
                 newSocket.tcpNoDelay = true
                 newSocket.keepAlive = true
+                networkMonitor?.bindSocketToWifi(newSocket)
                 newSocket.connect(InetSocketAddress(device.host, device.miLinkPort), CONNECT_TIMEOUT_MS)
                 newSocket.soTimeout = PROBE_TIMEOUT_MS
 
@@ -338,7 +350,7 @@ class MiLinkConnection @Inject constructor(
 
     companion object {
         private const val TAG = "MiLink"
-        private const val CONNECT_TIMEOUT_MS = 1800
+        private const val CONNECT_TIMEOUT_MS = 4000
         private const val PROBE_TIMEOUT_MS = 1500
         private const val ACK_WAIT_TIMEOUT_MS = 250
         private const val READ_TIMEOUT_MS = 5000

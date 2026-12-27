@@ -113,9 +113,8 @@ class UpgradeStabilizationTest {
         assertNull(WakeOnLan.parseMacBytes("not-a-mac"))
         assertNull(WakeOnLan.parseMacBytes("AA:BB:CC:DD"))
 
-        val packet = WakeOnLan.buildMagicPacket("AA:BB:CC:DD:EE:FF")
-        assertNotNull(packet)
-        assertEquals(102, packet!!.size)
+        val packet = requireNotNull(WakeOnLan.buildMagicPacket("AA:BB:CC:DD:EE:FF"))
+        assertEquals(102, packet.size)
         for (i in 0 until 6) {
             assertEquals(0xFF.toByte(), packet[i])
         }

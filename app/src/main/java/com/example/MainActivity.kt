@@ -77,4 +77,25 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        if (::tvRepository.isInitialized) {
+            tvRepository.onAppResumed()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && ::tvRepository.isInitialized) {
+            tvRepository.onAppStopped()
+        }
+    }
+
+    override fun onDestroy() {
+        if (!isChangingConfigurations && ::tvRepository.isInitialized) {
+            tvRepository.onAppDestroyed()
+        }
+        super.onDestroy()
+    }
 }

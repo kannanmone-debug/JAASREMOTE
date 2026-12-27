@@ -3,6 +3,7 @@ package com.example.jaasremote.data.protocol.bluetooth
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
@@ -15,8 +16,10 @@ import com.example.jaasremote.domain.model.HidKeyModifier
 import com.example.jaasremote.domain.model.HidMouseButton
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.RemoteCommand
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,27 +41,44 @@ import javax.inject.Singleton
 /**
  * Independent native Bluetooth HID Device transport manager.
  *
- * Strictly decoupled from Wi-Fi transports (MiLink / ATV v2):
- *  - Never touches Wi-Fi sockets or disconnects a healthy Wi-Fi session.
- *  - Never stores pairing secrets manually (Android OS owns bonding keys).
- *  - Guards against duplicate HID registrations, stale callbacks, and overlapping reports.
+ * Includes:
+ *  - Atomic 1-tap `ensureRegisteredAndConnect()` flow (eliminates the 2–3 tap bug).
+ *  - Foreground `connectedDevice` service keep-alive so the HID proxy survives backgrounding.
+ *  - Dedicated 125 Hz (8ms) background mouse report thread with delta coalescing.
+ *  - Idle wake-up pulse after prolonged inactivity to wake Bluetooth sniff mode before input.
  */
 @Singleton
-class BluetoothHidManager(
+class BluetoothHidManager private constructor(
     private val backend: BluetoothHidBackend,
     private val preferencesStore: JaasPreferencesStore,
     private val logger: RemoteLogger,
+    private val appContext: Context?,
+    private val useMouseThread: Boolean,
 ) : BluetoothHidCallbacks {
 
     @Inject
     constructor(
-        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+        @ApplicationContext context: Context,
         preferencesStore: JaasPreferencesStore,
         logger: RemoteLogger,
     ) : this(
         backend = AndroidBluetoothHidBackend(context),
         preferencesStore = preferencesStore,
         logger = logger,
+        appContext = context.applicationContext,
+        useMouseThread = true,
+    )
+
+    constructor(
+        backend: BluetoothHidBackend,
+        preferencesStore: JaasPreferencesStore,
+        logger: RemoteLogger,
+    ) : this(
+        backend = backend,
+        preferencesStore = preferencesStore,
+        logger = logger,
+        appContext = null,
+        useMouseThread = false,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -62,15 +86,24 @@ class BluetoothHidManager(
     private val reportMutex = Mutex()
     private val sessionGen = AtomicLong(0L)
 
+    // Dedicated background 125 Hz (8ms) coalescing mouse report dispatcher
+    private val pendingMouseDx = AtomicInteger(0)
+    private val pendingMouseDy = AtomicInteger(0)
+    private val pendingMouseWheel = AtomicInteger(0)
+    private var mouseExecutor: ScheduledExecutorService? = null
+
     private val _state = MutableStateFlow(BluetoothHidState())
     val state: StateFlow<BluetoothHidState> = _state.asStateFlow()
 
     @Volatile private var activeGeneration: Long = 0L
     @Volatile private var lastHostAddress: String? = null
     @Volatile private var lastHostName: String? = null
+    @Volatile private var pendingConnectHostAddress: String? = null
     @Volatile private var activeButtonsMask: Int = HidMouseButton.NONE
     @Volatile private var activeModifiersMask: Int = HidKeyModifier.NONE
     @Volatile private var receiverStarted: Boolean = false
+    @Volatile private var lastReportSentMs: Long = 0L
+    private var autoConnectRetryJob: Job? = null
 
     init {
         refreshCapability()
@@ -87,6 +120,61 @@ class BluetoothHidManager(
                 }
             }
         }
+        if (useMouseThread) {
+            startMouseReportThread()
+        }
+    }
+
+    private fun startMouseReportThread() {
+        if (mouseExecutor != null) return
+        val executor = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "jaas-hid-mouse-125hz").apply { isDaemon = true }
+        }
+        mouseExecutor = executor
+        executor.scheduleAtFixedRate(
+            { flushPendingMouseDelta() },
+            MOUSE_REPORT_INTERVAL_MS,
+            MOUSE_REPORT_INTERVAL_MS,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun flushPendingMouseDelta() {
+        val dx = pendingMouseDx.getAndSet(0)
+        val dy = pendingMouseDy.getAndSet(0)
+        val wheel = pendingMouseWheel.getAndSet(0)
+        if (dx == 0 && dy == 0 && wheel == 0) return
+
+        val snap = _state.value
+        val host = snap.connectedHost ?: return
+        if (!snap.isReadyForCommands) return
+
+        val now = System.currentTimeMillis()
+        if (shouldSendWakePulse(now)) {
+            val wake = BluetoothHidReports.encodeMouseReport(buttons = activeButtonsMask)
+            backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, wake)
+            runCatching { Thread.sleep(WAKE_PULSE_SETTLE_MS) }
+        }
+        val report = BluetoothHidReports.encodeMouseReport(
+            buttons = activeButtonsMask,
+            dx = dx,
+            dy = dy,
+            wheel = wheel,
+        )
+        if (backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, report)) {
+            lastReportSentMs = System.currentTimeMillis()
+        }
+    }
+
+    /** Queues relative mouse movement/scroll onto the 125 Hz background thread (non-blocking). */
+    fun enqueueMouseMove(dx: Int, dy: Int, wheel: Int = 0) {
+        if (!useMouseThread) {
+            scope.launch { sendMouseMove(dx, dy, wheel) }
+            return
+        }
+        if (dx != 0) pendingMouseDx.addAndGet(dx)
+        if (dy != 0) pendingMouseDy.addAndGet(dy)
+        if (wheel != 0) pendingMouseWheel.addAndGet(wheel)
     }
 
     fun requiredPermissions(): Array<String> = backend.requiredRuntimePermissions()
@@ -107,23 +195,19 @@ class BluetoothHidManager(
             !hasPerms -> BluetoothHidStatus.PERMISSION_REQUIRED
             !btEnabled -> BluetoothHidStatus.BLUETOOTH_DISABLED
             current.isConnected -> BluetoothHidStatus.CONNECTED
+            current.status == BluetoothHidStatus.CONNECTING || current.status == BluetoothHidStatus.REGISTERING ->
+                current.status
             current.isRegistered -> BluetoothHidStatus.REGISTERED_DISCONNECTED
             else -> BluetoothHidStatus.IDLE
         }
 
         val message = when (nextStatus) {
-            BluetoothHidStatus.NO_HARDWARE ->
-                "No Bluetooth adapter detected on this phone."
-            BluetoothHidStatus.UNSUPPORTED_API ->
-                "Bluetooth HID Remote requires Android 9+ (API 28). This phone runs API $api."
-            BluetoothHidStatus.UNAVAILABLE_OEM ->
-                "This phone's Bluetooth stack did not expose the HID Device profile at runtime."
-            BluetoothHidStatus.PERMISSION_REQUIRED ->
-                "Grant Bluetooth Connect & Advertise permissions to pair as a TV remote."
-            BluetoothHidStatus.BLUETOOTH_DISABLED ->
-                "Turn on Bluetooth to register JAAS Remote as a Bluetooth input device."
-            BluetoothHidStatus.IDLE ->
-                "Ready to register JAAS Remote as a Bluetooth keyboard, mouse & TV remote."
+            BluetoothHidStatus.NO_HARDWARE -> "No Bluetooth"
+            BluetoothHidStatus.UNSUPPORTED_API -> "Android 9+ required"
+            BluetoothHidStatus.UNAVAILABLE_OEM -> "HID unavailable"
+            BluetoothHidStatus.PERMISSION_REQUIRED -> "Permission needed"
+            BluetoothHidStatus.BLUETOOTH_DISABLED -> "Bluetooth off"
+            BluetoothHidStatus.IDLE -> "HID ready"
             else -> current.statusMessage
         }
 
@@ -153,20 +237,76 @@ class BluetoothHidManager(
         return updated
     }
 
-    /** Registers JAAS Remote with Android's BluetoothHidDevice profile without duplicating registrations. */
-    suspend fun registerHidDevice(): Result<Unit> = lifecycleMutex.withLock {
+    /**
+     * Atomic 1-tap connect flow:
+     *  1. Persists `pendingConnectHostAddress`.
+     *  2. Binds proxy & registers HID app if not yet registered.
+     *  3. Automatically connects inside `onAppStatusChanged(registered = true)` with 2 backoff retries.
+     */
+    suspend fun ensureRegisteredAndConnect(
+        targetHostAddress: String? = lastHostAddress ?: _state.value.lastHostAddress,
+    ): Result<Unit> {
         val snap = refreshCapability()
         if (!snap.hasBluetoothHardware) {
-            return Result.failure(IllegalStateException("No Bluetooth hardware available."))
+            return Result.failure(IllegalStateException("No Bluetooth"))
         }
         if (!snap.supportsHidApi) {
-            return Result.failure(IllegalStateException("Bluetooth HID requires Android 9+ (API 28)."))
+            return Result.failure(IllegalStateException("Android 9+ required"))
         }
         if (!snap.hasPermissions) {
-            return Result.failure(SecurityException("Bluetooth permissions are required."))
+            return Result.failure(SecurityException("Permission needed"))
         }
         if (!snap.isBluetoothEnabled) {
-            return Result.failure(IllegalStateException("Bluetooth is turned off."))
+            return Result.failure(IllegalStateException("Bluetooth off"))
+        }
+        if (snap.oemHidSupported == false) {
+            return Result.failure(UnsupportedOperationException("HID unavailable"))
+        }
+
+        val resolvedTarget = targetHostAddress?.takeIf { it.isNotBlank() }
+            ?: lastHostAddress?.takeIf { it.isNotBlank() }
+            ?: snap.lastHostAddress?.takeIf { it.isNotBlank() }
+            ?: snap.pairedHosts.firstOrNull()?.address
+
+        pendingConnectHostAddress = resolvedTarget
+
+        if (snap.isConnected && (resolvedTarget == null || snap.connectedHost?.address.equals(resolvedTarget, ignoreCase = true))) {
+            pendingConnectHostAddress = null
+            return Result.success(Unit)
+        }
+
+        if (snap.isRegistered) {
+            return if (resolvedTarget != null) {
+                connectHostWithBackoff(resolvedTarget)
+            } else {
+                Result.success(Unit)
+            }
+        }
+
+        // Reflect Connecting… immediately when a target host is queued for 1-tap connect
+        val regResult = registerHidDeviceInternal(targetHostForUi = resolvedTarget)
+        if (regResult.isFailure) {
+            pendingConnectHostAddress = null
+        }
+        return regResult
+    }
+
+    /** Registers JAAS Remote with Android's BluetoothHidDevice profile without duplicating registrations. */
+    suspend fun registerHidDevice(): Result<Unit> = registerHidDeviceInternal(targetHostForUi = null)
+
+    private suspend fun registerHidDeviceInternal(targetHostForUi: String?): Result<Unit> = lifecycleMutex.withLock {
+        val snap = refreshCapability()
+        if (!snap.hasBluetoothHardware) {
+            return Result.failure(IllegalStateException("No Bluetooth"))
+        }
+        if (!snap.supportsHidApi) {
+            return Result.failure(IllegalStateException("Android 9+ required"))
+        }
+        if (!snap.hasPermissions) {
+            return Result.failure(SecurityException("Permission needed"))
+        }
+        if (!snap.isBluetoothEnabled) {
+            return Result.failure(IllegalStateException("Bluetooth off"))
         }
         if (snap.isRegistered || snap.status == BluetoothHidStatus.REGISTERING) {
             logger.d(TAG, "Skipping duplicate HID registration (status=${snap.status})")
@@ -174,10 +314,16 @@ class BluetoothHidManager(
         }
 
         activeGeneration = sessionGen.incrementAndGet()
+        appContext?.let {
+            BluetoothHidService.start(
+                context = it,
+                statusText = if (targetHostForUi != null) "Connecting…" else "HID standby",
+            )
+        }
         _state.update {
             it.copy(
-                status = BluetoothHidStatus.REGISTERING,
-                statusMessage = "Registering JAAS Remote HID profile…",
+                status = if (targetHostForUi != null) BluetoothHidStatus.CONNECTING else BluetoothHidStatus.REGISTERING,
+                statusMessage = if (targetHostForUi != null) "Connecting…" else "Registering…",
                 errorDetail = null,
             )
         }
@@ -185,25 +331,29 @@ class BluetoothHidManager(
         if (!started) {
             logger.w(TAG, "OEM Bluetooth stack refused getProfileProxy(HID_DEVICE)")
             persistAvailability(false)
+            appContext?.let { BluetoothHidService.stop(it) }
             _state.update {
                 it.copy(
                     status = BluetoothHidStatus.UNAVAILABLE_OEM,
                     oemHidSupported = false,
                     isRegistered = false,
-                    statusMessage = "OEM Bluetooth stack does not support HID Device mode.",
+                    statusMessage = "HID unavailable",
                     errorDetail = "getProfileProxy(HID_DEVICE) returned false",
                 )
             }
-            return Result.failure(UnsupportedOperationException("OEM Bluetooth HID profile unavailable."))
+            return Result.failure(UnsupportedOperationException("HID unavailable"))
         }
         return Result.success(Unit)
     }
 
     suspend fun unregisterHidDevice() = lifecycleMutex.withLock {
+        autoConnectRetryJob?.cancel()
+        pendingConnectHostAddress = null
         activeGeneration = sessionGen.incrementAndGet()
         releaseAllKeysAndButtons()
         runCatching { backend.unregisterApp() }
         runCatching { backend.closeProxy() }
+        appContext?.let { BluetoothHidService.stop(it) }
         _state.update {
             it.copy(
                 status = if (it.isBluetoothEnabled && it.hasPermissions && it.supportsHidApi) {
@@ -213,7 +363,7 @@ class BluetoothHidManager(
                 },
                 isRegistered = false,
                 connectedHost = null,
-                statusMessage = "Bluetooth HID unregistered.",
+                statusMessage = "HID ready",
             )
         }
     }
@@ -221,16 +371,19 @@ class BluetoothHidManager(
     suspend fun connectToHost(address: String): Result<Unit> = lifecycleMutex.withLock {
         val snap = _state.value
         if (!snap.isRegistered) {
-            return Result.failure(IllegalStateException("Register JAAS Remote as a HID device first."))
+            pendingConnectHostAddress = address
+            // Unlock path: caller should use ensureRegisteredAndConnect; return clear failure if invoked directly while unregistered
+            return Result.failure(IllegalStateException("Register HID first"))
         }
         if (!snap.hasPermissions) {
-            return Result.failure(SecurityException("Bluetooth permissions are required."))
+            return Result.failure(SecurityException("Permission needed"))
         }
+        pendingConnectHostAddress = address
         val targetHost = snap.pairedHosts.firstOrNull { it.address.equals(address, ignoreCase = true) }
         _state.update {
             it.copy(
                 status = BluetoothHidStatus.CONNECTING,
-                statusMessage = "Connecting to ${targetHost?.name ?: address}…",
+                statusMessage = "Connecting…",
                 errorDetail = null,
             )
         }
@@ -239,32 +392,59 @@ class BluetoothHidManager(
             _state.update {
                 it.copy(
                     status = BluetoothHidStatus.REGISTERED_DISCONNECTED,
-                    statusMessage = "Could not initiate connection. Connect from TV → Remotes & Accessories.",
-                    errorDetail = "BluetoothHidDevice.connect() returned false",
+                    statusMessage = "Connect from TV settings",
+                    errorDetail = "connect() returned false",
                 )
             }
-            return Result.failure(IllegalStateException("Bluetooth host connect request rejected."))
+            return Result.failure(IllegalStateException("Connect request rejected"))
+        }
+        appContext?.let {
+            BluetoothHidService.start(
+                context = it,
+                hostName = targetHost?.name,
+                statusText = "Connecting…",
+            )
         }
         return Result.success(Unit)
     }
 
+    private suspend fun connectHostWithBackoff(address: String): Result<Unit> {
+        val first = connectToHost(address)
+        if (first.isSuccess) return first
+
+        autoConnectRetryJob?.cancel()
+        val gen = activeGeneration
+        autoConnectRetryJob = scope.launch {
+            for (delayMs in CONNECT_BACKOFF_DELAYS_MS) {
+                delay(delayMs)
+                if (activeGeneration != gen) return@launch
+                if (_state.value.isConnected || !_state.value.isRegistered) return@launch
+                val pending = pendingConnectHostAddress ?: return@launch
+                val res = connectToHost(pending)
+                if (res.isSuccess) return@launch
+            }
+            if (_state.value.connectedHost == null) {
+                pendingConnectHostAddress = null
+            }
+        }
+        return first
+    }
+
     suspend fun reconnectLastHost(): Result<Unit> {
         val addr = lastHostAddress ?: _state.value.lastHostAddress
-            ?: return Result.failure(IllegalStateException("No previously paired Bluetooth host found."))
-        if (!_state.value.isRegistered) {
-            val reg = registerHidDevice()
-            if (reg.isFailure) return reg
-        }
-        return connectToHost(addr)
+            ?: return Result.failure(IllegalStateException("No paired host"))
+        return ensureRegisteredAndConnect(addr)
     }
 
     suspend fun disconnectHost() = lifecycleMutex.withLock {
+        autoConnectRetryJob?.cancel()
+        pendingConnectHostAddress = null
         val host = _state.value.connectedHost ?: return@withLock
         releaseAllKeysAndButtons()
         _state.update {
             it.copy(
                 status = BluetoothHidStatus.DISCONNECTING,
-                statusMessage = "Disconnecting from ${host.name}…",
+                statusMessage = "Disconnecting…",
             )
         }
         runCatching { backend.disconnectHost(host.address) }
@@ -287,12 +467,23 @@ class BluetoothHidManager(
         _state.update {
             it.copy(
                 isDiscoverable = granted,
-                statusMessage = if (granted) {
-                    "Phone is discoverable. On Mi Box go to Remotes & Accessories → Add accessory."
-                } else {
-                    "Discoverability cancelled. You can enable it anytime to pair."
-                },
+                statusMessage = if (granted) "Discoverable" else "Cancelled",
             )
+        }
+    }
+
+    // --- Idle Wake-Up Pulse Helper ---
+
+    private fun shouldSendWakePulse(nowMs: Long): Boolean {
+        val last = lastReportSentMs
+        return last > 0L && (nowMs - last) > IDLE_WAKE_THRESHOLD_MS
+    }
+
+    private suspend fun sendWakePulseIfIdle(address: String) {
+        if (shouldSendWakePulse(System.currentTimeMillis())) {
+            val wake = BluetoothHidReports.encodeMouseReport(buttons = activeButtonsMask)
+            backend.sendReport(address, BluetoothHidReports.REPORT_ID_MOUSE, wake)
+            delay(WAKE_PULSE_SETTLE_MS)
         }
     }
 
@@ -301,31 +492,43 @@ class BluetoothHidManager(
     suspend fun sendCommand(command: RemoteCommand, action: KeyAction = KeyAction.TAP): CommandResult {
         val host = _state.value.connectedHost
         if (!_state.value.isReadyForCommands || host == null) {
-            return CommandResult.NotConnected("Bluetooth HID is not connected to a TV host.")
+            return CommandResult.NotConnected("Bluetooth not connected.")
         }
         val press = BluetoothHidReports.encodeCommandPress(command)
             ?: return CommandResult.Unsupported(command, "Bluetooth HID")
 
         return reportMutex.withLock {
+            sendWakePulseIfIdle(host.address)
             when (action) {
                 KeyAction.TAP -> {
                     val sentPress = backend.sendReport(host.address, press.reportId, press.data)
                     if (!sentPress) {
-                        return@withLock CommandResult.Error("Bluetooth HID report failed for ${command.label}.")
+                        return@withLock CommandResult.Error("HID report failed for ${command.label}.")
                     }
                     delay(18L)
                     val release = BluetoothHidReports.releaseReportFor(press.reportId)
                     backend.sendReport(host.address, release.reportId, release.data)
+                    lastReportSentMs = System.currentTimeMillis()
                     CommandResult.Success()
                 }
                 KeyAction.LONG_PRESS_START -> {
                     val sent = backend.sendReport(host.address, press.reportId, press.data)
-                    if (sent) CommandResult.Success() else CommandResult.Error("Bluetooth HID hold failed.")
+                    if (sent) {
+                        lastReportSentMs = System.currentTimeMillis()
+                        CommandResult.Success()
+                    } else {
+                        CommandResult.Error("HID hold failed.")
+                    }
                 }
                 KeyAction.LONG_PRESS_END -> {
                     val release = BluetoothHidReports.releaseReportFor(press.reportId)
                     val sent = backend.sendReport(host.address, release.reportId, release.data)
-                    if (sent) CommandResult.Success() else CommandResult.Error("Bluetooth HID release failed.")
+                    if (sent) {
+                        lastReportSentMs = System.currentTimeMillis()
+                        CommandResult.Success()
+                    } else {
+                        CommandResult.Error("HID release failed.")
+                    }
                 }
             }
         }
@@ -334,7 +537,7 @@ class BluetoothHidManager(
     suspend fun sendMouseMove(dx: Int, dy: Int, wheel: Int = 0): CommandResult {
         val host = _state.value.connectedHost
         if (!_state.value.isReadyForCommands || host == null) {
-            return CommandResult.NotConnected("Bluetooth HID is not connected.")
+            return CommandResult.NotConnected("Bluetooth not connected.")
         }
         val report = BluetoothHidReports.encodeMouseReport(
             buttons = activeButtonsMask,
@@ -343,17 +546,24 @@ class BluetoothHidManager(
             wheel = wheel,
         )
         return reportMutex.withLock {
+            sendWakePulseIfIdle(host.address)
             val ok = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, report)
-            if (ok) CommandResult.Success() else CommandResult.Error("Mouse report send failed.")
+            if (ok) {
+                lastReportSentMs = System.currentTimeMillis()
+                CommandResult.Success()
+            } else {
+                CommandResult.Error("Mouse report failed.")
+            }
         }
     }
 
     suspend fun sendMouseClick(button: Int = HidMouseButton.LEFT): CommandResult {
         val host = _state.value.connectedHost
         if (!_state.value.isReadyForCommands || host == null) {
-            return CommandResult.NotConnected("Bluetooth HID is not connected.")
+            return CommandResult.NotConnected("Bluetooth not connected.")
         }
         return reportMutex.withLock {
+            sendWakePulseIfIdle(host.address)
             val downReport = BluetoothHidReports.encodeMouseReport(buttons = button)
             val sentDown = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, downReport)
             if (!sentDown) return@withLock CommandResult.Error("Mouse click failed.")
@@ -361,6 +571,7 @@ class BluetoothHidManager(
             val upReport = BluetoothHidReports.encodeMouseReport(buttons = HidMouseButton.NONE)
             backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, upReport)
             activeButtonsMask = HidMouseButton.NONE
+            lastReportSentMs = System.currentTimeMillis()
             CommandResult.Success()
         }
     }
@@ -368,13 +579,19 @@ class BluetoothHidManager(
     suspend fun setMouseButtonHeld(button: Int, held: Boolean): CommandResult {
         val host = _state.value.connectedHost
         if (!_state.value.isReadyForCommands || host == null) {
-            return CommandResult.NotConnected("Bluetooth HID is not connected.")
+            return CommandResult.NotConnected("Bluetooth not connected.")
         }
         activeButtonsMask = if (held) activeButtonsMask or button else activeButtonsMask and button.inv()
         val report = BluetoothHidReports.encodeMouseReport(buttons = activeButtonsMask)
         return reportMutex.withLock {
+            sendWakePulseIfIdle(host.address)
             val ok = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, report)
-            if (ok) CommandResult.Success() else CommandResult.Error("Mouse button state failed.")
+            if (ok) {
+                lastReportSentMs = System.currentTimeMillis()
+                CommandResult.Success()
+            } else {
+                CommandResult.Error("Mouse button failed.")
+            }
         }
     }
 
@@ -388,14 +605,15 @@ class BluetoothHidManager(
     ): CommandResult {
         val host = _state.value.connectedHost
         if (!_state.value.isReadyForCommands || host == null) {
-            return CommandResult.NotConnected("Bluetooth HID is not connected.")
+            return CommandResult.NotConnected("Bluetooth not connected.")
         }
         return reportMutex.withLock {
+            sendWakePulseIfIdle(host.address)
             val press = BluetoothHidReports.encodeKeyboardReport(modifiers = modifiers, keyUsage = usage)
             when (action) {
                 KeyAction.TAP -> {
                     if (!backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_KEYBOARD, press)) {
-                        return@withLock CommandResult.Error("Keyboard HID report failed.")
+                        return@withLock CommandResult.Error("Keyboard HID failed.")
                     }
                     delay(16L)
                     backend.sendReport(
@@ -403,13 +621,15 @@ class BluetoothHidManager(
                         BluetoothHidReports.REPORT_ID_KEYBOARD,
                         BluetoothHidReports.KEYBOARD_RELEASE,
                     )
+                    lastReportSentMs = System.currentTimeMillis()
                     CommandResult.Success()
                 }
                 KeyAction.LONG_PRESS_START -> {
                     if (backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_KEYBOARD, press)) {
+                        lastReportSentMs = System.currentTimeMillis()
                         CommandResult.Success()
                     } else {
-                        CommandResult.Error("Keyboard HID press failed.")
+                        CommandResult.Error("Keyboard HID failed.")
                     }
                 }
                 KeyAction.LONG_PRESS_END -> {
@@ -419,38 +639,35 @@ class BluetoothHidManager(
                             BluetoothHidReports.KEYBOARD_RELEASE,
                         )
                     ) {
+                        lastReportSentMs = System.currentTimeMillis()
                         CommandResult.Success()
                     } else {
-                        CommandResult.Error("Keyboard HID release failed.")
+                        CommandResult.Error("Keyboard release failed.")
                     }
                 }
             }
         }
     }
 
-    /**
-     * Safe ASCII text typing strategy over standard USB HID keyboard scancodes.
-     * Honestly refuses non-ASCII characters (like Malayalam) rather than dropping them silently
-     * or pretending Unicode was delivered.
-     */
     suspend fun sendText(text: String): CommandResult {
         val host = _state.value.connectedHost
         if (!_state.value.isReadyForCommands || host == null) {
-            return CommandResult.NotConnected("Bluetooth HID is not connected to a TV host.")
+            return CommandResult.NotConnected("Bluetooth not connected.")
         }
         if (text.isEmpty()) return CommandResult.Success()
         val plan = BluetoothHidReports.planTextEncoding(text)
         if (plan.strokes.isEmpty() && plan.hasUnsupported) {
             return CommandResult.UnsupportedText(
-                "Bluetooth HID keyboard only supports ASCII characters. Switch to Wi-Fi ATV v2 for Malayalam / Unicode text.",
+                "Bluetooth HID supports ASCII only. Use Wi-Fi for Unicode.",
             )
         }
         return reportMutex.withLock {
+            sendWakePulseIfIdle(host.address)
             for (stroke in plan.strokes) {
                 val down = BluetoothHidReports.encodeKeyboardReport(stroke.modifiers, stroke.keyUsage)
                 val ok = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_KEYBOARD, down)
                 if (!ok) {
-                    return@withLock CommandResult.Error("Bluetooth HID text delivery interrupted.")
+                    return@withLock CommandResult.Error("HID text interrupted.")
                 }
                 delay(12L)
                 backend.sendReport(
@@ -460,10 +677,9 @@ class BluetoothHidManager(
                 )
                 delay(10L)
             }
+            lastReportSentMs = System.currentTimeMillis()
             if (plan.hasUnsupported) {
-                CommandResult.UnsupportedText(
-                    "Sent ASCII text only. Non-ASCII characters (e.g. Malayalam) need Wi-Fi ATV v2 IME.",
-                )
+                CommandResult.UnsupportedText("ASCII sent. Use Wi-Fi for Unicode.")
             } else {
                 CommandResult.Success()
             }
@@ -472,6 +688,9 @@ class BluetoothHidManager(
 
     /** Immediately emits zero release reports for keyboard, consumer, and mouse to prevent stuck keys or modifiers. */
     fun releaseAllKeysAndButtons() {
+        pendingMouseDx.set(0)
+        pendingMouseDy.set(0)
+        pendingMouseWheel.set(0)
         val host = _state.value.connectedHost
         activeButtonsMask = HidMouseButton.NONE
         activeModifiersMask = HidKeyModifier.NONE
@@ -485,10 +704,15 @@ class BluetoothHidManager(
     }
 
     fun release() {
+        autoConnectRetryJob?.cancel()
+        pendingConnectHostAddress = null
         activeGeneration = sessionGen.incrementAndGet()
+        mouseExecutor?.shutdownNow()
+        mouseExecutor = null
         releaseAllKeysAndButtons()
         runCatching { backend.unregisterApp() }
         runCatching { backend.closeProxy() }
+        appContext?.let { BluetoothHidService.stop(it) }
         if (receiverStarted) {
             backend.stopListeningSystemEvents()
             receiverStarted = false
@@ -505,17 +729,23 @@ class BluetoothHidManager(
                 oemHidSupported = supported,
                 status = if (supported) it.status else BluetoothHidStatus.UNAVAILABLE_OEM,
                 statusMessage = if (supported) {
-                    "HID Device profile ready. Finishing registration…"
+                    if (pendingConnectHostAddress != null) "Connecting…" else "Registering…"
                 } else {
-                    "This phone's Bluetooth stack does not support HID Device mode."
+                    "HID unavailable"
                 },
             )
+        }
+        if (!supported) {
+            pendingConnectHostAddress = null
+            appContext?.let { BluetoothHidService.stop(it) }
         }
     }
 
     override fun onProxyDisconnected() {
         logger.w(TAG, "HID proxy disconnected")
+        autoConnectRetryJob?.cancel()
         activeButtonsMask = HidMouseButton.NONE
+        appContext?.let { BluetoothHidService.stop(it) }
         _state.update {
             it.copy(
                 isRegistered = false,
@@ -525,35 +755,72 @@ class BluetoothHidManager(
                 } else {
                     BluetoothHidStatus.BLUETOOTH_DISABLED
                 },
-                statusMessage = "Bluetooth HID service disconnected.",
+                statusMessage = "HID disconnected",
             )
         }
     }
 
     override fun onAppStatusChanged(registered: Boolean, pluggedHost: BluetoothHostInfo?) {
-        logger.d(TAG, "onAppStatusChanged registered=$registered host=${pluggedHost?.name}")
+        logger.d(TAG, "onAppStatusChanged registered=$registered host=${pluggedHost?.name} pending=$pendingConnectHostAddress")
         if (registered) {
             persistAvailability(true)
             val bonded = backend.getBondedHosts()
+            val pending = pendingConnectHostAddress ?: lastHostAddress?.takeIf { pluggedHost != null }
             _state.update {
                 it.copy(
                     oemHidSupported = true,
                     isRegistered = true,
                     pairedHosts = bonded,
-                    status = if (it.isConnected) {
-                        BluetoothHidStatus.CONNECTED
-                    } else {
-                        BluetoothHidStatus.REGISTERED_DISCONNECTED
+                    status = when {
+                        it.isConnected -> BluetoothHidStatus.CONNECTED
+                        pendingConnectHostAddress != null -> BluetoothHidStatus.CONNECTING
+                        else -> BluetoothHidStatus.REGISTERED_DISCONNECTED
                     },
-                    statusMessage = if (it.isConnected) {
-                        "Connected to ${it.connectedHost?.name}"
-                    } else {
-                        "JAAS Remote registered. Pair or connect from Mi Box → Remotes & Accessories."
+                    statusMessage = when {
+                        it.isConnected -> "Connected · ${it.connectedHost?.name}"
+                        pendingConnectHostAddress != null -> "Connecting…"
+                        else -> "Standby"
                     },
                     errorDetail = null,
                 )
             }
+            // Automatically connect to pendingConnectHostAddress after registration completes!
+            val targetAddr = pendingConnectHostAddress
+            if (!targetAddr.isNullOrBlank() && !_state.value.isConnected) {
+                val gen = activeGeneration
+                autoConnectRetryJob?.cancel()
+                autoConnectRetryJob = scope.launch {
+                    val attempts = listOf(0L) + CONNECT_BACKOFF_DELAYS_MS
+                    for (waitMs in attempts) {
+                        if (waitMs > 0L) delay(waitMs)
+                        if (activeGeneration != gen) return@launch
+                        if (_state.value.isConnected || !_state.value.isRegistered) return@launch
+                        val addr = pendingConnectHostAddress ?: return@launch
+                        val ok = backend.connectHost(addr)
+                        if (ok) {
+                            logger.d(TAG, "Auto-connect initiated after HID registration to $addr")
+                            return@launch
+                        }
+                        logger.w(TAG, "Auto-connect attempt rejected for $addr (wait=${waitMs}ms)")
+                    }
+                    if (!_state.value.isConnected) {
+                        pendingConnectHostAddress = null
+                        _state.update {
+                            it.copy(
+                                status = BluetoothHidStatus.REGISTERED_DISCONNECTED,
+                                statusMessage = "Standby",
+                            )
+                        }
+                    }
+                }
+            } else if (pending == null && !_state.value.isConnected) {
+                appContext?.let {
+                    BluetoothHidService.start(it, statusText = "Standby")
+                }
+            }
         } else {
+            autoConnectRetryJob?.cancel()
+            appContext?.let { BluetoothHidService.stop(it) }
             _state.update {
                 it.copy(
                     isRegistered = false,
@@ -563,7 +830,7 @@ class BluetoothHidManager(
                     } else {
                         BluetoothHidStatus.IDLE
                     },
-                    statusMessage = "Bluetooth HID app is not registered.",
+                    statusMessage = "HID ready",
                 )
             }
         }
@@ -574,10 +841,20 @@ class BluetoothHidManager(
         val bonded = backend.getBondedHosts()
         when (state) {
             BluetoothProfile.STATE_CONNECTED -> {
+                autoConnectRetryJob?.cancel()
+                pendingConnectHostAddress = null
                 lastHostAddress = host.address
                 lastHostName = host.name
+                lastReportSentMs = 0L // No wake pulse needed right after initial connect
                 scope.launch {
                     preferencesStore.setLastBtHost(host.address, host.name)
+                }
+                appContext?.let {
+                    BluetoothHidService.start(
+                        context = it,
+                        hostName = host.name,
+                        statusText = "Connected · ${host.name}",
+                    )
                 }
                 _state.update {
                     it.copy(
@@ -586,7 +863,7 @@ class BluetoothHidManager(
                         pairedHosts = bonded,
                         lastHostAddress = host.address,
                         lastHostName = host.name,
-                        statusMessage = "Connected to ${host.name} via Bluetooth HID.",
+                        statusMessage = "Connected · ${host.name}",
                         errorDetail = null,
                     )
                 }
@@ -596,7 +873,7 @@ class BluetoothHidManager(
                     it.copy(
                         status = BluetoothHidStatus.CONNECTING,
                         pairedHosts = bonded,
-                        statusMessage = "Connecting to ${host.name}…",
+                        statusMessage = "Connecting…",
                     )
                 }
             }
@@ -605,12 +882,13 @@ class BluetoothHidManager(
                 _state.update {
                     it.copy(
                         status = BluetoothHidStatus.DISCONNECTING,
-                        statusMessage = "Disconnecting from ${host.name}…",
+                        statusMessage = "Disconnecting…",
                     )
                 }
             }
             BluetoothProfile.STATE_DISCONNECTED -> {
                 activeButtonsMask = HidMouseButton.NONE
+                lastReportSentMs = 0L
                 _state.update {
                     it.copy(
                         status = if (it.isRegistered) {
@@ -620,11 +898,7 @@ class BluetoothHidManager(
                         },
                         connectedHost = null,
                         pairedHosts = bonded,
-                        statusMessage = if (it.isRegistered) {
-                            "Disconnected from ${host.name}. Ready to reconnect."
-                        } else {
-                            "Bluetooth HID disconnected."
-                        },
+                        statusMessage = if (it.isRegistered) "Standby" else "HID ready",
                     )
                 }
             }
@@ -634,7 +908,11 @@ class BluetoothHidManager(
     override fun onAdapterStateChanged(enabled: Boolean) {
         logger.d(TAG, "onAdapterStateChanged enabled=$enabled")
         if (!enabled) {
+            autoConnectRetryJob?.cancel()
+            pendingConnectHostAddress = null
             activeButtonsMask = HidMouseButton.NONE
+            lastReportSentMs = 0L
+            appContext?.let { BluetoothHidService.stop(it) }
             _state.update {
                 it.copy(
                     isBluetoothEnabled = false,
@@ -643,7 +921,7 @@ class BluetoothHidManager(
                     connectedHost = null,
                     pairedHosts = emptyList(),
                     status = BluetoothHidStatus.BLUETOOTH_DISABLED,
-                    statusMessage = "Bluetooth was turned off.",
+                    statusMessage = "Bluetooth off",
                 )
             }
         } else {
@@ -663,8 +941,8 @@ class BluetoothHidManager(
             it.copy(
                 pairedHosts = hosts,
                 statusMessage = when (bondState) {
-                    BluetoothDevice.BOND_BONDED -> "Paired with ${host.name}. Ready to connect."
-                    BluetoothDevice.BOND_NONE -> "Pairing cancelled or removed for ${host.name}."
+                    BluetoothDevice.BOND_BONDED -> "Paired · ${host.name}"
+                    BluetoothDevice.BOND_NONE -> "Unpaired · ${host.name}"
                     else -> it.statusMessage
                 },
             )
@@ -679,5 +957,9 @@ class BluetoothHidManager(
 
     companion object {
         private const val TAG = "BtHidMgr"
+        const val MOUSE_REPORT_INTERVAL_MS = 8L // ~125 Hz
+        const val IDLE_WAKE_THRESHOLD_MS = 2_500L
+        const val WAKE_PULSE_SETTLE_MS = 12L
+        val CONNECT_BACKOFF_DELAYS_MS = listOf(800L, 1_800L)
     }
 }

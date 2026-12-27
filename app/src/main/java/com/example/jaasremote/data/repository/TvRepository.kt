@@ -91,6 +91,8 @@ class TvRepository @Inject constructor(
     fun autoConnectIfConfigured(device: TvDevice?) = connectionManager.autoConnectIfConfigured(device)
     fun reconnect() = connectionManager.retry()
     fun onAppResumed() = connectionManager.onAppResumed()
+    fun onAppStopped() = connectionManager.onAppStopped()
+    fun onAppDestroyed() = connectionManager.onAppDestroyed()
     suspend fun disconnect() = connectionManager.disconnect(manual = true)
     suspend fun pingActive(): Result<Long> = connectionManager.testActiveConnection()
 
@@ -117,13 +119,17 @@ class TvRepository @Inject constructor(
         bluetoothHidManager.onDiscoverableResult(granted)
     fun refreshBluetoothBondedHosts() = bluetoothHidManager.refreshBondedHosts()
     suspend fun registerBluetoothHid(): Result<Unit> = bluetoothHidManager.registerHidDevice()
+    suspend fun ensureBluetoothRegisteredAndConnect(address: String? = null): Result<Unit> =
+        bluetoothHidManager.ensureRegisteredAndConnect(address)
     suspend fun unregisterBluetoothHid() = bluetoothHidManager.unregisterHidDevice()
-    suspend fun connectBluetoothHost(address: String): Result<Unit> = bluetoothHidManager.connectToHost(address)
+    suspend fun connectBluetoothHost(address: String): Result<Unit> = bluetoothHidManager.ensureRegisteredAndConnect(address)
     suspend fun reconnectLastBluetoothHost(): Result<Unit> = bluetoothHidManager.reconnectLastHost()
     suspend fun disconnectBluetoothHost() = bluetoothHidManager.disconnectHost()
     suspend fun sendBluetoothCommand(command: RemoteCommand, action: KeyAction = KeyAction.TAP): CommandResult =
         bluetoothHidManager.sendCommand(command, action)
     suspend fun sendBluetoothText(text: String): CommandResult = bluetoothHidManager.sendText(text)
+    fun enqueueBluetoothMouseMove(dx: Int, dy: Int, wheel: Int = 0) =
+        bluetoothHidManager.enqueueMouseMove(dx, dy, wheel)
     suspend fun sendBluetoothMouseMove(dx: Int, dy: Int, wheel: Int = 0): CommandResult =
         bluetoothHidManager.sendMouseMove(dx, dy, wheel)
     suspend fun sendBluetoothMouseClick(button: Int = HidMouseButton.LEFT): CommandResult =

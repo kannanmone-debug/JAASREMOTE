@@ -30,9 +30,8 @@ class JaasProtocolUnitTest {
             repeatCount = 0,
             metaState = 0,
         )
-        val decoded = MiLinkPacketCodec.decodeFrame(encoded)
-        assertNotNull(decoded)
-        assertEquals(MiLinkPacketCodec.TYPE_COMMAND, decoded!!.type)
+        val decoded = requireNotNull(MiLinkPacketCodec.decodeFrame(encoded))
+        assertEquals(MiLinkPacketCodec.TYPE_COMMAND, decoded.type)
         assertEquals(MiLinkPacketCodec.CODE_SEND_KEY, decoded.code)
         assertEquals(42, decoded.getInt(MiLinkPacketCodec.TAG_PACKET_ID))
         assertEquals(23, decoded.getInt(MiLinkPacketCodec.TAG_KEY_CODE))

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -90,6 +91,9 @@ fun TouchpadModePanel(
 ) {
     val colors = JaasTheme.colors
     val view = LocalView.current
+    val density = LocalDensity.current
+    val firstSwipePx = with(density) { TouchpadGestureMath.FIRST_SWIPE_DP.dp.toPx() }
+    val repeatSwipePx = with(density) { TouchpadGestureMath.REPEAT_SWIPE_DP.dp.toPx() }
     val scope = rememberCoroutineScope()
     var touchPoint by remember { mutableStateOf<Offset?>(null) }
     var lastGestureLabel by remember { mutableStateOf<String?>(null) }
@@ -271,13 +275,18 @@ fun TouchpadModePanel(
                                     if (!longPressed) {
                                         accX += stepDx
                                         accY += stepDy
-                                        val gesture = TouchpadGestureMath.classifyStep(
+                                        val baseThreshold = if (swiped) repeatSwipePx else firstSwipePx
+                                        val scaledThreshold = (baseThreshold / currentSensitivity.coerceIn(
+                                            TouchpadGestureMath.MIN_SENSITIVITY,
+                                            TouchpadGestureMath.MAX_SENSITIVITY,
+                                        )).coerceAtLeast(10f)
+                                        val gesture = TouchpadGestureMath.classifyDirectionalStep(
                                             dx = accX,
                                             dy = accY,
-                                            sensitivity = currentSensitivity,
+                                            thresholdPx = scaledThreshold,
                                         )
                                         val now = SystemClock.elapsedRealtime()
-                                        if (gesture != null && now - lastSwipeTimeMs >= SWIPE_COOLDOWN_MS) {
+                                        if (gesture != null && now - lastSwipeTimeMs >= TouchpadGestureMath.SWIPE_STEP_INTERVAL_MS) {
                                             swiped = true
                                             longPressJob.cancel()
                                             accX = 0f
@@ -292,6 +301,8 @@ fun TouchpadModePanel(
                                 }
                             } finally {
                                 longPressJob.cancel()
+                                accX = 0f
+                                accY = 0f
                                 touchPoint = null
                                 if (longPressed) {
                                     currentOnCommand(

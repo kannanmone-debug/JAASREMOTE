@@ -10,7 +10,7 @@
     <string name="cd_add_tv">Add or set up TV</string>
 
     <!-- Remote actions -->
-    <string name="action_open_keyboard">Open Keyboard</string>
+    <string name="action_open_keyboard">Keyboard</string>
     <string name="label_ok">OK</string>
     <string name="cd_dpad_up">Navigate up</string>
     <string name="cd_dpad_down">Navigate down</string>
@@ -40,7 +40,7 @@
     <string name="action_connect">Connect</string>
     <string name="action_disconnect">Disconnect</string>
     <string name="action_forget_tv">Forget TV</string>
-    <string name="action_test_connection">Test Connection</string>
+    <string name="action_test_connection">Test</string>
     <string name="action_save_and_use">Save &amp; Select TV</string>
     <string name="action_scan_network">Scan Wi-Fi</string>
     <string name="action_stop_scan">Stop Scan</string>
@@ -78,28 +78,28 @@
 
     <!-- Settings screen -->
     <string name="settings_title">Settings</string>
-    <string name="settings_section_device">Active TV</string>
+    <string name="settings_section_device">TV Connection</string>
     <string name="settings_section_appearance">Interface Style</string>
-    <string name="settings_section_connection">Connection Engine</string>
-    <string name="settings_section_behavior">Controls &amp; Feedback</string>
-    <string name="settings_section_diagnostics">Protocol Verification</string>
-    <string name="settings_style_classic">Classic Android Remote</string>
-    <string name="settings_style_classic_desc">AMOLED matte dark layout with tactile D-Pad.</string>
-    <string name="settings_style_glass">Premium Liquid Glass</string>
-    <string name="settings_style_glass_desc">Frosted Haze blur, translucent glow, spring motion.</string>
-    <string name="settings_auto_connect">Auto-connect on launch</string>
-    <string name="settings_auto_reconnect">Automatic reconnect</string>
-    <string name="settings_vibration">Vibration feedback</string>
+    <string name="settings_section_connection">Connection</string>
+    <string name="settings_section_behavior">Controls</string>
+    <string name="settings_section_diagnostics">Diagnostics</string>
+    <string name="settings_style_classic">Classic</string>
+    <string name="settings_style_classic_desc">Matte layout</string>
+    <string name="settings_style_glass">Liquid Glass</string>
+    <string name="settings_style_glass_desc">Frosted glass</string>
+    <string name="settings_auto_connect">Auto-connect</string>
+    <string name="settings_auto_reconnect">Auto-reconnect</string>
+    <string name="settings_vibration">Vibration</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
     <string name="settings_selected_tv">Selected TV</string>
     <string name="settings_ip_address">IP address</string>
-    <string name="settings_connection_method">Connection method</string>
-    <string name="settings_connection_status">Connection status</string>
-    <string name="settings_add_another">Add / Switch TV</string>
+    <string name="settings_connection_method">Protocol</string>
+    <string name="settings_connection_status">Status</string>
+    <string name="settings_add_another">Add / Edit</string>
     <string name="settings_forget_confirm_title">Forget TV?</string>
-    <string name="settings_forget_confirm_body">Remove %1$s and delete its saved pairing trust certificate from this phone?</string>
-    <string name="settings_local_only_note">Local network only · Zero cloud, ads, or analytics.</string>
-    <string name="settings_diagnostics_note">MiLink TCP 6091 is tried first when available. If MiLink is unavailable or fails verification, Android TV Remote v2 (TLS 6467/6466) activates automatically. Hardware testing on Xiaomi Mi Box 4K (MIBOX4) is required to confirm firmware behavior.</string>
+    <string name="settings_forget_confirm_body">Remove %1$s from this phone?</string>
+    <string name="settings_local_only_note">Local Wi-Fi</string>
+    <string name="settings_diagnostics_note">Auto-selects MiLink or ATV v2.</string>
 
     <!-- Protocols -->
     <string name="protocol_auto">Auto (MiLink → ATV v2)</string>
@@ -157,7 +157,7 @@
     <string name="p2_voice_unavailable">Voice audio streaming (PCM 8kHz) is not included yet in P2. Use the Keyboard tab to search.</string>
 
     <!-- P3 App Library & TV Companion -->
-    <string name="settings_show_favorites_strip">Show Favourite Apps strip on remote</string>
+    <string name="settings_show_favorites_strip">Favourite Apps Strip</string>
     <string name="p3_apps_title">TV Apps</string>
     <string name="p3_cd_open_apps">Open TV App Library</string>
     <string name="p3_scan_tv_apps">Scan TV Apps</string>
@@ -231,21 +231,21 @@
     <!-- Bluetooth HID Remote Mode -->
     <string name="settings_section_bluetooth_remote">Bluetooth Remote</string>
     <string name="cd_bt_refresh">Refresh Bluetooth HID status</string>
-    <string name="bt_connected_host">Connected TV host</string>
-    <string name="bt_perm_title">Bluetooth Permissions Required</string>
-    <string name="bt_perm_explanation">JAAS Remote needs Bluetooth Connect and Advertise permissions to register as a standard Bluetooth Keyboard, Mouse &amp; Remote peripheral for your Xiaomi Mi Box 4K. No location or scanning permissions are requested.</string>
-    <string name="bt_perm_denied_note">Permissions were denied. Grant Bluetooth Connect &amp; Advertise in system settings to enable Bluetooth Remote mode.</string>
-    <string name="bt_grant_permissions">Grant Permissions</string>
+    <string name="bt_connected_host">Connected Host</string>
+    <string name="bt_perm_title">Permissions Needed</string>
+    <string name="bt_perm_explanation">Allow Bluetooth access to pair.</string>
+    <string name="bt_perm_denied_note">Enable Bluetooth permissions in Settings.</string>
+    <string name="bt_grant_permissions">Allow</string>
     <string name="bt_enable_action">Turn On Bluetooth</string>
     <string name="bt_register_action">Register HID</string>
     <string name="bt_unregister_action">Unregister</string>
     <string name="bt_discoverable_action">Discoverable</string>
     <string name="bt_reconnect_last">Reconnect %1$s</string>
-    <string name="bt_paired_devices">Paired Bluetooth Hosts</string>
-    <string name="bt_pairing_instructions">How to pair with Xiaomi Mi Box 4K:\n1. Tap Register HID above.\n2. Tap Discoverable.\n3. On Mi Box: Settings → Remotes &amp; Accessories → Add accessory.\n4. Select \"JAAS Remote\" to pair.\n\nNo pairing secrets are stored manually — Android manages Bluetooth security.</string>
+    <string name="bt_paired_devices">Paired Hosts</string>
+    <string name="bt_pairing_instructions">Pair via TV Settings → Remotes &amp; Accessories → Add accessory.</string>
     <string name="bt_touchpad_title">Mouse Pointer</string>
-    <string name="bt_touchpad_hint">Drag to move pointer · Tap left click · 2-finger tap right click · 2-finger drag scroll · Hold to drag</string>
-    <string name="bt_touchpad_note">Native Bluetooth HID Mouse Pointer active. Pointer, clicks, scroll, and drag work directly on Xiaomi Mi Box 4K.</string>
+    <string name="bt_touchpad_hint">Drag move · Tap click · 2-finger scroll</string>
+    <string name="bt_touchpad_note">Bluetooth mouse active.</string>
     <string name="bt_mouse_left">Left</string>
     <string name="bt_mouse_middle">Middle</string>
     <string name="bt_mouse_right">Right</string>

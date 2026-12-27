@@ -1,5 +1,6 @@
 package com.example.jaasremote.domain.connection
 
+import com.example.jaasremote.data.discovery.TvDiscoveryManager
 import com.example.jaasremote.data.network.NetworkMonitor
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
 import com.example.jaasremote.data.protocol.androidtv.AndroidTvRemoteConnection
@@ -56,13 +57,48 @@ import kotlin.math.min
  *     competing reconnect loops or stale socket errors from clobbering active sessions.
  */
 @Singleton
-class TvConnectionManager @Inject constructor(
-    @Named("milink") private val miLinkConnection: TvConnection,
-    @Named("atvv2") private val androidTvRemoteConnection: TvConnection,
+class TvConnectionManager private constructor(
+    private val miLinkConnection: TvConnection,
+    private val androidTvRemoteConnection: TvConnection,
     private val networkMonitor: NetworkMonitor,
     private val preferencesStore: JaasPreferencesStore,
+    private val discoveryManager: TvDiscoveryManager?,
     private val logger: RemoteLogger,
+    @Suppress("UNUSED_PARAMETER") marker: Boolean,
 ) {
+    @Inject
+    constructor(
+        @Named("milink") miLinkConnection: TvConnection,
+        @Named("atvv2") androidTvRemoteConnection: TvConnection,
+        networkMonitor: NetworkMonitor,
+        preferencesStore: JaasPreferencesStore,
+        discoveryManager: TvDiscoveryManager,
+        logger: RemoteLogger,
+    ) : this(
+        miLinkConnection = miLinkConnection,
+        androidTvRemoteConnection = androidTvRemoteConnection,
+        networkMonitor = networkMonitor,
+        preferencesStore = preferencesStore,
+        discoveryManager = discoveryManager,
+        logger = logger,
+        marker = true,
+    )
+
+    constructor(
+        miLinkConnection: TvConnection,
+        androidTvRemoteConnection: TvConnection,
+        networkMonitor: NetworkMonitor,
+        preferencesStore: JaasPreferencesStore,
+        logger: RemoteLogger,
+    ) : this(
+        miLinkConnection = miLinkConnection,
+        androidTvRemoteConnection = androidTvRemoteConnection,
+        networkMonitor = networkMonitor,
+        preferencesStore = preferencesStore,
+        discoveryManager = null,
+        logger = logger,
+        marker = false,
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _snapshot = MutableStateFlow(ConnectionSnapshot())
@@ -233,6 +269,45 @@ class TvConnectionManager @Inject constructor(
             ) {
                 connect(dev, resetBackoff = true, reason = "resume_not_ready")
             }
+        }
+    }
+
+    /**
+     * Called by MainActivity on onStop() (non-config change).
+     * Releases stale/idle Wi-Fi sockets cleanly so zombie TCP sessions never persist in background,
+     * while preserving manual/auto-reconnect intent for onResume().
+     */
+    fun onAppStopped() {
+        val snap = _snapshot.value
+        if (snap.pairingStatus == PairingStatus.PAIRING_REQUIRED ||
+            snap.pairingStatus == PairingStatus.PAIRING_IN_PROGRESS
+        ) {
+            return
+        }
+        reconnectJob?.cancel()
+        reconnectJob = null
+        val isIdleOrBroken = !snap.isReadyForCommands || activeConnection?.isSessionReady() != true
+        if (isIdleOrBroken) {
+            sessionGenCounter.incrementAndGet()
+            connectJob?.cancel()
+            connectJob = null
+            scope.launch {
+                tearDownSession("app_stopped_release_idle")
+            }
+        }
+    }
+
+    /** Called by MainActivity on onDestroy() (non-config change) to guarantee full socket teardown. */
+    fun onAppDestroyed() {
+        sessionGenCounter.incrementAndGet()
+        connectJob?.cancel()
+        connectJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
+        scope.launch {
+            tearDownSession("app_destroyed")
+            runCatching { miLinkConnection.disconnect() }
+            runCatching { androidTvRemoteConnection.disconnect() }
         }
     }
 
@@ -794,6 +869,19 @@ class TvConnectionManager @Inject constructor(
         }
     }
 
+    private suspend fun tryRefreshDeviceIp(device: TvDevice): TvDevice? {
+        val dm = discoveryManager ?: return null
+        if (!networkMonitor.isWifiOrLanConnected.value) return null
+        val newHost = runCatching { dm.findUpdatedHostForDevice(device) }.getOrNull() ?: return null
+        if (newHost.isBlank() || newHost == device.host) return null
+        logger.d(TAG, "mDNS refreshed IP for ${device.name}: ${device.host} -> $newHost")
+        preferencesStore.updateDeviceHost(device.id, newHost)
+        val updated = device.copy(host = newHost)
+        targetDevice = updated
+        _snapshot.update { it.copy(device = updated, lastSwitchReason = "mdns_ip_refreshed") }
+        return updated
+    }
+
     private suspend fun commitReadySessionLocked(
         gen: Long,
         adapter: TvConnection,
@@ -928,8 +1016,11 @@ class TvConnectionManager @Inject constructor(
             )
             delay(backoffMs)
             if (!manuallyDisconnected && autoReconnectEnabled && sessionGenCounter.get() == scheduledGen) {
-                val nextGen = sessionGenCounter.incrementAndGet()
-                performConnect(nextGen, device, reason = "backoff_retry_$reason")
+                val refreshed = tryRefreshDeviceIp(device) ?: device
+                if (!manuallyDisconnected && autoReconnectEnabled && sessionGenCounter.get() == scheduledGen) {
+                    val nextGen = sessionGenCounter.incrementAndGet()
+                    performConnect(nextGen, refreshed, reason = "backoff_retry_$reason")
+                }
             }
         }
     }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Keyboard
@@ -53,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,14 +89,13 @@ import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.KeyboardLayoutType
 import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.RemoteTransport
-import com.example.jaasremote.ui.components.ConnectionStatusBar
+import com.example.jaasremote.ui.components.CompactRemoteStatusBar
 import com.example.jaasremote.ui.components.CustomButtonsStrip
 import com.example.jaasremote.ui.components.FavoriteAppsStrip
 import com.example.jaasremote.ui.components.GlassLensContainer
 import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
-import com.example.jaasremote.ui.components.TransportSelectorBar
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import com.example.jaasremote.ui.screens.modes.KeyboardModePanel
 import com.example.jaasremote.ui.screens.modes.KeyboardStudioPanel
@@ -289,10 +290,10 @@ fun LiquidGlassRemoteScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 460.dp)
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
-                val dpadDiameter = (maxWidth * 0.80f).coerceIn(224.dp, 300.dp)
-                val compactHeight = maxHeight < 680.dp
+                val dpadDiameter = (maxWidth * 0.72f).coerceIn(216.dp, 240.dp)
+                val compactHeight = maxHeight < 700.dp
 
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -402,33 +403,24 @@ fun LiquidGlassRemoteScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(if (compactHeight) 10.dp else 14.dp))
-
-                        ConnectionStatusBar(
-                            connectionState = uiState.connectionState,
-                            hasSavedDevice = uiState.selectedDevice != null,
-                            isWifiOnline = uiState.isWifiOnline,
-                            translucent = true,
-                            onRetry = onRetry,
-                            onOpenSetup = onOpenSetup,
-                            onOpenPairing = onOpenPairing,
-                            activeTransport = uiState.activeTransport,
-                            bluetoothState = uiState.bluetoothState,
-                            onOpenBluetoothSettings = onOpenSettings,
-                        )
-
                         Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
 
-                        TransportSelectorBar(
+                        CompactRemoteStatusBar(
                             activeTransport = uiState.activeTransport,
-                            wifiConnected = uiState.connectionState.isConnected,
-                            bluetoothConnected = uiState.bluetoothState.isConnected,
+                            connectionState = uiState.connectionState,
+                            bluetoothState = uiState.bluetoothState,
+                            hasSavedDevice = uiState.selectedDevice != null,
+                            isWifiOnline = uiState.isWifiOnline,
                             surfaceStyle = surfaceStyle,
                             vibrationEnabled = vibration,
                             onSelectTransport = onSelectTransport,
+                            onRetry = onRetry,
+                            onOpenSetup = onOpenSetup,
+                            onOpenPairing = onOpenPairing,
+                            onOpenBluetoothSettings = onOpenSettings,
                         )
 
-                        Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+                        Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
 
                         ModeSelectorBar(
                             activeMode = uiState.activeMode,
@@ -437,7 +429,7 @@ fun LiquidGlassRemoteScreen(
                             onSelectMode = onSelectMode,
                         )
 
-                        Spacer(Modifier.height(if (compactHeight) 8.dp else 10.dp))
+                        Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
                     }
 
                     // ACTIVE MODE BODY (P1 Liquid Glass D-Pad preserved cleanly under RemoteMode.REMOTE)
@@ -462,46 +454,100 @@ fun LiquidGlassRemoteScreen(
                                     when (slotKey) {
                                         RemoteSectionSlot.KEYBOARD.key -> {
                                             if (cfg.isVisible(BuiltInButtonId.KEYBOARD_BAR)) {
-                                                RemoteTouchSurface(
-                                                    contentDescription = stringResource(R.string.action_open_keyboard),
-                                                    vibrationEnabled = vibration,
-                                                    onTap = onKeyboardClick,
-                                                    onLongPressStart = onOpenLayoutEditor,
-                                                    supportsLongPress = true,
-                                                    pressedScale = 0.96f,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height((50f * cfg.buttonSizeScale).coerceIn(48f, 60f).dp)
-                                                        .clip(RoundedCornerShape(cfg.cornerRadiusDp.dp))
-                                                        .testTag("glass_keyboard_button"),
-                                                ) { pressed ->
-                                                    GlassLensContainer(
-                                                        hazeState = hazeState,
-                                                        supportsHardwareBlur = supportsHardwareBlur,
-                                                        shape = RoundedCornerShape(cfg.cornerRadiusDp.dp),
-                                                        alpha = resolvedAlpha,
-                                                        blurRadius = resolvedBlur.dp,
-                                                        tintOverride = if (pressed) resolvedAccent.copy(alpha = 0.16f) else null,
-                                                        borderOverride = if (pressed) resolvedAccent.copy(alpha = 0.6f) else null,
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    ) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.Center,
+                                                val actionBtnHeight = (48f * cfg.buttonSizeScale).coerceIn(48f, 54f).dp
+                                                val actionShape = RoundedCornerShape(cfg.cornerRadiusDp.dp)
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    RemoteTouchSurface(
+                                                        contentDescription = stringResource(R.string.action_open_keyboard),
+                                                        vibrationEnabled = vibration,
+                                                        onTap = onKeyboardClick,
+                                                        onLongPressStart = onOpenLayoutEditor,
+                                                        supportsLongPress = true,
+                                                        pressedScale = 0.96f,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(actionBtnHeight)
+                                                            .clip(actionShape)
+                                                            .testTag("glass_keyboard_button"),
+                                                    ) { pressed ->
+                                                        GlassLensContainer(
+                                                            hazeState = hazeState,
+                                                            supportsHardwareBlur = supportsHardwareBlur,
+                                                            shape = actionShape,
+                                                            alpha = resolvedAlpha,
+                                                            blurRadius = resolvedBlur.dp,
+                                                            tintOverride = if (pressed) resolvedAccent.copy(alpha = 0.16f) else null,
+                                                            borderOverride = if (pressed) resolvedAccent.copy(alpha = 0.6f) else null,
+                                                            modifier = Modifier.fillMaxSize(),
                                                         ) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.Keyboard,
-                                                                contentDescription = null,
-                                                                tint = colors.textPrimary,
-                                                                modifier = Modifier.size((20f * cfg.iconSizeScale).coerceIn(16f, 26f).dp),
-                                                            )
-                                                            if (cfg.showLabels) {
-                                                                Spacer(Modifier.width(10.dp))
-                                                                Text(
-                                                                    text = stringResource(R.string.action_open_keyboard),
-                                                                    style = MaterialTheme.typography.titleMedium,
-                                                                    color = colors.textPrimary,
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.Center,
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.Keyboard,
+                                                                    contentDescription = null,
+                                                                    tint = colors.textPrimary,
+                                                                    modifier = Modifier.size((19f * cfg.iconSizeScale).coerceIn(16f, 24f).dp),
                                                                 )
+                                                                if (cfg.showLabels) {
+                                                                    Spacer(Modifier.width(7.dp))
+                                                                    Text(
+                                                                        text = "Keyboard",
+                                                                        style = MaterialTheme.typography.labelLarge,
+                                                                        color = colors.textPrimary,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    RemoteTouchSurface(
+                                                        contentDescription = stringResource(R.string.p3_cd_open_apps),
+                                                        vibrationEnabled = vibration,
+                                                        onTap = onOpenAppsLibrary,
+                                                        pressedScale = 0.96f,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(actionBtnHeight)
+                                                            .clip(actionShape)
+                                                            .testTag("open_apps_library_pill"),
+                                                    ) { pressed ->
+                                                        GlassLensContainer(
+                                                            hazeState = hazeState,
+                                                            supportsHardwareBlur = supportsHardwareBlur,
+                                                            shape = actionShape,
+                                                            alpha = resolvedAlpha,
+                                                            blurRadius = resolvedBlur.dp,
+                                                            tintOverride = if (pressed) resolvedAccent.copy(alpha = 0.16f) else null,
+                                                            borderOverride = if (pressed) resolvedAccent.copy(alpha = 0.6f) else null,
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        ) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.Center,
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.Apps,
+                                                                    contentDescription = null,
+                                                                    tint = resolvedAccent,
+                                                                    modifier = Modifier.size((19f * cfg.iconSizeScale).coerceIn(16f, 24f).dp),
+                                                                )
+                                                                if (cfg.showLabels) {
+                                                                    Spacer(Modifier.width(7.dp))
+                                                                    Text(
+                                                                        text = "TV Apps",
+                                                                        style = MaterialTheme.typography.labelLarge,
+                                                                        color = colors.textPrimary,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -510,7 +556,10 @@ fun LiquidGlassRemoteScreen(
                                         }
 
                                         RemoteSectionSlot.FAVORITES.key -> {
-                                            if (uiState.settings.showFavoriteAppsStrip && cfg.isVisible(BuiltInButtonId.FAVORITES_STRIP)) {
+                                            val hasFavorites by remember(uiState.favoriteApps) {
+                                                derivedStateOf { uiState.favoriteApps.isNotEmpty() }
+                                            }
+                                            if (uiState.settings.showFavoriteAppsStrip && cfg.isVisible(BuiltInButtonId.FAVORITES_STRIP) && hasFavorites) {
                                                 FavoriteAppsStrip(
                                                     favorites = uiState.favoriteApps,
                                                     launchingPackage = uiState.launchingAppPackage,
@@ -539,14 +588,10 @@ fun LiquidGlassRemoteScreen(
 
                                         RemoteSectionSlot.DPAD.key -> {
                                             if (cfg.isVisible(BuiltInButtonId.DPAD)) {
-                                                val dpadFactor = when {
-                                                    compactHeight && uiState.settings.showFavoriteAppsStrip -> 0.78f
-                                                    compactHeight -> 0.88f
-                                                    uiState.settings.showFavoriteAppsStrip -> 0.86f
-                                                    else -> 0.94f
-                                                } * cfg.dpadScale
+                                                val sized = (dpadDiameter * cfg.dpadScale.coerceIn(0.90f, 1.04f))
+                                                    .coerceIn(216.dp, 244.dp)
                                                 GlassCircularDPad(
-                                                    diameter = (dpadDiameter * dpadFactor).coerceIn(192.dp, 316.dp),
+                                                    diameter = sized,
                                                     hazeState = hazeState,
                                                     supportsHardwareBlur = supportsHardwareBlur,
                                                     glassAlpha = resolvedAlpha,
@@ -621,12 +666,12 @@ fun LiquidGlassRemoteScreen(
                         RemoteSectionSlot.sanitizeOrder(uiState.activeProfile.slotOrder)
                             .filter { it == RemoteSectionSlot.NAV_ROW.key || it == RemoteSectionSlot.AUDIO_ROW.key }
                     }
-                    val btnHeight = (62f * cfg.buttonSizeScale).coerceIn(48f, 76f).dp
+                    val btnHeight = (54f * cfg.buttonSizeScale).coerceIn(48f, 62f).dp
                     val pillCorner = cfg.cornerRadiusDp.dp
-                    val pillIconSize = (24f * cfg.iconSizeScale).coerceIn(18f, 30f).dp
+                    val pillIconSize = (22f * cfg.iconSizeScale).coerceIn(18f, 26f).dp
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(if (compactHeight) (cfg.buttonSpacingDp - 2).coerceAtLeast(6).dp else cfg.buttonSpacingDp.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else (cfg.buttonSpacingDp - 1).coerceAtLeast(8).dp),
                     ) {
                         orderedBottomSlots.forEach { slotKey ->
                             when (slotKey) {
@@ -731,7 +776,8 @@ fun LiquidGlassRemoteScreen(
                                                     vibrationEnabled = vibration,
                                                     onTap = { onCommand(RemoteCommand.MUTE, KeyAction.TAP) },
                                                     modifier = Modifier
-                                                        .size(width = 66.dp, height = btnHeight)
+                                                        .weight(0.95f)
+                                                        .height(btnHeight)
                                                         .testTag("glass_mute_button"),
                                                 )
                                             }
@@ -749,7 +795,8 @@ fun LiquidGlassRemoteScreen(
                                                     vibrationEnabled = vibration,
                                                     onTap = { onCommand(RemoteCommand.PLAY_PAUSE, KeyAction.TAP) },
                                                     modifier = Modifier
-                                                        .size(width = 66.dp, height = btnHeight)
+                                                        .weight(0.95f)
+                                                        .height(btnHeight)
                                                         .testTag("glass_play_pause_button"),
                                                 )
                                             }
@@ -761,7 +808,7 @@ fun LiquidGlassRemoteScreen(
                                                     alpha = resolvedAlpha,
                                                     blurRadius = resolvedBlur.dp,
                                                     modifier = Modifier
-                                                        .weight(1f)
+                                                        .weight(1.7f)
                                                         .height(btnHeight),
                                                 ) {
                                                     Row(
@@ -854,7 +901,11 @@ private fun GlassCircularDPad(
 ) {
     val colors = JaasTheme.colors
     val glass = JaasTheme.glass
-    val okSize = diameter * 0.39f
+    val okSize = (diameter * 0.34f).coerceIn(74.dp, 84.dp)
+    val ringThickness = (diameter - okSize) / 2f
+    val arrowTouchThickness = 48.dp
+    val arrowEdgePad = ((ringThickness - arrowTouchThickness) / 2f).coerceAtLeast(8.dp)
+    val arrowSpan = (diameter * 0.36f).coerceIn(64.dp, 88.dp)
     var activeDir by remember { mutableStateOf<RemoteCommand?>(null) }
     val glowAlpha = (0.14f + 0.32f * glowIntensity).coerceIn(0f, 0.55f)
 
@@ -868,10 +919,10 @@ private fun GlassCircularDPad(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val glowCenter = when (activeDir) {
-                RemoteCommand.UP -> Offset(size.width / 2f, size.height * 0.18f)
-                RemoteCommand.DOWN -> Offset(size.width / 2f, size.height * 0.82f)
-                RemoteCommand.LEFT -> Offset(size.width * 0.18f, size.height / 2f)
-                RemoteCommand.RIGHT -> Offset(size.width * 0.82f, size.height / 2f)
+                RemoteCommand.UP -> Offset(size.width / 2f, size.height * 0.17f)
+                RemoteCommand.DOWN -> Offset(size.width / 2f, size.height * 0.83f)
+                RemoteCommand.LEFT -> Offset(size.width * 0.17f, size.height / 2f)
+                RemoteCommand.RIGHT -> Offset(size.width * 0.83f, size.height / 2f)
                 else -> null
             }
             if (glowCenter != null) {
@@ -879,10 +930,10 @@ private fun GlassCircularDPad(
                     brush = Brush.radialGradient(
                         colors = listOf(accentColor.copy(alpha = glowAlpha), Color.Transparent),
                         center = glowCenter,
-                        radius = size.minDimension * 0.42f,
+                        radius = size.minDimension * 0.36f,
                     ),
                     center = glowCenter,
-                    radius = size.minDimension * 0.42f,
+                    radius = size.minDimension * 0.36f,
                 )
             }
         }
@@ -895,16 +946,16 @@ private fun GlassCircularDPad(
             onPressedChange = { activeDir = if (it) RemoteCommand.UP else null },
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 6.dp)
-                .size(width = diameter * 0.48f, height = diameter * 0.28f)
-                .clip(RoundedCornerShape(36.dp))
+                .padding(top = arrowEdgePad)
+                .size(width = arrowSpan, height = arrowTouchThickness)
+                .clip(RoundedCornerShape(24.dp))
                 .testTag("glass_dpad_up"),
         ) { pressed ->
             Icon(
                 Icons.Rounded.KeyboardArrowUp,
                 contentDescription = null,
                 tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(28.dp),
             )
         }
 
@@ -916,16 +967,16 @@ private fun GlassCircularDPad(
             onPressedChange = { activeDir = if (it) RemoteCommand.DOWN else null },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 6.dp)
-                .size(width = diameter * 0.48f, height = diameter * 0.28f)
-                .clip(RoundedCornerShape(36.dp))
+                .padding(bottom = arrowEdgePad)
+                .size(width = arrowSpan, height = arrowTouchThickness)
+                .clip(RoundedCornerShape(24.dp))
                 .testTag("glass_dpad_down"),
         ) { pressed ->
             Icon(
                 Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(28.dp),
             )
         }
 
@@ -937,16 +988,16 @@ private fun GlassCircularDPad(
             onPressedChange = { activeDir = if (it) RemoteCommand.LEFT else null },
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 6.dp)
-                .size(width = diameter * 0.28f, height = diameter * 0.48f)
-                .clip(RoundedCornerShape(36.dp))
+                .padding(start = arrowEdgePad)
+                .size(width = arrowTouchThickness, height = arrowSpan)
+                .clip(RoundedCornerShape(24.dp))
                 .testTag("glass_dpad_left"),
         ) { pressed ->
             Icon(
                 Icons.Rounded.KeyboardArrowLeft,
                 contentDescription = null,
                 tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(28.dp),
             )
         }
 
@@ -958,16 +1009,16 @@ private fun GlassCircularDPad(
             onPressedChange = { activeDir = if (it) RemoteCommand.RIGHT else null },
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 6.dp)
-                .size(width = diameter * 0.28f, height = diameter * 0.48f)
-                .clip(RoundedCornerShape(36.dp))
+                .padding(end = arrowEdgePad)
+                .size(width = arrowTouchThickness, height = arrowSpan)
+                .clip(RoundedCornerShape(24.dp))
                 .testTag("glass_dpad_right"),
         ) { pressed ->
             Icon(
                 Icons.Rounded.KeyboardArrowRight,
                 contentDescription = null,
                 tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(28.dp),
             )
         }
 

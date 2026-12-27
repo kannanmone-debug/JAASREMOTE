@@ -59,18 +59,12 @@ class BluetoothCapabilityInspector(
         val targetSupported = isTargetKnownToSupportPhoneHidRemote(cleanModel)
 
         val (label, detail) = when {
-            !hasHw -> "Unavailable on this phone" to
-                "No Bluetooth adapter detected. Using local Wi-Fi (ATV v2 / MiLink)."
-            !hasHidApi -> "Requires Android 9+ (API 28)" to
-                "This device runs API $api, which lacks BluetoothHidDevice. Using Wi-Fi transports."
-            oemHidSupported == false -> "OEM HID unsupported" to
-                "This phone's Bluetooth stack did not expose the HID Device profile at runtime. Wi-Fi transports remain active."
-            !targetSupported -> "Unverified on $cleanModel" to
-                "$cleanModel has not been verified for phone Bluetooth HID pairing. You can still register HID manually in Settings."
-            oemHidSupported == true -> "HID ready" to
-                "Bluetooth HID Device profile verified at runtime. Pair with $cleanModel via Remotes & Accessories → Add accessory."
-            else -> "HID API available" to
-                "Android $api supports BluetoothHidDevice. Register in Settings → Bluetooth Remote to verify OEM stack support for $cleanModel."
+            !hasHw -> "Unavailable on this phone" to "No Bluetooth"
+            !hasHidApi -> "Requires Android 9+ (API 28)" to "Android 9+ required"
+            oemHidSupported == false -> "OEM HID unsupported" to "HID unavailable"
+            !targetSupported -> "Unverified on $cleanModel" to "Unverified TV"
+            oemHidSupported == true -> "HID ready" to "HID ready"
+            else -> "HID API available" to "HID ready"
         }
 
         return BluetoothFallbackAssessment(

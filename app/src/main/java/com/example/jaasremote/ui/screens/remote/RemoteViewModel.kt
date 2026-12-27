@@ -83,6 +83,8 @@ class RemoteViewModel @Inject constructor(
     private val _launchingAppPackage = MutableStateFlow<String?>(null)
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private var autoOpenedKeyboard = false
+    private var lastHandledFieldShowId = 0L
 
     private val allTvAppsFlow = repository.selectedDevice
         .map { it?.id }
@@ -175,6 +177,29 @@ class RemoteViewModel @Inject constructor(
             if (savedDevice != null) {
                 appLibraryRepository.autoSyncIfStale(savedDevice.id, savedDevice.host)
             }
+            val prefs = repository.settings.first()
+            if (prefs.autoConnect && prefs.preferredTransport == RemoteTransport.BLUETOOTH) {
+                val bt = repository.refreshBluetoothCapability()
+                if (bt.isBluetoothEnabled && bt.hasPermissions && bt.supportsHidApi && !bt.isConnected) {
+                    repository.ensureBluetoothRegisteredAndConnect()
+                }
+            }
+        }
+        // Auto-open TV keyboard when ATV v2 emits field-show / active search focus
+        viewModelScope.launch {
+            repository.imeState.collect { ime ->
+                val newShow = ime.fieldShowEventId > lastHandledFieldShowId
+                if (newShow && ime.isActive) {
+                    lastHandledFieldShowId = ime.fieldShowEventId
+                    if (_activeMode.value == RemoteMode.REMOTE) {
+                        autoOpenedKeyboard = true
+                        _activeMode.value = RemoteMode.KEYBOARD
+                    }
+                } else if (!ime.isActive && autoOpenedKeyboard && _activeMode.value == RemoteMode.KEYBOARD) {
+                    autoOpenedKeyboard = false
+                    _activeMode.value = RemoteMode.REMOTE
+                }
+            }
         }
     }
 
@@ -196,7 +221,11 @@ class RemoteViewModel @Inject constructor(
             // Persists preferred transport without disconnecting a healthy Wi-Fi or Bluetooth session.
             repository.setPreferredTransport(transport)
             if (transport == RemoteTransport.BLUETOOTH) {
-                repository.refreshBluetoothCapability()
+                val bt = repository.refreshBluetoothCapability()
+                val prefs = repository.settings.first()
+                if (prefs.autoConnect && bt.isBluetoothEnabled && bt.hasPermissions && bt.supportsHidApi && !bt.isConnected) {
+                    repository.ensureBluetoothRegisteredAndConnect()
+                }
             }
         }
     }
@@ -296,7 +325,7 @@ class RemoteViewModel @Inject constructor(
     fun sendCommand(command: RemoteCommand, action: KeyAction = KeyAction.TAP) {
         viewModelScope.launch {
             if (command == RemoteCommand.VOICE) {
-                _messages.tryEmit("Voice audio streaming (PCM 8kHz) is not included yet in P2. Use the Keyboard tab to search.")
+                _messages.tryEmit("Voice unavailable — use Keyboard")
                 return@launch
             }
             val decision = decideRoute(CommandRouteCategory.TV_CONTROL_COMMAND, command = command)
@@ -310,6 +339,9 @@ class RemoteViewModel @Inject constructor(
     }
 
     fun setMode(mode: RemoteMode) {
+        if (_activeMode.value != mode) {
+            autoOpenedKeyboard = false
+        }
         if (_activeMode.value != mode &&
             (_activeMode.value == RemoteMode.KEYBOARD || _activeMode.value == RemoteMode.TOUCHPAD)
         ) {
@@ -349,9 +381,7 @@ class RemoteViewModel @Inject constructor(
     // --- Capability-routed Bluetooth HID Mouse & Keyboard reports (never duplicated over Wi-Fi) ---
     fun sendMouseMove(dx: Int, dy: Int, wheel: Int = 0) {
         if (decideRoute(CommandRouteCategory.MOUSE_REPORT) !is RouteDecision.UseBluetoothHid) return
-        viewModelScope.launch {
-            repository.sendBluetoothMouseMove(dx, dy, wheel)
-        }
+        repository.enqueueBluetoothMouseMove(dx, dy, wheel)
     }
 
     fun sendMouseClick(button: Int = HidMouseButton.LEFT) {
@@ -379,9 +409,7 @@ class RemoteViewModel @Inject constructor(
 
     fun sendMouseScroll(wheelDelta: Int) {
         if (decideRoute(CommandRouteCategory.MOUSE_REPORT) !is RouteDecision.UseBluetoothHid) return
-        viewModelScope.launch {
-            repository.sendBluetoothMouseScroll(wheelDelta)
-        }
+        repository.enqueueBluetoothMouseMove(0, 0, wheelDelta)
     }
 
     fun sendBluetoothKeyboardKey(usage: Int, modifiers: Int = HidKeyModifier.NONE) {
@@ -442,7 +470,7 @@ class RemoteViewModel @Inject constructor(
     }
 
     fun onVoiceClicked() {
-        _messages.tryEmit("Voice audio streaming (PCM 8kHz) is not included yet in P2. Use the Keyboard tab to search.")
+        _messages.tryEmit("Voice unavailable — use Keyboard")
     }
 
     fun selectDevice(device: TvDevice) {
@@ -455,9 +483,9 @@ class RemoteViewModel @Inject constructor(
     fun retryConnection() {
         if (uiState.value.activeTransport == RemoteTransport.BLUETOOTH) {
             viewModelScope.launch {
-                val res = repository.reconnectLastBluetoothHost()
+                val res = repository.ensureBluetoothRegisteredAndConnect()
                 if (res.isFailure) {
-                    _messages.tryEmit(res.exceptionOrNull()?.message ?: "Open Settings → Bluetooth Remote to pair.")
+                    _messages.tryEmit(res.exceptionOrNull()?.message ?: "Open Bluetooth Remote to pair")
                 }
             }
         } else {

@@ -144,6 +144,18 @@ class JaasPreferencesStore @Inject constructor(
         }
     }
 
+    suspend fun updateDeviceHost(deviceId: String, newHost: String) {
+        if (newHost.isBlank()) return
+        context.jaasDataStore.edit { prefs ->
+            val current = decodeDevices(prefs[Keys.SAVED_DEVICES_JSON].orEmpty()).toMutableList()
+            val idx = current.indexOfFirst { it.id == deviceId }
+            if (idx >= 0) {
+                current[idx] = current[idx].copy(host = newHost.trim())
+                prefs[Keys.SAVED_DEVICES_JSON] = encodeDevices(current)
+            }
+        }
+    }
+
     suspend fun removeDevice(deviceId: String) {
         context.jaasDataStore.edit { prefs ->
             val updated = decodeDevices(prefs[Keys.SAVED_DEVICES_JSON].orEmpty())

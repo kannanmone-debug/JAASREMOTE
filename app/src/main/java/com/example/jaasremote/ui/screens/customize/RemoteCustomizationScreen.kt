@@ -792,8 +792,9 @@ private fun ToggleLine(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = JaasTheme.onColor(accent),
+                checkedThumbColor = Color.White,
                 checkedTrackColor = accent,
+                checkedBorderColor = Color.Transparent,
             ),
         )
     }
@@ -839,7 +840,15 @@ private fun ProfileNameDialog(
                         modifier = Modifier.fillMaxWidth().clickable { copyCurrent = !copyCurrent },
                     ) {
                         Text("Copy active profile layout", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                        Switch(checked = copyCurrent, onCheckedChange = { copyCurrent = it })
+                        Switch(
+                            checked = copyCurrent,
+                            onCheckedChange = { copyCurrent = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = colors.accent,
+                                checkedBorderColor = Color.Transparent,
+                            ),
+                        )
                     }
                 }
             }

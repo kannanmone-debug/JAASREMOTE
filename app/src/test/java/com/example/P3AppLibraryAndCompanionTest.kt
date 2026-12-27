@@ -198,13 +198,11 @@ class P3AppLibraryAndCompanionTest {
         val cache = AppIconCache(context)
         val tinyPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
-        val savedV1 = cache.saveIconPng(tvId, "com.netflix.ninja", 1, tinyPng)
-        assertNotNull(savedV1)
-        assertTrue(savedV1!!.exists())
+        val savedV1 = requireNotNull(cache.saveIconPng(tvId, "com.netflix.ninja", 1, tinyPng))
+        assertTrue(savedV1.exists())
 
-        val savedV2 = cache.saveIconPng(tvId, "com.netflix.ninja", 2, tinyPng)
-        assertNotNull(savedV2)
-        assertTrue(savedV2!!.exists())
+        val savedV2 = requireNotNull(cache.saveIconPng(tvId, "com.netflix.ninja", 2, tinyPng))
+        assertTrue(savedV2.exists())
         assertFalse("Old version file should be pruned", savedV1.exists())
 
         // Oversized payload (> 64 KB) must be rejected
@@ -212,9 +210,8 @@ class P3AppLibraryAndCompanionTest {
         assertNull(cache.saveIconPng(tvId, "com.huge.icon", 1, oversized))
 
         // Path traversal input is safely hashed and strictly confined inside cache root
-        val traversalSaved = cache.saveIconPng("../../evil", "../pkg", 1, tinyPng)
-        assertNotNull(traversalSaved)
-        assertTrue(traversalSaved!!.canonicalPath.startsWith(context.cacheDir.canonicalPath))
+        val traversalSaved = requireNotNull(cache.saveIconPng("../../evil", "../pkg", 1, tinyPng))
+        assertTrue(traversalSaved.canonicalPath.startsWith(context.cacheDir.canonicalPath))
 
         cache.clearForDevice(tvId)
         assertNull(cache.getIconFileIfExists(tvId, "com.netflix.ninja", 2))

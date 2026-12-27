@@ -39,13 +39,19 @@ import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -117,32 +123,21 @@ fun KeyboardStudioPanel(
     val colors = JaasTheme.colors
     var shiftOn by remember { mutableStateOf(false) }
     var capsOn by remember { mutableStateOf(false) }
-    var ctrlOn by remember { mutableStateOf(false) }
-    var altOn by remember { mutableStateOf(false) }
-    var fnOn by remember { mutableStateOf(false) }
+    var showMiniDpad by rememberSaveable { mutableStateOf(true) }
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
+    var showManualSend by rememberSaveable { mutableStateOf(!imeState.isActive) }
+    var manualDraft by rememberSaveable { mutableStateOf("") }
 
-    val activeModifiers =
-        (if (shiftOn || capsOn) HidKeyModifier.LEFT_SHIFT else 0) or
-            (if (ctrlOn) HidKeyModifier.LEFT_CTRL else 0) or
-            (if (altOn) HidKeyModifier.LEFT_ALT else 0)
+    val activeModifiers = if (shiftOn || capsOn) HidKeyModifier.LEFT_SHIFT else 0
 
     val sendHidChar: (Char) -> Unit = { rawChar ->
         val effective = if (rawChar.isLetter() && (shiftOn xor capsOn)) rawChar.uppercaseChar() else rawChar
         val stroke = BluetoothHidReports.charToHidKey(effective)
         if (stroke != null) {
-            val mod = if (ctrlOn || altOn) {
-                (if (ctrlOn) HidKeyModifier.LEFT_CTRL else 0) or
-                    (if (altOn) HidKeyModifier.LEFT_ALT else 0) or
-                    stroke.modifiers
-            } else {
-                stroke.modifiers
-            }
-            onBluetoothKey(stroke.keyUsage, mod)
+            onBluetoothKey(stroke.keyUsage, stroke.modifiers)
             if (shiftOn) shiftOn = false
-            if (ctrlOn) ctrlOn = false
-            if (altOn) altOn = false
         } else {
-            // Non-ASCII character (e.g. ₹, €, Malayalam) routes via Wi-Fi ATV v2 IME
+            // Non-ASCII character routes via Wi-Fi ATV v2 IME
             onSendText(effective.toString(), false)
         }
     }
@@ -150,15 +145,23 @@ fun KeyboardStudioPanel(
     val sendHidUsage: (Int) -> Unit = { usage ->
         onBluetoothKey(usage, activeModifiers)
         if (shiftOn) shiftOn = false
-        if (ctrlOn) ctrlOn = false
-        if (altOn) altOn = false
     }
 
     val cfg = config.sanitized()
-    val keyHeight = cfg.keyHeightDp.dp
+    val effectiveHeight = if (isFullscreen) (cfg.keyHeightDp + 6).coerceAtMost(60).dp else cfg.keyHeightDp.dp
     val spacing = cfg.keySpacingDp.dp
     val radius = cfg.cornerRadiusDp.dp
     val fontSize = cfg.fontSizeSp.sp
+
+    val tvLayouts = remember {
+        listOf(
+            KeyboardLayoutType.FULL_QWERTY,
+            KeyboardLayoutType.NUMERIC,
+            KeyboardLayoutType.SYMBOLS,
+            KeyboardLayoutType.MALAYALAM,
+            KeyboardLayoutType.LARGE_BUTTON,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -166,7 +169,7 @@ fun KeyboardStudioPanel(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header: dual status + customize icon
+        // Header: dual status + Mini D-Pad toggle + Split/Fullscreen toggle + Customize
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -174,25 +177,112 @@ fun KeyboardStudioPanel(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusDotPill(label = "BT HID", active = bluetoothState.isConnected)
+                StatusDotPill(label = "BT", active = bluetoothState.isConnected)
                 StatusDotPill(
-                    label = if (imeState.isActive) "IME Ready" else "Wi-Fi",
+                    label = if (imeState.isActive) "TV Search" else "Manual",
                     active = connectionState.isConnected,
                 )
             }
-            IconButton(
-                onClick = onOpenStudioSettings,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("keyboard_open_studio_settings"),
-            ) {
-                Icon(Icons.Rounded.Tune, contentDescription = "Customize keyboard", tint = colors.accent)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { showMiniDpad = !showMiniDpad },
+                    modifier = Modifier.size(48.dp).testTag("keyboard_toggle_mini_dpad"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Gamepad,
+                        contentDescription = "Toggle mini D-Pad",
+                        tint = if (showMiniDpad) colors.accent else colors.textSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { isFullscreen = !isFullscreen },
+                    modifier = Modifier.size(48.dp).testTag("keyboard_toggle_fullscreen"),
+                ) {
+                    Icon(
+                        imageVector = if (isFullscreen) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                        contentDescription = if (isFullscreen) "Split view" else "Fullscreen keyboard",
+                        tint = if (isFullscreen) colors.accent else colors.textSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onOpenStudioSettings,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("keyboard_open_studio_settings"),
+                ) {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = "Customize keyboard",
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
 
-        // Instant Layout Selector Strip (A–H)
+        // Compact TV Mini D-Pad (pick search suggestions without switching tabs)
+        if (showMiniDpad && !isFullscreen) {
+            CompactMiniDpadBar(
+                radius = radius,
+                vibrationEnabled = vibrationEnabled,
+                onCommand = onCommand,
+            )
+        }
+
+        // Manual Send fallback row (auto-shown when live TV focus isn't reported)
+        if (showManualSend || !imeState.isActive) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = manualDraft,
+                    onValueChange = { manualDraft = it },
+                    placeholder = { Text("Type & send to TV…", color = colors.textSecondary, maxLines = 1) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (manualDraft.isNotEmpty()) {
+                                onSendText(manualDraft, true)
+                                manualDraft = ""
+                            }
+                        },
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.buttonBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).testTag("keyboard_manual_input"),
+                )
+                Button(
+                    onClick = {
+                        if (manualDraft.isNotEmpty()) {
+                            onSendText(manualDraft, true)
+                            manualDraft = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(48.dp).testTag("keyboard_manual_send"),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // TV-Only Layout Selector Strip (QWERTY · 123 · #+= · മലയാളം · Large)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -200,7 +290,7 @@ fun KeyboardStudioPanel(
                 .testTag("keyboard_layout_selector"),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            KeyboardLayoutType.entries.forEach { layout ->
+            tvLayouts.forEach { layout ->
                 val selected = layout == activeLayout
                 Box(
                     contentAlignment = Alignment.Center,
@@ -220,7 +310,7 @@ fun KeyboardStudioPanel(
                         .testTag("kb_layout_chip_${layout.name.lowercase()}"),
                 ) {
                     Text(
-                        text = layout.shortLabel,
+                        text = if (layout == KeyboardLayoutType.FULL_QWERTY) "QWERTY" else layout.shortLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = if (selected) colors.onAccent else colors.textPrimary,
                         maxLines = 1,
@@ -229,27 +319,22 @@ fun KeyboardStudioPanel(
             }
         }
 
-        // Active Keyboard Layout Body
+        // Active Keyboard Layout Body (TV-only, PC clutter removed)
         when (activeLayout) {
             KeyboardLayoutType.FULL_QWERTY -> FullQwertyLayout(
-                keyHeight = keyHeight,
+                keyHeight = effectiveHeight,
                 spacing = spacing,
                 radius = radius,
                 fontSize = fontSize,
                 transparency = cfg.transparency,
                 shiftOn = shiftOn,
                 capsOn = capsOn,
-                ctrlOn = ctrlOn,
-                altOn = altOn,
-                fnOn = fnOn,
                 vibrationEnabled = vibrationEnabled,
                 onToggleShift = { shiftOn = !shiftOn },
                 onToggleCaps = { capsOn = !capsOn },
-                onToggleCtrl = { ctrlOn = !ctrlOn },
-                onToggleAlt = { altOn = !altOn },
-                onToggleFn = { fnOn = !fnOn },
                 onChar = sendHidChar,
                 onUsage = sendHidUsage,
+                onClear = onClearTvField,
                 onCommand = onCommand,
             )
 
@@ -277,7 +362,7 @@ fun KeyboardStudioPanel(
             )
 
             KeyboardLayoutType.SYMBOLS -> SymbolsKeyboardLayout(
-                keyHeight = keyHeight,
+                keyHeight = effectiveHeight,
                 spacing = spacing,
                 radius = radius,
                 fontSize = fontSize,
@@ -286,7 +371,7 @@ fun KeyboardStudioPanel(
             )
 
             KeyboardLayoutType.FUNCTION -> FunctionKeyboardLayout(
-                keyHeight = keyHeight,
+                keyHeight = effectiveHeight,
                 spacing = spacing,
                 radius = radius,
                 fontSize = fontSize,
@@ -353,6 +438,43 @@ fun KeyboardStudioPanel(
 }
 
 @Composable
+private fun CompactMiniDpadBar(
+    radius: Dp,
+    vibrationEnabled: Boolean,
+    onCommand: (RemoteCommand, KeyAction) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("keyboard_mini_dpad"),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StudioIconKey(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+            onCommand(RemoteCommand.BACK, KeyAction.TAP)
+        }
+        StudioIconKey(Icons.Rounded.KeyboardArrowLeft, "Left", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+            onCommand(RemoteCommand.LEFT, KeyAction.TAP)
+        }
+        StudioIconKey(Icons.Rounded.KeyboardArrowUp, "Up", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+            onCommand(RemoteCommand.UP, KeyAction.TAP)
+        }
+        StudioKey("OK", Modifier.weight(1.1f), 48.dp, radius, 13.sp, 0.96f, accent = true, vibrationEnabled = vibrationEnabled) {
+            onCommand(RemoteCommand.OK, KeyAction.TAP)
+        }
+        StudioIconKey(Icons.Rounded.KeyboardArrowDown, "Down", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+            onCommand(RemoteCommand.DOWN, KeyAction.TAP)
+        }
+        StudioIconKey(Icons.Rounded.KeyboardArrowRight, "Right", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+            onCommand(RemoteCommand.RIGHT, KeyAction.TAP)
+        }
+        StudioIconKey(Icons.Rounded.Search, "Search", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+            onCommand(RemoteCommand.ENTER, KeyAction.TAP)
+        }
+    }
+}
+
+@Composable
 private fun FullQwertyLayout(
     keyHeight: Dp,
     spacing: Dp,
@@ -361,73 +483,16 @@ private fun FullQwertyLayout(
     transparency: Float,
     shiftOn: Boolean,
     capsOn: Boolean,
-    ctrlOn: Boolean,
-    altOn: Boolean,
-    fnOn: Boolean,
     vibrationEnabled: Boolean,
     onToggleShift: () -> Unit,
     onToggleCaps: () -> Unit,
-    onToggleCtrl: () -> Unit,
-    onToggleAlt: () -> Unit,
-    onToggleFn: () -> Unit,
     onChar: (Char) -> Unit,
     onUsage: (Int) -> Unit,
+    onClear: () -> Unit,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
-        // System row: Esc, Tab, Home, End, PgUp, PgDn, Del
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("Esc", Modifier.weight(1f), keyHeight - 6.dp, radius, fontSize * 0.85f, transparency, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_ESCAPE)
-            }
-            StudioKey("Tab", Modifier.weight(1f), keyHeight - 6.dp, radius, fontSize * 0.85f, transparency, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_TAB)
-            }
-            StudioKey("Hm", Modifier.weight(1f), keyHeight - 6.dp, radius, fontSize * 0.8f, transparency, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_HOME)
-            }
-            StudioKey("End", Modifier.weight(1f), keyHeight - 6.dp, radius, fontSize * 0.8f, transparency, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_END)
-            }
-            StudioKey("PgU", Modifier.weight(1f), keyHeight - 6.dp, radius, fontSize * 0.8f, transparency, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_PAGE_UP)
-            }
-            StudioKey("PgD", Modifier.weight(1f), keyHeight - 6.dp, radius, fontSize * 0.8f, transparency, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_PAGE_DOWN)
-            }
-            StudioKey("Del", Modifier.weight(1f), keyHeight - 6.dp, radius, fontSize * 0.8f, transparency, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_DELETE)
-            }
-        }
-        // Number row (switches to F1–F10 when Fn toggled!)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            if (fnOn) {
-                val fUsages = listOf(
-                    "F1" to BluetoothHidReports.KEY_F1,
-                    "F2" to BluetoothHidReports.KEY_F2,
-                    "F3" to BluetoothHidReports.KEY_F3,
-                    "F4" to BluetoothHidReports.KEY_F4,
-                    "F5" to BluetoothHidReports.KEY_F5,
-                    "F6" to BluetoothHidReports.KEY_F6,
-                    "F7" to BluetoothHidReports.KEY_F7,
-                    "F8" to BluetoothHidReports.KEY_F8,
-                    "F9" to BluetoothHidReports.KEY_F9,
-                    "F10" to BluetoothHidReports.KEY_F10,
-                )
-                fUsages.forEach { (label, usage) ->
-                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize * 0.85f, transparency, vibrationEnabled = vibrationEnabled) {
-                        onUsage(usage)
-                    }
-                }
-            } else {
-                "1234567890".forEach { ch ->
-                    StudioKey(ch.toString(), Modifier.weight(1f), keyHeight, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
-                        onChar(ch)
-                    }
-                }
-            }
-        }
-        // QWERTY rows
+        // TV QWERTY rows (clean, no PC clutter)
         listOf("qwertyuiop", "asdfghjkl").forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 row.forEach { ch ->
@@ -450,32 +515,22 @@ private fun FullQwertyLayout(
                 onUsage(BluetoothHidReports.KEY_BACKSPACE)
             }
         }
-        // Modifier + Space + Enter row
+        // TV Action Row: Search · Clear · Voice · Space · Backspace
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("Caps", Modifier.weight(1.1f), keyHeight, radius, fontSize * 0.78f, transparency, active = capsOn, vibrationEnabled = vibrationEnabled, onClick = onToggleCaps)
-            StudioKey("Ctrl", Modifier.weight(1.0f), keyHeight, radius, fontSize * 0.78f, transparency, active = ctrlOn, vibrationEnabled = vibrationEnabled, onClick = onToggleCtrl)
-            StudioKey("Alt", Modifier.weight(0.95f), keyHeight, radius, fontSize * 0.78f, transparency, active = altOn, vibrationEnabled = vibrationEnabled, onClick = onToggleAlt)
-            StudioKey("Fn", Modifier.weight(0.85f), keyHeight, radius, fontSize * 0.78f, transparency, active = fnOn, vibrationEnabled = vibrationEnabled, onClick = onToggleFn)
-            StudioKey("Space", Modifier.weight(2.6f), keyHeight, radius, fontSize * 0.85f, transparency, vibrationEnabled = vibrationEnabled) {
+            StudioIconKey(Icons.Rounded.Search, "Search", Modifier.weight(1f), keyHeight, radius, vibrationEnabled, accent = true) {
+                onCommand(RemoteCommand.ENTER, KeyAction.TAP)
+            }
+            StudioIconKey(Icons.Rounded.DeleteSweep, "Clear", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) {
+                onClear()
+            }
+            StudioIconKey(Icons.Rounded.Mic, "Voice", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) {
+                onCommand(RemoteCommand.VOICE, KeyAction.TAP)
+            }
+            StudioKey("Space", Modifier.weight(2.2f), keyHeight, radius, fontSize * 0.85f, transparency, vibrationEnabled = vibrationEnabled) {
                 onChar(' ')
             }
-            StudioKey("↵", Modifier.weight(1.4f), keyHeight, radius, fontSize, transparency, accent = true, vibrationEnabled = vibrationEnabled) {
-                onUsage(BluetoothHidReports.KEY_ENTER)
-            }
-        }
-        // Arrow keys row
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("←", Modifier.weight(1f), keyHeight - 4.dp, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
-                onCommand(RemoteCommand.LEFT, KeyAction.TAP)
-            }
-            StudioKey("↓", Modifier.weight(1f), keyHeight - 4.dp, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
-                onCommand(RemoteCommand.DOWN, KeyAction.TAP)
-            }
-            StudioKey("↑", Modifier.weight(1f), keyHeight - 4.dp, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
-                onCommand(RemoteCommand.UP, KeyAction.TAP)
-            }
-            StudioKey("→", Modifier.weight(1f), keyHeight - 4.dp, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
-                onCommand(RemoteCommand.RIGHT, KeyAction.TAP)
+            StudioIconKey(Icons.AutoMirrored.Rounded.Backspace, "Backspace", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) {
+                onCommand(RemoteCommand.DEL, KeyAction.TAP)
             }
         }
     }
@@ -704,11 +759,7 @@ private fun MalayalamImeLayout(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = if (imeState.isActive) {
-                "Wi-Fi ATV v2 IME ready — Malayalam & Unicode text sent directly to TV."
-            } else {
-                "Open a search box on your TV first. Malayalam / Unicode text uses Wi-Fi ATV v2 IME (not Bluetooth HID scancodes)."
-            },
+            text = if (imeState.isActive) "TV Search ready" else "Open TV search box",
             style = MaterialTheme.typography.bodySmall,
             color = if (imeState.isActive) colors.success else colors.warning,
         )

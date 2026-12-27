@@ -27,7 +27,13 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SpaceBar
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -211,6 +217,21 @@ fun KeyboardModePanel(
                     color = colors.textPrimary,
                 )
             }
+        }
+
+        // Compact Mini D-Pad row for picking TV search suggestions
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("keyboard_mode_mini_dpad"),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            QuickKeyButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", surfaceStyle, vibrationEnabled, { onCommand(RemoteCommand.BACK, KeyAction.TAP) }, Modifier.weight(1f))
+            QuickKeyButton(Icons.Rounded.KeyboardArrowLeft, "Left", surfaceStyle, vibrationEnabled, { onCommand(RemoteCommand.LEFT, KeyAction.TAP) }, Modifier.weight(1f))
+            QuickKeyButton(Icons.Rounded.KeyboardArrowUp, "Up", surfaceStyle, vibrationEnabled, { onCommand(RemoteCommand.UP, KeyAction.TAP) }, Modifier.weight(1f))
+            QuickKeyButton(Icons.Rounded.Search, "OK", surfaceStyle, vibrationEnabled, { onCommand(RemoteCommand.OK, KeyAction.TAP) }, Modifier.weight(1f), accentHighlight = colors.accent)
+            QuickKeyButton(Icons.Rounded.KeyboardArrowDown, "Down", surfaceStyle, vibrationEnabled, { onCommand(RemoteCommand.DOWN, KeyAction.TAP) }, Modifier.weight(1f))
+            QuickKeyButton(Icons.Rounded.KeyboardArrowRight, "Right", surfaceStyle, vibrationEnabled, { onCommand(RemoteCommand.RIGHT, KeyAction.TAP) }, Modifier.weight(1f))
         }
 
         // Input box
@@ -399,16 +420,7 @@ fun KeyboardModePanel(
             }
         }
 
-        Text(
-            text = if (isBluetoothHid) {
-                stringResource(R.string.bt_keyboard_unicode_notice)
-            } else {
-                stringResource(R.string.p2_keyboard_unicode_note)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+        // Concise mode indicator only (no verbose paragraph)
 
         Spacer(Modifier.height(2.dp))
 

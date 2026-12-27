@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.net.Socket
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,7 +40,8 @@ class NetworkMonitor @Inject constructor(
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            val lan = isLanCapable(networkCapabilities)
+            val lan = isLanCapable(networkCapabilities) ||
+                (network != connectivityManager.activeNetwork && checkCurrentlyConnected())
             if (lan != _isWifiOrLanConnected.value) {
                 _isWifiOrLanConnected.value = lan
                 if (lan) _networkEpoch.value = System.currentTimeMillis()
@@ -47,7 +49,7 @@ class NetworkMonitor @Inject constructor(
         }
 
         override fun onLost(network: Network) {
-            _isWifiOrLanConnected.value = checkCurrentlyConnected()
+            _isWifiOrLanConnected.value = checkCurrentlyConnected(excludedNetwork = network)
         }
     }
 
@@ -61,10 +63,52 @@ class NetworkMonitor @Inject constructor(
         }
     }
 
-    private fun checkCurrentlyConnected(): Boolean {
-        val active = connectivityManager.activeNetwork ?: return false
-        val caps = connectivityManager.getNetworkCapabilities(active) ?: return false
-        return isLanCapable(caps)
+    /**
+     * Resolves an active Wi-Fi [Network] (or Ethernet fallback) so local TV sockets
+     * can be explicitly bound and never accidentally routed over mobile data.
+     */
+    fun getActiveWifiNetwork(): Network? {
+        return runCatching {
+            val active = connectivityManager.activeNetwork
+            val activeCaps = active?.let { connectivityManager.getNetworkCapabilities(it) }
+            if (active != null && activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+                return@runCatching active
+            }
+            @Suppress("DEPRECATION")
+            val networks = connectivityManager.allNetworks
+            networks.firstOrNull { net ->
+                connectivityManager.getNetworkCapabilities(net)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            } ?: networks.firstOrNull { net ->
+                connectivityManager.getNetworkCapabilities(net)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+            }
+        }.getOrNull()
+    }
+
+    /** Binds [socket] to the active Wi-Fi/LAN network before connect() when available. */
+    fun bindSocketToWifi(socket: Socket) {
+        runCatching {
+            getActiveWifiNetwork()?.bindSocket(socket)
+        }
+    }
+
+    private fun checkCurrentlyConnected(excludedNetwork: Network? = null): Boolean {
+        val active = connectivityManager.activeNetwork
+        if (active != null) {
+            if (active == excludedNetwork) return false
+            val caps = connectivityManager.getNetworkCapabilities(active)
+            if (isLanCapable(caps)) return true
+            // When cellular is the default route, still detect a secondary local Wi-Fi AP.
+            return if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) {
+                val wifi = getActiveWifiNetwork()
+                wifi != null && wifi != excludedNetwork
+            } else {
+                false
+            }
+        }
+        val wifi = getActiveWifiNetwork()
+        return wifi != null && wifi != excludedNetwork
     }
 
     private fun isLanCapable(caps: NetworkCapabilities?): Boolean {

@@ -67,7 +67,7 @@ fun ModeSelectorBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(horizontal = 3.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -93,7 +93,7 @@ fun ModeSelectorBar(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(bgColor)
                         .semantics {
                             role = Role.Tab
@@ -109,14 +109,14 @@ fun ModeSelectorBar(
                                 onSelectMode(mode)
                             }
                         }
-                        .padding(horizontal = 2.dp, vertical = 6.dp)
+                        .padding(horizontal = 2.dp, vertical = 4.dp)
                         .testTag("mode_tab_${mode.name.lowercase()}"),
                 ) {
                     Icon(
                         imageVector = modeIcon(mode),
                         contentDescription = mode.label,
                         tint = if (isSelected) colors.accent else colors.textPrimary.copy(alpha = 0.78f),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(17.dp),
                     )
                     Text(
                         text = mode.shortLabel,

@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
+import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidManager
 import com.example.jaasremote.data.repository.CustomizationRepository
 import com.example.jaasremote.data.repository.TvAppLibraryRepository
 import com.example.jaasremote.data.repository.TvRepository
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.first
 @InstallIn(SingletonComponent::class)
 interface JaasWidgetEntryPoint {
     fun connectionManager(): TvConnectionManager
+    fun bluetoothHidManager(): BluetoothHidManager
     fun customizationRepository(): CustomizationRepository
     fun appLibraryRepository(): TvAppLibraryRepository
     fun tvRepository(): TvRepository

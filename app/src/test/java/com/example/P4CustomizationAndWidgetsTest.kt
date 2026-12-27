@@ -155,9 +155,8 @@ class P4CustomizationAndWidgetsTest {
             assertEquals(1, cachedApps.size)
             assertEquals("YouTube", cachedApps.first().appName)
 
-            val shortcut = migratedDb.appShortcutDao().getShortcut("mibox4_1", "com.google.android.youtube.tv")
-            assertNotNull(shortcut)
-            assertTrue(shortcut!!.isFavorite)
+            val shortcut = requireNotNull(migratedDb.appShortcutDao().getShortcut("mibox4_1", "com.google.android.youtube.tv"))
+            assertTrue(shortcut.isFavorite)
             assertEquals("My YT", shortcut.customLabel)
             assertEquals("#22D3EE", shortcut.accentColorHex)
 
@@ -257,9 +256,8 @@ class P4CustomizationAndWidgetsTest {
                 positionOrder = 0,
             ),
         )
-        val duplicated = repo.duplicateProfile(RemoteProfile.ID_STANDARD, "Living Room Copy")
-        assertNotNull(duplicated)
-        assertFalse(duplicated!!.isBuiltIn)
+        val duplicated = requireNotNull(repo.duplicateProfile(RemoteProfile.ID_STANDARD, "Living Room Copy"))
+        assertFalse(duplicated.isBuiltIn)
         assertEquals(1, dao.getCustomButtonsOnce(duplicated.id).size)
 
         repo.renameProfile(duplicated.id, "Bedroom Night")
@@ -314,9 +312,8 @@ class P4CustomizationAndWidgetsTest {
         )
         assertEquals(1, b2.positionOrder)
 
-        val b3 = repo.duplicateCustomButton(b1.id, pId)
-        assertNotNull(b3)
-        assertEquals(2, b3!!.positionOrder)
+        val b3 = requireNotNull(repo.duplicateCustomButton(b1.id, pId))
+        assertEquals(2, b3.positionOrder)
 
         // Reorder: b3, b2, b1
         repo.reorderCustomButtons(pId, listOf(b3.id, b2.id, b1.id))
@@ -393,9 +390,8 @@ class P4CustomizationAndWidgetsTest {
             selectedAppPackages = listOf("com.google.android.youtube.tv", "com.netflix.ninja"),
         )
         repo.saveWidgetConfig(cfg)
-        val loaded = repo.getWidgetConfig(101)
-        assertNotNull(loaded)
-        assertEquals(WidgetType.FAVORITE_APPS, loaded!!.widgetType)
+        val loaded = requireNotNull(repo.getWidgetConfig(101))
+        assertEquals(WidgetType.FAVORITE_APPS, loaded.widgetType)
         assertEquals(WidgetAppearance.GLASS, loaded.appearance)
         assertEquals("#8B5CF6", loaded.accentColorHex)
         assertEquals(listOf("com.google.android.youtube.tv", "com.netflix.ninja"), loaded.selectedAppPackages)

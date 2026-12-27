@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,12 +34,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -390,6 +396,267 @@ private fun DualMiniBadge(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Single compact remote header bar merging the `Wi-Fi | BT` segmented switch,
+ * live status dot, and `Connect` / `Retry` / `Code` / `Setup` action into one row.
+ */
+@Composable
+fun CompactRemoteStatusBar(
+    activeTransport: RemoteTransport,
+    connectionState: ConnectionState,
+    bluetoothState: BluetoothHidState,
+    hasSavedDevice: Boolean,
+    isWifiOnline: Boolean,
+    surfaceStyle: RemoteSurfaceStyle,
+    vibrationEnabled: Boolean,
+    onSelectTransport: (RemoteTransport) -> Unit,
+    onRetry: () -> Unit,
+    onOpenSetup: () -> Unit,
+    onOpenPairing: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    val view = LocalView.current
+    val shape = RoundedCornerShape(24.dp)
+
+    val isBluetooth by remember(activeTransport) {
+        derivedStateOf { activeTransport == RemoteTransport.BLUETOOTH }
+    }
+    val wifiLive by remember(connectionState) {
+        derivedStateOf { connectionState is ConnectionState.Connected }
+    }
+    val btLive by remember(bluetoothState.status, bluetoothState.connectedHost) {
+        derivedStateOf { bluetoothState.isConnected }
+    }
+    val isAnyActive by remember(wifiLive, btLive) {
+        derivedStateOf { wifiLive || btLive }
+    }
+
+    val activeDotColor by animateColorAsState(
+        targetValue = if (isBluetooth) {
+            when (bluetoothState.status) {
+                BluetoothHidStatus.CONNECTED -> colors.success
+                BluetoothHidStatus.REGISTERED_DISCONNECTED -> colors.accent
+                BluetoothHidStatus.REGISTERING,
+                BluetoothHidStatus.CONNECTING,
+                BluetoothHidStatus.PERMISSION_REQUIRED,
+                BluetoothHidStatus.BLUETOOTH_DISABLED -> colors.warning
+                BluetoothHidStatus.UNSUPPORTED_API,
+                BluetoothHidStatus.NO_HARDWARE,
+                BluetoothHidStatus.UNAVAILABLE_OEM,
+                BluetoothHidStatus.ERROR -> colors.error
+                else -> colors.textMuted
+            }
+        } else {
+            when {
+                !hasSavedDevice -> colors.textMuted
+                connectionState is ConnectionState.Connected -> colors.success
+                connectionState is ConnectionState.Connecting -> colors.accent
+                connectionState is ConnectionState.Reconnecting ||
+                    connectionState is ConnectionState.PairingRequired ||
+                    connectionState is ConnectionState.PairingInProgress -> colors.warning
+                connectionState is ConnectionState.Failed -> colors.error
+                else -> colors.textMuted
+            }
+        },
+        label = "compact_status_dot",
+    )
+
+    val pulsing = if (isBluetooth) {
+        bluetoothState.status == BluetoothHidStatus.REGISTERING ||
+            bluetoothState.status == BluetoothHidStatus.CONNECTING
+    } else {
+        connectionState is ConnectionState.Connecting ||
+            connectionState is ConnectionState.Reconnecting ||
+            connectionState is ConnectionState.PairingInProgress
+    }
+    val pulseTransition = rememberInfiniteTransition(label = "compact_status_pulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = if (pulsing) 0.35f else 1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "compact_pulse_alpha",
+    )
+
+    val actionLabel = if (isBluetooth) {
+        when {
+            btLive -> "Connected"
+            bluetoothState.status == BluetoothHidStatus.CONNECTING ||
+                bluetoothState.status == BluetoothHidStatus.REGISTERING -> "Connecting…"
+            !bluetoothState.lastHostAddress.isNullOrBlank() &&
+                bluetoothState.hasPermissions &&
+                bluetoothState.isBluetoothEnabled &&
+                bluetoothState.supportsHidApi -> "Connect"
+            else -> "BT"
+        }
+    } else {
+        when {
+            !hasSavedDevice -> "Setup"
+            connectionState is ConnectionState.Connected ->
+                connectionState.latencyMs?.let { "${it}ms" } ?: "Live"
+            connectionState is ConnectionState.Connecting -> "Connecting…"
+            connectionState is ConnectionState.Reconnecting -> "Retry"
+            connectionState is ConnectionState.PairingRequired -> "Code"
+            connectionState is ConnectionState.PairingInProgress -> "…"
+            !isWifiOnline -> "Offline"
+            else -> "Connect"
+        }
+    }
+
+    val actionClick: () -> Unit = if (isBluetooth) {
+        val canConnect = bluetoothState.hasPermissions &&
+            bluetoothState.isBluetoothEnabled &&
+            bluetoothState.supportsHidApi &&
+            (!bluetoothState.lastHostAddress.isNullOrBlank() || bluetoothState.pairedHosts.isNotEmpty())
+        when {
+            btLive -> onOpenBluetoothSettings
+            canConnect -> onRetry
+            else -> onOpenBluetoothSettings
+        }
+    } else {
+        when {
+            !hasSavedDevice -> onOpenSetup
+            connectionState is ConnectionState.PairingRequired -> onOpenPairing
+            connectionState is ConnectionState.Connected -> onOpenSetup
+            else -> onRetry
+        }
+    }
+
+    AdaptiveSurfaceBox(
+        surfaceStyle = surfaceStyle,
+        shape = shape,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("connection_status_bar"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // Wi-Fi | BT segmented toggle
+            Row(
+                modifier = Modifier
+                    .weight(1.3f)
+                    .testTag("transport_selector_bar"),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    RemoteTransport.WIFI to "Wi-Fi",
+                    RemoteTransport.BLUETOOTH to "BT",
+                ).forEach { (transport, shortText) ->
+                    val selected = transport == activeTransport
+                    val live = if (transport == RemoteTransport.WIFI) wifiLive else btLive
+                    val segBg by animateColorAsState(
+                        targetValue = if (selected) {
+                            if (colors.isDark) colors.accent.copy(alpha = 0.24f) else colors.accentContainer
+                        } else {
+                            Color.Transparent
+                        },
+                        label = "seg_bg_${transport.name}",
+                    )
+                    val segFg by animateColorAsState(
+                        targetValue = if (selected) colors.accent else colors.textSecondary,
+                        label = "seg_fg_${transport.name}",
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                            .clip(RoundedCornerShape(19.dp))
+                            .background(segBg)
+                            .clickable {
+                                if (!selected) {
+                                    performSafeHaptic(view, vibrationEnabled, strong = false)
+                                    onSelectTransport(transport)
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("transport_tab_${transport.name.lowercase()}"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        live -> colors.success
+                                        selected -> activeDotColor
+                                        else -> colors.textMuted.copy(alpha = 0.45f)
+                                    },
+                                ),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = shortText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = segFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(colors.divider),
+            )
+
+            // Status dot + Connect action pill
+            TextButton(
+                onClick = actionClick,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = if (isAnyActive && (if (isBluetooth) btLive else wifiLive)) {
+                        colors.success
+                    } else if (connectionState is ConnectionState.PairingRequired) {
+                        colors.warning
+                    } else {
+                        colors.accent
+                    },
+                ),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 64.dp, minHeight = 44.dp)
+                    .testTag(
+                        when {
+                            isBluetooth -> "status_bluetooth_action_button"
+                            !hasSavedDevice -> "status_setup_button"
+                            connectionState is ConnectionState.PairingRequired -> "status_enter_code_button"
+                            else -> "status_retry_button"
+                        },
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .alpha(if (pulsing) pulseAlpha else 1f)
+                        .clip(CircleShape)
+                        .background(activeDotColor),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

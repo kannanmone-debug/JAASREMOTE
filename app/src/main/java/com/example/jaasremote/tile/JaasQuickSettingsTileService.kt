@@ -24,6 +24,25 @@ class JaasQuickSettingsTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        val entry = runCatching { JaasWidgetHelper.entryPoint(applicationContext) }.getOrNull()
+        val connMgr = entry?.connectionManager()
+        val state = connMgr?.connectionState?.value ?: ConnectionState.Disconnected
+
+        if (state !is ConnectionState.Connected &&
+            state !is ConnectionState.Connecting &&
+            connMgr != null
+        ) {
+            runCatching { connMgr.retry() }
+            qsTile?.let { tile ->
+                tile.state = Tile.STATE_INACTIVE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = "Connecting…"
+                }
+                tile.updateTile()
+            }
+            return
+        }
+
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(JaasWidgetHelper.EXTRA_FROM_TILE_OR_WIDGET, true)

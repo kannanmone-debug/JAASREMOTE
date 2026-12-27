@@ -1,6 +1,7 @@
 package com.example.jaasremote.data.protocol.androidtv
 
 import android.annotation.SuppressLint
+import com.example.jaasremote.data.network.NetworkMonitor
 import com.example.jaasremote.data.security.ClientCertificateStore
 import com.example.jaasremote.domain.connection.TvConnection
 import com.example.jaasremote.domain.diagnostics.RemoteLogger
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -55,10 +57,24 @@ import javax.net.ssl.X509TrustManager
  *  - Never logs private keys, certificates, or pairing secrets.
  */
 @Singleton
-class AndroidTvRemoteConnection @Inject constructor(
+class AndroidTvRemoteConnection private constructor(
     private val certificateStore: ClientCertificateStore,
+    private val networkMonitor: NetworkMonitor?,
     private val logger: RemoteLogger,
+    @Suppress("UNUSED_PARAMETER") marker: Boolean,
 ) : TvConnection {
+
+    @Inject
+    constructor(
+        certificateStore: ClientCertificateStore,
+        networkMonitor: NetworkMonitor,
+        logger: RemoteLogger,
+    ) : this(certificateStore, networkMonitor, logger, true)
+
+    constructor(
+        certificateStore: ClientCertificateStore,
+        logger: RemoteLogger,
+    ) : this(certificateStore, null, logger, false)
 
     override val protocol: ActiveProtocol = ActiveProtocol.ANDROID_TV_REMOTE_V2
 
@@ -138,6 +154,7 @@ class AndroidTvRemoteConnection @Inject constructor(
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
             socket.tcpNoDelay = true
             socket.keepAlive = true
+            networkMonitor?.bindSocketToWifi(socket)
             socket.connect(InetSocketAddress(device.host, device.remotePort), CONNECT_TIMEOUT_MS)
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             socket.startHandshake()
@@ -231,6 +248,7 @@ class AndroidTvRemoteConnection @Inject constructor(
                             fieldCounter = status?.counterField ?: _imeState.value.fieldCounter,
                             selectionStart = status?.start ?: 0,
                             selectionEnd = status?.end ?: 0,
+                            fieldShowEventId = _imeState.value.fieldShowEventId + 1L,
                         )
                     }
                     is AndroidTvRemoteCodec.ParsedRemoteMessage.ImeBatchEdit -> {
@@ -262,8 +280,8 @@ class AndroidTvRemoteConnection @Inject constructor(
             }
 
             val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-            // Keep continuous blocking reads for pings and true disconnect detection
-            socket.soTimeout = 0
+            // Bounded read timeout paired with heartbeat ping catches zombie sockets cleanly
+            socket.soTimeout = SOCKET_SO_TIMEOUT_MS
             remoteSocket = socket
             remoteOutput = out
             controlReady = true
@@ -323,6 +341,7 @@ class AndroidTvRemoteConnection @Inject constructor(
             )
             val socket = sslContext.socketFactory.createSocket() as SSLSocket
             socket.tcpNoDelay = true
+            networkMonitor?.bindSocketToWifi(socket)
             socket.connect(InetSocketAddress(device.host, device.pairingPort), CONNECT_TIMEOUT_MS)
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             socket.startHandshake()
@@ -407,7 +426,9 @@ class AndroidTvRemoteConnection @Inject constructor(
             val errMsg = secretResult.exceptionOrNull()?.message ?: "Invalid pairing code."
             logger.w(TAG, "Pairing code local verification failed")
             _state.value = ConnectionState.PairingRequired(device, errMsg)
-            return@withContext Result.failure(secretResult.exceptionOrNull()!!)
+            return@withContext Result.failure(
+                secretResult.exceptionOrNull() ?: IllegalStateException(errMsg),
+            )
         }
 
         val pairingGen = sessionGenCounter.get()
@@ -630,9 +651,30 @@ class AndroidTvRemoteConnection @Inject constructor(
     ) {
         readerJob?.cancel()
         readerJob = scope.launch {
+            var consecutiveIdleTimeouts = 0
             try {
                 while (isActive && currentSessionGen == gen && !socket.isClosed) {
-                    val message = AndroidTvRemoteCodec.decode(ProtoWireCodec.readDelimitedMessage(inp))
+                    val message = try {
+                        val raw = ProtoWireCodec.readDelimitedMessage(inp)
+                        consecutiveIdleTimeouts = 0
+                        AndroidTvRemoteCodec.decode(raw)
+                    } catch (_: SocketTimeoutException) {
+                        consecutiveIdleTimeouts++
+                        if (consecutiveIdleTimeouts >= MAX_IDLE_TIMEOUTS) {
+                            throw SocketTimeoutException("TV stopped responding to keep-alive pings.")
+                        }
+                        val pingId = pingCounter.getAndIncrement()
+                        writeMutex.withLock {
+                            if (currentSessionGen == gen && remoteOutput === out && !socket.isClosed) {
+                                ProtoWireCodec.writeDelimitedMessage(
+                                    out,
+                                    AndroidTvRemoteCodec.encodePingRequest(pingId),
+                                )
+                            }
+                        }
+                        logger.d(TAG, "Idle read timeout ($consecutiveIdleTimeouts/$MAX_IDLE_TIMEOUTS) -> TX heartbeat ping id=$pingId")
+                        continue
+                    }
                     when (message) {
                         is AndroidTvRemoteCodec.ParsedRemoteMessage.PingRequest -> {
                             writeMutex.withLock {
@@ -654,14 +696,15 @@ class AndroidTvRemoteConnection @Inject constructor(
                             val status = message.status
                             val hasField = (status?.counterField ?: 0) > 0
                             _imeState.value = _imeState.value.copy(
-                                isActive = true,
+                                isActive = hasField || _imeState.value.isActive,
                                 packageName = message.packageName ?: _imeState.value.packageName,
                                 fieldLabel = status?.label ?: _imeState.value.fieldLabel,
                                 currentText = status?.value ?: _imeState.value.currentText,
                                 fieldCounter = status?.counterField ?: _imeState.value.fieldCounter,
                                 selectionStart = status?.start ?: 0,
                                 selectionEnd = status?.end ?: 0,
-                                statusNote = if (hasField) "TV text field ready" else "Waiting for TV focus",
+                                statusNote = if (hasField) "TV search active" else "Manual send ready",
+                                fieldShowEventId = if (hasField) _imeState.value.fieldShowEventId + 1L else _imeState.value.fieldShowEventId,
                             )
                             logger.d(TAG, "RX RemoteImeKeyInject pkg=${message.packageName} fieldCounter=${status?.counterField} len=${status?.value?.length ?: 0}")
                         }
@@ -675,7 +718,8 @@ class AndroidTvRemoteConnection @Inject constructor(
                                 fieldCounter = status?.counterField ?: _imeState.value.fieldCounter,
                                 selectionStart = status?.start ?: 0,
                                 selectionEnd = status?.end ?: 0,
-                                statusNote = if (hasField) "TV text field ready" else "Waiting for TV focus",
+                                statusNote = if (hasField) "TV search active" else "Manual send ready",
+                                fieldShowEventId = _imeState.value.fieldShowEventId + 1L,
                             )
                             logger.d(TAG, "RX RemoteImeShowRequest fieldCounter=${status?.counterField} label=${status?.label}")
                         }
@@ -788,8 +832,10 @@ class AndroidTvRemoteConnection @Inject constructor(
 
     companion object {
         private const val TAG = "ATVv2"
-        private const val CONNECT_TIMEOUT_MS = 2500
-        private const val HANDSHAKE_TIMEOUT_MS = 5000
+        private const val CONNECT_TIMEOUT_MS = 5000
+        private const val HANDSHAKE_TIMEOUT_MS = 8000
+        private const val SOCKET_SO_TIMEOUT_MS = 25_000
+        private const val MAX_IDLE_TIMEOUTS = 3
         private val CHAR_EMPTY = CharArray(0)
     }
 }

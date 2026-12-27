@@ -3,6 +3,7 @@ package com.example.jaasremote.data.companion
 import android.annotation.SuppressLint
 import android.os.Build
 import android.util.Base64
+import com.example.jaasremote.data.network.NetworkMonitor
 import com.example.jaasremote.domain.diagnostics.RemoteLogger
 import com.example.jaasremote.domain.model.CompanionCredential
 import kotlinx.coroutines.Dispatchers
@@ -29,9 +30,18 @@ import javax.net.ssl.X509TrustManager
  * Never logs auth tokens or pairing codes.
  */
 @Singleton
-class CompanionClient @Inject constructor(
+class CompanionClient private constructor(
+    private val networkMonitor: NetworkMonitor?,
     private val logger: RemoteLogger,
+    @Suppress("UNUSED_PARAMETER") marker: Boolean,
 ) {
+    @Inject
+    constructor(
+        networkMonitor: NetworkMonitor,
+        logger: RemoteLogger,
+    ) : this(networkMonitor, logger, true)
+
+    constructor(logger: RemoteLogger) : this(null, logger, false)
     class UnauthorizedException(message: String) : Exception(message)
 
     data class StatusResult(
@@ -217,6 +227,7 @@ class CompanionClient @Inject constructor(
         val socket = sslContext.socketFactory.createSocket() as SSLSocket
         return socket.use { s ->
             s.tcpNoDelay = true
+            networkMonitor?.bindSocketToWifi(s)
             s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
             if (!CompanionProtocolCodec.isLocalNetworkAddress(s.inetAddress)) {
                 throw SecurityException("Companion connections are restricted to private local networks.")

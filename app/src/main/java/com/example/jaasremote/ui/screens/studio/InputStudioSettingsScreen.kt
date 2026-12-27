@@ -1,5 +1,6 @@
 package com.example.jaasremote.ui.screens.studio
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
@@ -56,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +96,10 @@ fun InputStudioSettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Profiles", "Keyboard", "Mouse", "Custom Keys")
+    val tabs = listOf("Profiles", "Keyboard", "Mouse", "Keys")
+    val sortedCustomButtons by remember(uiState.activeProfile.customButtons) {
+        derivedStateOf { uiState.activeProfile.customButtons.sortedBy { it.orderIndex } }
+    }
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<InputStudioProfile?>(null) }
@@ -167,31 +174,31 @@ fun InputStudioSettingsScreen(
                     }
                 }
 
-                // Segmented tab row
+                // Equal-width segmented tab row (zero right-edge clipping at 360dp)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     tabs.forEachIndexed { idx, label ->
                         val active = idx == selectedTab
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 44.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(if (active) colors.accent else colors.surfaceElevated)
-                                .border(1.dp, if (active) colors.accent else colors.buttonBorder, RoundedCornerShape(16.dp))
+                                .border(1.dp, if (active) colors.accent else colors.buttonBorder, RoundedCornerShape(14.dp))
                                 .clickable { selectedTab = idx }
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                .testTag("studio_tab_${label.lowercase().replace(' ', '_')}"),
+                                .padding(horizontal = 4.dp, vertical = 10.dp)
+                                .testTag("studio_tab_${if (label == "Keys") "custom_keys" else label.lowercase()}"),
                         ) {
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) colors.onAccent else colors.textPrimary,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) Color.White else colors.textPrimary,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -229,7 +236,7 @@ fun InputStudioSettingsScreen(
                         )
 
                         3 -> CustomKeysTab(
-                            buttons = uiState.activeProfile.customButtons.sortedBy { it.orderIndex },
+                            buttons = sortedCustomButtons,
                             onAdd = { showNewButtonDialog = true },
                             onEdit = { editButtonTarget = it },
                             onRemove = viewModel::removeCustomButton,
@@ -408,32 +415,9 @@ private fun KeyboardTab(
         }
     }
 
-    StudioCard("Keyboard Geometry & Style") {
-        LabeledSlider("Key Height", "${cfg.keyHeightDp} dp", cfg.keyHeightDp.toFloat(), 36f..72f) { v ->
-            onUpdate { it.copy(keyHeightDp = v.roundToInt()) }
-        }
-        LabeledSlider("Key Spacing", "${cfg.keySpacingDp} dp", cfg.keySpacingDp.toFloat(), 2f..12f) { v ->
-            onUpdate { it.copy(keySpacingDp = v.roundToInt()) }
-        }
-        LabeledSlider("Font Size", "${cfg.fontSizeSp} sp", cfg.fontSizeSp.toFloat(), 11f..24f) { v ->
-            onUpdate { it.copy(fontSizeSp = v.roundToInt()) }
-        }
-        LabeledSlider("Corner Radius", "${cfg.cornerRadiusDp} dp", cfg.cornerRadiusDp.toFloat(), 4f..24f) { v ->
-            onUpdate { it.copy(cornerRadiusDp = v.roundToInt()) }
-        }
-        LabeledSlider("Transparency", "${(cfg.transparency * 100).roundToInt()}%", cfg.transparency, 0.35f..1.0f) { v ->
-            onUpdate { it.copy(transparency = v) }
-        }
-        LabeledSlider("Keyboard Height", "${cfg.keyboardHeightDp} dp", cfg.keyboardHeightDp.toFloat(), 220f..480f) { v ->
-            onUpdate { it.copy(keyboardHeightDp = v.roundToInt()) }
-        }
-        LabeledSlider("Icon Size Scale", "${String.format("%.1f", cfg.iconSizeScale)}x", cfg.iconSizeScale, 0.8f..1.4f) { v ->
-            onUpdate { it.copy(iconSizeScale = v) }
-        }
-        LabeledSlider("Key Width Scale", "${String.format("%.2f", cfg.keyWidthScale)}x", cfg.keyWidthScale, 0.8f..1.35f) { v ->
-            onUpdate { it.copy(keyWidthScale = v) }
-        }
-        Text("Key Tint", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+    var advancedExpanded by remember { mutableStateOf(false) }
+
+    StudioCard("Key Tint") {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KEY_COLOR_SWATCHES.forEach { hex ->
                 val swatchColor = parseAccentColor(hex) ?: colors.buttonSurface
@@ -449,6 +433,40 @@ private fun KeyboardTab(
             }
         }
     }
+
+    StudioCard("Essential Controls") {
+        LabeledSlider("Key Height", "${cfg.keyHeightDp} dp", cfg.keyHeightDp.toFloat(), 36f..72f) { v ->
+            onUpdate { it.copy(keyHeightDp = v.roundToInt()) }
+        }
+        LabeledSlider("Font Size", "${cfg.fontSizeSp} sp", cfg.fontSizeSp.toFloat(), 11f..24f) { v ->
+            onUpdate { it.copy(fontSizeSp = v.roundToInt()) }
+        }
+        LabeledSlider("Transparency", "${(cfg.transparency * 100).roundToInt()}%", cfg.transparency, 0.35f..1.0f) { v ->
+            onUpdate { it.copy(transparency = v) }
+        }
+    }
+
+    CollapsibleAdvancedCard(
+        expanded = advancedExpanded,
+        onToggle = { advancedExpanded = !advancedExpanded },
+        testTag = "keyboard_advanced_toggle",
+    ) {
+        LabeledSlider("Key Spacing", "${cfg.keySpacingDp} dp", cfg.keySpacingDp.toFloat(), 2f..12f) { v ->
+            onUpdate { it.copy(keySpacingDp = v.roundToInt()) }
+        }
+        LabeledSlider("Corner Radius", "${cfg.cornerRadiusDp} dp", cfg.cornerRadiusDp.toFloat(), 4f..24f) { v ->
+            onUpdate { it.copy(cornerRadiusDp = v.roundToInt()) }
+        }
+        LabeledSlider("Keyboard Height", "${cfg.keyboardHeightDp} dp", cfg.keyboardHeightDp.toFloat(), 220f..480f) { v ->
+            onUpdate { it.copy(keyboardHeightDp = v.roundToInt()) }
+        }
+        LabeledSlider("Icon Size Scale", "${String.format("%.1f", cfg.iconSizeScale)}x", cfg.iconSizeScale, 0.8f..1.4f) { v ->
+            onUpdate { it.copy(iconSizeScale = v) }
+        }
+        LabeledSlider("Key Width Scale", "${String.format("%.2f", cfg.keyWidthScale)}x", cfg.keyWidthScale, 0.8f..1.35f) { v ->
+            onUpdate { it.copy(keyWidthScale = v) }
+        }
+    }
 }
 
 @Composable
@@ -459,6 +477,7 @@ private fun MouseTab(
 ) {
     val colors = JaasTheme.colors
     val cfg = profile.mouseConfig
+    var advancedExpanded by remember { mutableStateOf(false) }
 
     StudioCard("Default Mouse Mode") {
         Row(
@@ -480,42 +499,27 @@ private fun MouseTab(
                     Text(
                         mode.shortLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) colors.onAccent else colors.textPrimary,
+                        color = if (selected) Color.White else colors.textPrimary,
                     )
                 }
             }
         }
     }
 
-    StudioCard("Pointer, Touchpad & Joystick") {
-        LabeledSlider("Touchpad Size", "${(cfg.touchpadSizeFraction * 100).roundToInt()}%", cfg.touchpadSizeFraction, 0.40f..0.90f) { v ->
-            onUpdate { it.copy(touchpadSizeFraction = v) }
+    StudioCard("Essential Controls") {
+        LabeledSlider("Scroll Speed", "${String.format("%.2f", cfg.scrollSpeed)}x", cfg.scrollSpeed, 0.4f..2.5f) { v ->
+            onUpdate { it.copy(scrollSpeed = v) }
         }
         LabeledSlider("Pointer Sensitivity", "${String.format("%.2f", cfg.pointerSensitivity)}x", cfg.pointerSensitivity, 0.4f..2.5f) { v ->
             onUpdate { it.copy(pointerSensitivity = v) }
         }
-        LabeledSlider("Scroll Speed", "${String.format("%.2f", cfg.scrollSpeed)}x", cfg.scrollSpeed, 0.4f..2.5f) { v ->
-            onUpdate { it.copy(scrollSpeed = v) }
-        }
         LabeledSlider("Acceleration", "${(cfg.pointerAcceleration * 100).roundToInt()}%", cfg.pointerAcceleration, 0f..1f) { v ->
             onUpdate { it.copy(pointerAcceleration = v) }
-        }
-        LabeledSlider("Precision Scale", "${(cfg.precisionScale * 100).roundToInt()}%", cfg.precisionScale, 0.15f..0.70f) { v ->
-            onUpdate { it.copy(precisionScale = v) }
-        }
-        LabeledSlider("Joystick Dead Zone", "${(cfg.joystickDeadZone * 100).roundToInt()}%", cfg.joystickDeadZone, 0.05f..0.40f) { v ->
-            onUpdate { it.copy(joystickDeadZone = v) }
-        }
-        LabeledSlider("Click Area Height", "${cfg.clickAreaHeightDp} dp", cfg.clickAreaHeightDp.toFloat(), 48f..76f) { v ->
-            onUpdate { it.copy(clickAreaHeightDp = v.roundToInt()) }
-        }
-        LabeledSlider("Button Spacing", "${cfg.buttonSpacingDp} dp", cfg.buttonSpacingDp.toFloat(), 4f..18f) { v ->
-            onUpdate { it.copy(buttonSpacingDp = v.roundToInt()) }
         }
     }
 
     StudioCard("Mouse Gestures") {
-        StudioToggle("Left-Handed Mode (swap Left/Right)", cfg.leftHandedMode) { checked ->
+        StudioToggle("Left-Handed Mode", cfg.leftHandedMode) { checked ->
             onUpdate { it.copy(leftHandedMode = checked) }
         }
         HorizontalDivider(color = colors.divider)
@@ -529,6 +533,28 @@ private fun MouseTab(
         HorizontalDivider(color = colors.divider)
         StudioToggle("Hold-to-Drag", cfg.holdToDrag) { checked ->
             onUpdate { it.copy(holdToDrag = checked) }
+        }
+    }
+
+    CollapsibleAdvancedCard(
+        expanded = advancedExpanded,
+        onToggle = { advancedExpanded = !advancedExpanded },
+        testTag = "mouse_advanced_toggle",
+    ) {
+        LabeledSlider("Touchpad Size", "${(cfg.touchpadSizeFraction * 100).roundToInt()}%", cfg.touchpadSizeFraction, 0.40f..0.90f) { v ->
+            onUpdate { it.copy(touchpadSizeFraction = v) }
+        }
+        LabeledSlider("Precision Scale", "${(cfg.precisionScale * 100).roundToInt()}%", cfg.precisionScale, 0.15f..0.70f) { v ->
+            onUpdate { it.copy(precisionScale = v) }
+        }
+        LabeledSlider("Joystick Dead Zone", "${(cfg.joystickDeadZone * 100).roundToInt()}%", cfg.joystickDeadZone, 0.05f..0.40f) { v ->
+            onUpdate { it.copy(joystickDeadZone = v) }
+        }
+        LabeledSlider("Click Area Height", "${cfg.clickAreaHeightDp} dp", cfg.clickAreaHeightDp.toFloat(), 48f..76f) { v ->
+            onUpdate { it.copy(clickAreaHeightDp = v.roundToInt()) }
+        }
+        LabeledSlider("Button Spacing", "${cfg.buttonSpacingDp} dp", cfg.buttonSpacingDp.toFloat(), 4f..18f) { v ->
+            onUpdate { it.copy(buttonSpacingDp = v.roundToInt()) }
         }
     }
 }
@@ -624,6 +650,57 @@ private fun LabeledSlider(
 }
 
 @Composable
+private fun CollapsibleAdvancedCard(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    content: @Composable () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.buttonBorder, RoundedCornerShape(20.dp))
+            .testTag(testTag),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 52.dp)
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = "Advanced",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = colors.textSecondary,
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HorizontalDivider(color = colors.divider)
+                content()
+            }
+        }
+    }
+}
+
+@Composable
 private fun StudioToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val colors = JaasTheme.colors
     Row(
@@ -638,7 +715,11 @@ private fun StudioToggle(label: String, checked: Boolean, onChange: (Boolean) ->
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = colors.onAccent, checkedTrackColor = colors.accent),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.accent,
+                checkedBorderColor = Color.Transparent,
+            ),
         )
     }
 }

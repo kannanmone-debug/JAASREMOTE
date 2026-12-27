@@ -390,9 +390,8 @@ class BluetoothHidAndStudioTest {
         assertEquals(MouseModeType.JOYSTICK, reloaded.activeMouseMode)
         assertEquals(72, reloaded.keyboardConfig.keyHeightDp)
 
-        val copy = studioRepo.duplicateProfile(custom.id, "Bedroom Copy")
-        assertNotNull(copy)
-        studioRepo.renameProfile(copy!!.id, "Bedroom Renamed")
+        val copy = requireNotNull(studioRepo.duplicateProfile(custom.id, "Bedroom Copy"))
+        studioRepo.renameProfile(copy.id, "Bedroom Renamed")
         assertTrue(studioRepo.profilesFlow.first().any { it.name == "Bedroom Renamed" })
 
         assertTrue(studioRepo.deleteProfile(copy.id).isSuccess)

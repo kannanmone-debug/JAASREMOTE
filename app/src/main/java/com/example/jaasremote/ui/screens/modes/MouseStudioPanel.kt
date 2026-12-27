@@ -1,5 +1,13 @@
 package com.example.jaasremote.ui.screens.modes
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.Surface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -38,6 +46,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeDown
@@ -63,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,12 +127,74 @@ fun MouseStudioPanel(
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
+    val context = LocalContext.current
     val cfg = config.sanitized()
     var dragHeld by remember { mutableStateOf(false) }
+    var airMouseActive by remember { mutableStateOf(false) }
     var precisionActive by remember(activeMode) { mutableStateOf(activeMode == MouseModeType.PRECISION) }
+    val currentOnMove by rememberUpdatedState(onMouseMove)
+    val currentSensitivity by rememberUpdatedState(cfg.pointerSensitivity)
+
+    // Real Gyroscope Air-Mouse with DisplayManager rotation remapping and neutral dead-zone
+    val sensorManager = remember(context) {
+        context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    }
+    val gyroAvailable = remember(sensorManager) {
+        sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+    }
+
+    DisposableEffect(airMouseActive, bluetoothState.isConnected, sensorManager) {
+        if (!airMouseActive || !bluetoothState.isConnected || sensorManager == null) {
+            onDispose { }
+        } else {
+            val gyro = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+            if (gyro == null) {
+                onDispose { }
+            } else {
+                val displayManager = context.getSystemService(DisplayManager::class.java)
+                val listener = object : SensorEventListener {
+                    private var remX = 0f
+                    private var remY = 0f
+                    override fun onSensorChanged(event: SensorEvent) {
+                        val rawX = event.values[0] // pitch (up/down)
+                        val rawY = event.values[1] // roll
+                        val rawZ = event.values[2] // yaw (left/right)
+                        val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+                            ?: Surface.ROTATION_0
+                        val (yaw, pitch) = when (rotation) {
+                            Surface.ROTATION_90 -> Pair(-rawY, rawX)
+                            Surface.ROTATION_180 -> Pair(-rawZ, -rawX)
+                            Surface.ROTATION_270 -> Pair(rawY, -rawX)
+                            else -> Pair(rawZ, rawX)
+                        }
+                        val dxRate = if (abs(yaw) < GYRO_DEAD_ZONE_RAD) 0f else -yaw
+                        val dyRate = if (abs(pitch) < GYRO_DEAD_ZONE_RAD) 0f else -pitch
+                        if (dxRate == 0f && dyRate == 0f) return
+                        val gain = 14f * currentSensitivity
+                        remX += dxRate * gain
+                        remY += dyRate * gain
+                        val dx = remX.toInt().coerceIn(-64, 64)
+                        val dy = remY.toInt().coerceIn(-64, 64)
+                        if (dx != 0 || dy != 0) {
+                            remX -= dx
+                            remY -= dy
+                            currentOnMove(dx, dy)
+                        }
+                    }
+
+                    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+                }
+                sensorManager.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_GAME)
+                onDispose {
+                    sensorManager.unregisterListener(listener)
+                }
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
+            airMouseActive = false
             dragHeld = false
             onReleaseAll()
         }
@@ -139,7 +211,7 @@ fun MouseStudioPanel(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header: independent dual-connection indicators + customize button
+        // Header: dual status + Air-Mouse toggle + customize button
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -147,22 +219,56 @@ fun MouseStudioPanel(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                MouseStatusPill(label = "BT HID", active = bluetoothState.isConnected)
+                MouseStatusPill(label = "BT", active = bluetoothState.isConnected)
                 MouseStatusPill(label = "Wi-Fi", active = connectionState.isConnected)
             }
-            IconButton(
-                onClick = onOpenStudioSettings,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("mouse_open_studio_settings"),
-            ) {
-                Icon(Icons.Rounded.Tune, contentDescription = "Customize mouse", tint = colors.accent)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (gyroAvailable) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (airMouseActive) colors.accent else colors.surfaceElevated)
+                            .border(
+                                1.dp,
+                                if (airMouseActive) colors.accent else colors.buttonBorder,
+                                RoundedCornerShape(14.dp),
+                            )
+                            .clickable { airMouseActive = !airMouseActive }
+                            .padding(horizontal = 10.dp)
+                            .testTag("mouse_air_mouse_toggle"),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.ScreenRotation,
+                                contentDescription = "Toggle Gyro Air-Mouse",
+                                tint = if (airMouseActive) colors.onAccent else colors.textPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Air",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (airMouseActive) colors.onAccent else colors.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onOpenStudioSettings,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("mouse_open_studio_settings"),
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Customize mouse", tint = colors.accent)
+                }
             }
         }
 
-        // Honest Bluetooth requirement banner when mouse pointer transport isn't connected
+        // Concise Bluetooth prompt when mouse transport isn't connected
         if (!bluetoothState.isConnected) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -177,14 +283,14 @@ fun MouseStudioPanel(
                     .testTag("mouse_bt_required_banner"),
             ) {
                 Text(
-                    text = "Mouse pointer needs Bluetooth Remote. Tap to connect.",
+                    text = "Bluetooth disconnected",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Pair",
+                    text = "Connect",
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.warning,
                 )
@@ -973,3 +1079,5 @@ private fun customButtonIcon(name: String): ImageVector = when (name) {
     "VolumeDown" -> Icons.Rounded.VolumeDown
     else -> Icons.Rounded.TouchApp
 }
+
+private const val GYRO_DEAD_ZONE_RAD = 0.08f

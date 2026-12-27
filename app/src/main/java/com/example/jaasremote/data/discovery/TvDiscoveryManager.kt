@@ -237,6 +237,62 @@ class TvDiscoveryManager @Inject constructor(
         }.joinToString(" · ").ifEmpty { "No compatible remote ports responded" }
     }
 
+    /**
+     * Runs a fast, bounded mDNS/NSD lookup for [device] to detect if DHCP assigned a new IP.
+     * Returns the refreshed IPv4 address if found and different from [device.host], else null.
+     */
+    @Suppress("DEPRECATION")
+    suspend fun findUpdatedHostForDevice(device: TvDevice, timeoutMs: Long = 2_200L): String? =
+        withContext(Dispatchers.IO) {
+            val foundHost = kotlinx.coroutines.CompletableDeferred<String?>()
+            val normalizedTarget = device.name.trim().lowercase()
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(regType: String) {}
+                override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+                override fun onDiscoveryStopped(serviceType: String) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    foundHost.complete(null)
+                }
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                    if (foundHost.isCompleted) return
+                    runCatching {
+                        nsdManager.resolveService(
+                            serviceInfo,
+                            object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
+                                override fun onServiceResolved(resolved: NsdServiceInfo) {
+                                    val host = resolved.host?.hostAddress ?: return
+                                    if (host.contains(':') || host == device.host) return
+                                    val svcName = resolved.serviceName?.trim()?.lowercase().orEmpty()
+                                    val nameMatches = normalizedTarget.isNotBlank() && (
+                                        svcName.contains(normalizedTarget) ||
+                                            normalizedTarget.contains(svcName) ||
+                                            (normalizedTarget.contains("mi box") && svcName.contains("mi box")) ||
+                                            (normalizedTarget.contains("mibox") && svcName.contains("mibox"))
+                                        )
+                                    if (nameMatches && !foundHost.isCompleted) {
+                                        foundHost.complete(host)
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            acquireMulticastLock()
+            val started = runCatching {
+                nsdManager.discoverServices("_androidtvremote2._tcp.", NsdManager.PROTOCOL_DNS_SD, listener)
+            }.isSuccess
+            try {
+                if (!started) null else kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { foundHost.await() }
+            } finally {
+                if (started) runCatching { nsdManager.stopServiceDiscovery(listener) }
+                if (!_isScanning.value) releaseMulticastLock()
+            }
+        }
+
     private fun isPortOpen(host: String, port: Int, timeoutMs: Int): Boolean {
         return try {
             Socket().use { socket ->
