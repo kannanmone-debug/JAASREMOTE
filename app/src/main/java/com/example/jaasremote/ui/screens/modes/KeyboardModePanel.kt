@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidReports
 import com.example.jaasremote.domain.model.ActiveProtocol
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.ImeSessionState
@@ -65,13 +66,7 @@ import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ConnectedEmerald
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PairingAmber
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 /**
  * Full Phone Keyboard panel backed by real Android TV Remote Protocol v2 IME messages
@@ -89,17 +84,25 @@ fun KeyboardModePanel(
     onCommand: (RemoteCommand, KeyAction) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    isBluetoothHid: Boolean = false,
+    btConnected: Boolean = false,
+    onBluetoothKey: (usage: Int) -> Unit = {},
 ) {
+    val colors = JaasTheme.colors
     var draft by rememberSaveable { mutableStateOf("") }
     var replaceAll by rememberSaveable { mutableStateOf(true) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val activeProtocol = (connectionState as? ConnectionState.Connected)?.protocol
-    val isMiLink = activeProtocol == ActiveProtocol.MILINK
-    val statusDotColor = if (imeState.isActive) ConnectedEmerald else PairingAmber
+    val isMiLink = !isBluetoothHid && activeProtocol == ActiveProtocol.MILINK
+    val statusDotColor = when {
+        isBluetoothHid -> if (btConnected) colors.success else colors.warning
+        imeState.isActive -> colors.success
+        else -> colors.warning
+    }
 
-    LaunchedEffect(isMiLink) {
+    LaunchedEffect(isMiLink, isBluetoothHid) {
         if (!isMiLink) {
             runCatching { focusRequester.requestFocus() }
             keyboardController?.show()
@@ -148,13 +151,14 @@ fun KeyboardModePanel(
                             .background(statusDotColor),
                     )
                     Text(
-                        text = if (imeState.isActive) {
-                            stringResource(R.string.p2_keyboard_status_active)
-                        } else {
-                            stringResource(R.string.p2_keyboard_status_idle)
+                        text = when {
+                            isBluetoothHid && btConnected -> "Bluetooth HID keyboard ready"
+                            isBluetoothHid -> "Bluetooth HID not connected"
+                            imeState.isActive -> stringResource(R.string.p2_keyboard_status_active)
+                            else -> stringResource(R.string.p2_keyboard_status_idle)
                         },
                         style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -163,7 +167,7 @@ fun KeyboardModePanel(
                         Text(
                             text = imeState.fieldLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = ElectricCyan,
+                            color = colors.accent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -175,7 +179,7 @@ fun KeyboardModePanel(
                     Text(
                         text = note,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -191,20 +195,20 @@ fun KeyboardModePanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(PairingAmber.copy(alpha = 0.14f))
+                    .background(colors.warning.copy(alpha = 0.14f))
                     .padding(12.dp)
                     .testTag("keyboard_milink_notice"),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Info,
                     contentDescription = null,
-                    tint = PairingAmber,
+                    tint = colors.warning,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
                     text = stringResource(R.string.p2_keyboard_milink_unsupported),
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                 )
             }
         }
@@ -216,7 +220,7 @@ fun KeyboardModePanel(
             placeholder = {
                 Text(
                     text = stringResource(R.string.p2_keyboard_field_hint),
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
             },
             enabled = !isMiLink,
@@ -230,13 +234,13 @@ fun KeyboardModePanel(
                 onSend = { dispatchSend() },
             ),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = ElectricCyan,
-                unfocusedBorderColor = ClassicButtonBorder,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                cursorColor = ElectricCyan,
-                focusedContainerColor = ObsidianSurface.copy(alpha = 0.65f),
-                unfocusedContainerColor = ObsidianSurface.copy(alpha = 0.45f),
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.buttonBorder,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                cursorColor = colors.accent,
+                focusedContainerColor = if (colors.isDark) colors.surface.copy(alpha = 0.65f) else colors.surface,
+                unfocusedContainerColor = if (colors.isDark) colors.surface.copy(alpha = 0.45f) else colors.surface.copy(alpha = 0.90f),
             ),
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
@@ -284,8 +288,8 @@ fun KeyboardModePanel(
                 onClick = dispatchSend,
                 enabled = !isMiLink && (draft.isNotEmpty() || replaceAll),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricCyan,
-                    contentColor = Color(0xFF041016),
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
                 ),
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
@@ -355,7 +359,7 @@ fun KeyboardModePanel(
                 label = stringResource(R.string.p2_keyboard_enter),
                 surfaceStyle = surfaceStyle,
                 vibrationEnabled = vibrationEnabled,
-                accentHighlight = ElectricCyan,
+                accentHighlight = colors.accent,
                 onTap = { onCommand(RemoteCommand.ENTER, KeyAction.TAP) },
                 modifier = Modifier
                     .weight(1f)
@@ -363,10 +367,46 @@ fun KeyboardModePanel(
             )
         }
 
+        if (isBluetoothHid) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuickKeyButton(
+                    icon = Icons.Rounded.Close,
+                    label = "Esc",
+                    surfaceStyle = surfaceStyle,
+                    vibrationEnabled = vibrationEnabled,
+                    onTap = { onBluetoothKey(BluetoothHidReports.KEY_ESCAPE) },
+                    modifier = Modifier.weight(1f).testTag("bt_key_esc"),
+                )
+                QuickKeyButton(
+                    icon = Icons.AutoMirrored.Rounded.Send,
+                    label = "Tab",
+                    surfaceStyle = surfaceStyle,
+                    vibrationEnabled = vibrationEnabled,
+                    onTap = { onBluetoothKey(BluetoothHidReports.KEY_TAB) },
+                    modifier = Modifier.weight(1f).testTag("bt_key_tab"),
+                )
+                QuickKeyButton(
+                    icon = Icons.Rounded.SpaceBar,
+                    label = "Del",
+                    surfaceStyle = surfaceStyle,
+                    vibrationEnabled = vibrationEnabled,
+                    onTap = { onBluetoothKey(BluetoothHidReports.KEY_DELETE) },
+                    modifier = Modifier.weight(1f).testTag("bt_key_del"),
+                )
+            }
+        }
+
         Text(
-            text = stringResource(R.string.p2_keyboard_unicode_note),
+            text = if (isBluetoothHid) {
+                stringResource(R.string.bt_keyboard_unicode_notice)
+            } else {
+                stringResource(R.string.p2_keyboard_unicode_note)
+            },
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = colors.textSecondary,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
 
@@ -399,13 +439,13 @@ fun KeyboardModePanel(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = null,
-                        tint = TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = stringResource(R.string.p2_keyboard_close),
                         style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                     )
                 }
             }
@@ -420,19 +460,26 @@ private fun KeyboardModeChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .defaultMinSize(minHeight = 42.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) ElectricCyan.copy(alpha = 0.22f) else Color.Transparent)
+            .background(
+                if (selected) {
+                    if (colors.isDark) colors.accent.copy(alpha = 0.22f) else colors.accentContainer
+                } else {
+                    Color.Transparent
+                },
+            )
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) ElectricCyan else TextSecondary,
+            color = if (selected) colors.accent else colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -450,6 +497,7 @@ private fun QuickKeyButton(
     supportsRepeat: Boolean = false,
     accentHighlight: Color? = null,
 ) {
+    val colors = JaasTheme.colors
     RemoteTouchSurface(
         contentDescription = label,
         vibrationEnabled = vibrationEnabled,
@@ -473,13 +521,13 @@ private fun QuickKeyButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (pressed || accentHighlight != null) ElectricCyan else TextPrimary,
+                    tint = if (pressed || accentHighlight != null) colors.accent else colors.textPrimary,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

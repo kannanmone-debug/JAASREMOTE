@@ -102,39 +102,103 @@ object JaasWidgetHelper {
         )
     }
 
-    fun applyAppearance(views: RemoteViews, config: WidgetInstanceConfig?) {
+    fun applyAppearance(
+        views: RemoteViews,
+        config: WidgetInstanceConfig?,
+        widgetType: WidgetType? = config?.widgetType,
+    ) {
         val appearance = config?.appearance ?: WidgetAppearance.DARK
+        val isLight = appearance == WidgetAppearance.LIGHT
         val bgRes = when (appearance) {
             WidgetAppearance.DARK -> R.drawable.bg_widget_dark
             WidgetAppearance.LIGHT -> R.drawable.bg_widget_light
             WidgetAppearance.GLASS -> R.drawable.bg_widget_glass
         }
+        val btnBgRes = if (isLight) R.drawable.bg_widget_btn_light else R.drawable.bg_widget_btn
+        val titleColor = if (isLight) Color.parseColor("#171923") else Color.parseColor("#F4F6FA")
+        val btnTextColor = if (isLight) Color.parseColor("#171923") else Color.parseColor("#F4F6FA")
+        val powerTextColor = if (isLight) Color.parseColor("#DC2626") else Color.parseColor("#F87171")
+
         views.setInt(R.id.widget_root, "setBackgroundResource", bgRes)
-        val titleColor = if (appearance == WidgetAppearance.LIGHT) Color.parseColor("#0F172A") else Color.parseColor("#F4F6FA")
         views.setTextColor(R.id.widget_title, titleColor)
+
+        val buttonIds = when (widgetType) {
+            WidgetType.MINI_REMOTE -> listOf(
+                R.id.btn_up, R.id.btn_down, R.id.btn_left, R.id.btn_right,
+                R.id.btn_ok, R.id.btn_back, R.id.btn_home,
+            )
+            WidgetType.MEDIA_REMOTE -> listOf(
+                R.id.btn_prev, R.id.btn_play_pause, R.id.btn_next,
+                R.id.btn_vol_down, R.id.btn_mute, R.id.btn_vol_up,
+            )
+            WidgetType.QUICK_CONTROL -> listOf(
+                R.id.btn_power, R.id.btn_home, R.id.btn_back, R.id.btn_mute,
+            )
+            WidgetType.FAVORITE_APPS -> listOf(
+                R.id.btn_app_1, R.id.btn_app_2, R.id.btn_app_3, R.id.btn_app_4,
+            )
+            null -> emptyList()
+        }
+        buttonIds.forEach { btnId ->
+            views.setInt(btnId, "setBackgroundResource", btnBgRes)
+            views.setTextColor(btnId, if (btnId == R.id.btn_power) powerTextColor else btnTextColor)
+        }
     }
 
-    fun applyConnectionStatus(views: RemoteViews, state: ConnectionState) {
+    fun applyConnectionStatus(views: RemoteViews, state: ConnectionState, isLight: Boolean = false) {
         when (state) {
             is ConnectionState.Connected -> {
                 views.setTextViewText(R.id.widget_status, "Connected · ${state.protocol.shortLabel}")
-                views.setTextColor(R.id.widget_status, Color.parseColor("#34D399"))
+                views.setTextColor(
+                    R.id.widget_status,
+                    Color.parseColor(if (isLight) "#16A34A" else "#34D399"),
+                )
             }
             is ConnectionState.Connecting,
             is ConnectionState.Reconnecting -> {
                 views.setTextViewText(R.id.widget_status, "Connecting…")
-                views.setTextColor(R.id.widget_status, Color.parseColor("#22D3EE"))
+                views.setTextColor(
+                    R.id.widget_status,
+                    Color.parseColor(if (isLight) "#4057D6" else "#22D3EE"),
+                )
             }
             else -> {
                 views.setTextViewText(R.id.widget_status, "Disconnected · Tap to open")
-                views.setTextColor(R.id.widget_status, Color.parseColor("#FBBF24"))
+                views.setTextColor(
+                    R.id.widget_status,
+                    Color.parseColor(if (isLight) "#D97706" else "#FBBF24"),
+                )
             }
         }
     }
 
-    fun parseAccentInt(hex: String?): Int = runCatching {
-        Color.parseColor(hex?.trim().orEmpty())
-    }.getOrDefault(Color.parseColor("#22D3EE"))
+    fun parseAccentInt(hex: String?, isLight: Boolean = false): Int {
+        val trimmed = hex?.trim().orEmpty()
+        if (isLight && trimmed.equals("#22D3EE", ignoreCase = true)) {
+            return Color.parseColor("#4057D6")
+        }
+        val raw = runCatching {
+            Color.parseColor(trimmed)
+        }.getOrDefault(Color.parseColor(if (isLight) "#4057D6" else "#22D3EE"))
+        if (!isLight) return raw
+
+        val r = Color.red(raw) / 255f
+        val g = Color.green(raw) / 255f
+        val b = Color.blue(raw) / 255f
+        val luminance = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        val scale = when {
+            luminance > 0.58f -> 0.52f
+            luminance > 0.42f -> 0.72f
+            else -> 1f
+        }
+        if (scale == 1f) return raw
+        val blueScale = if (luminance > 0.58f) 0.60f else 0.76f
+        return Color.rgb(
+            (Color.red(raw) * scale).toInt().coerceIn(0, 255),
+            (Color.green(raw) * scale).toInt().coerceIn(0, 255),
+            (Color.blue(raw) * blueScale).toInt().coerceIn(0, 255),
+        )
+    }
 
     suspend fun handleCommandBroadcast(context: Context, intent: Intent) {
         val cmdName = intent.getStringExtra(EXTRA_COMMAND_NAME) ?: return
@@ -233,7 +297,8 @@ object JaasWidgetHelper {
         val ep = entryPoint(context)
         val config = ep.customizationRepository().getWidgetConfig(appWidgetId)
         val connState = ep.connectionManager().connectionState.value
-        val accent = parseAccentInt(config?.accentColorHex)
+        val isLight = config?.appearance == WidgetAppearance.LIGHT
+        val accent = parseAccentInt(config?.accentColorHex, isLight = isLight)
 
         val layoutId = when (widgetType) {
             WidgetType.MINI_REMOTE -> R.layout.widget_mini_remote
@@ -242,8 +307,8 @@ object JaasWidgetHelper {
             WidgetType.QUICK_CONTROL -> R.layout.widget_quick_control
         }
         val views = RemoteViews(context.packageName, layoutId)
-        applyAppearance(views, config)
-        applyConnectionStatus(views, connState)
+        applyAppearance(views, config, widgetType)
+        applyConnectionStatus(views, connState, isLight)
         views.setOnClickPendingIntent(R.id.widget_title, openAppPendingIntent(context, appWidgetId * 100 + 1))
         views.setOnClickPendingIntent(R.id.widget_status, openAppPendingIntent(context, appWidgetId * 100 + 2))
 
@@ -276,6 +341,7 @@ object JaasWidgetHelper {
             WidgetType.FAVORITE_APPS -> {
                 val favs = loadFavoriteAppsForWidget(context, config)
                 val slotIds = listOf(R.id.btn_app_1, R.id.btn_app_2, R.id.btn_app_3, R.id.btn_app_4)
+                val emptySlotColor = Color.parseColor(if (isLight) "#687080" else "#9CA3AF")
                 slotIds.forEachIndexed { idx, btnId ->
                     val app = favs.getOrNull(idx)
                     if (app != null) {
@@ -287,17 +353,17 @@ object JaasWidgetHelper {
                         )
                     } else {
                         views.setTextViewText(btnId, if (idx == 0 && favs.isEmpty()) "Open Apps" else "+")
-                        views.setTextColor(btnId, Color.parseColor("#9CA3AF"))
+                        views.setTextColor(btnId, emptySlotColor)
                         views.setOnClickPendingIntent(btnId, openAppPendingIntent(context, appWidgetId * 100 + 40 + idx))
                     }
                 }
                 val companionState = ep.appLibraryRepository().companionState.value
                 if (companionState.isPaired) {
                     views.setTextViewText(R.id.widget_status, if (favs.isEmpty()) "Pick apps in JAAS" else "Companion ready")
-                    views.setTextColor(R.id.widget_status, Color.parseColor("#34D399"))
+                    views.setTextColor(R.id.widget_status, Color.parseColor(if (isLight) "#16A34A" else "#34D399"))
                 } else {
                     views.setTextViewText(R.id.widget_status, "Pair TV Companion")
-                    views.setTextColor(R.id.widget_status, Color.parseColor("#FBBF24"))
+                    views.setTextColor(R.id.widget_status, Color.parseColor(if (isLight) "#D97706" else "#FBBF24"))
                 }
             }
         }

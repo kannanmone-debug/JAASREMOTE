@@ -145,9 +145,9 @@ class P4CustomizationAndWidgetsTest {
         helper.writableDatabase.close()
         helper.close()
 
-        // Reopen with Room v2 and explicit MIGRATION_1_2 (no destructive fallback)
+        // Reopen with Room v3 and explicit MIGRATION_1_2 + MIGRATION_2_3 (no destructive fallback)
         val migratedDb = Room.databaseBuilder(context, JaasDatabase::class.java, dbName)
-            .addMigrations(JaasDatabase.MIGRATION_1_2)
+            .addMigrations(JaasDatabase.MIGRATION_1_2, JaasDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {

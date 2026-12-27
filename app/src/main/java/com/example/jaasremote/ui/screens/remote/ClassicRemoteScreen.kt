@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -73,27 +74,25 @@ import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteSectionSlot
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.MouseModeType
+import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.ui.components.ConnectionStatusBar
 import com.example.jaasremote.ui.components.CustomButtonsStrip
 import com.example.jaasremote.ui.components.FavoriteAppsStrip
 import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.jaasremote.ui.components.TransportSelectorBar
+import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import com.example.jaasremote.ui.screens.modes.KeyboardModePanel
+import com.example.jaasremote.ui.screens.modes.KeyboardStudioPanel
 import com.example.jaasremote.ui.screens.modes.MediaControlsPanel
+import com.example.jaasremote.ui.screens.modes.MouseStudioPanel
 import com.example.jaasremote.ui.screens.modes.NumberPadPanel
 import com.example.jaasremote.ui.screens.modes.TouchpadModePanel
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonElevated
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ClassicOkSurface
-import com.example.ui.theme.ClassicPadBottom
-import com.example.ui.theme.ClassicPadTop
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 /**
  * Classic Android TV Remote UI:
@@ -108,6 +107,16 @@ fun ClassicRemoteScreen(
     onKeyboardClick: () -> Unit,
     onVoiceClick: () -> Unit,
     onSelectMode: (RemoteMode) -> Unit,
+    onSelectTransport: (RemoteTransport) -> Unit = {},
+    onSelectKeyboardLayout: (KeyboardLayoutType) -> Unit = {},
+    onSelectMouseMode: (MouseModeType) -> Unit = {},
+    onBluetoothKey: (Int, Int) -> Unit = { _, _ -> },
+    onMouseMove: (Int, Int) -> Unit = { _, _ -> },
+    onMouseClick: (Int) -> Unit = {},
+    onMouseButtonHeld: (Int, Boolean) -> Unit = { _, _ -> },
+    onMouseScroll: (Int) -> Unit = {},
+    onExecuteInputCustomButton: (InputCustomButton, CustomButtonGesture) -> Unit = { _, _ -> },
+    onReleaseAllInputs: () -> Unit = {},
     onSendImeText: (String, Boolean) -> Unit,
     onClearImeField: () -> Unit,
     onTouchpadSensitivityChange: (Float) -> Unit,
@@ -116,6 +125,7 @@ fun ClassicRemoteScreen(
     onCustomButtonAction: (CustomButtonDefinition, Boolean) -> Unit,
     onOpenLayoutEditor: () -> Unit,
     onOpenCustomize: () -> Unit,
+    onOpenInputStudio: () -> Unit = {},
     onOpenSwitcher: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSetup: () -> Unit,
@@ -123,16 +133,26 @@ fun ClassicRemoteScreen(
     onOpenPairing: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
     val vibration = uiState.settings.vibrationEnabled
     val deviceTitle = uiState.selectedDevice?.name ?: stringResource(R.string.status_no_tv)
     val surfaceStyle = remember { RemoteSurfaceStyle(isGlass = false) }
     val cfg = uiState.activeProfile.customization
-    val accent = parseAccentColor(cfg.accentColorHex, ElectricCyan)
-    val bgColor = when (cfg.backgroundStyle) {
-        RemoteBackgroundStyle.AMOLED_BLACK -> AmoledBlack
-        RemoteBackgroundStyle.OBSIDIAN -> Color(0xFF0A0D12)
-        RemoteBackgroundStyle.AURORA_GLASS -> Color(0xFF060B16)
-        RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFF050A1B)
+    val accent = JaasTheme.resolveAccent(cfg.accentColorHex, colors.accent)
+    val bgColor = if (colors.isDark) {
+        when (cfg.backgroundStyle) {
+            RemoteBackgroundStyle.AMOLED_BLACK -> Color(0xFF000000)
+            RemoteBackgroundStyle.OBSIDIAN -> Color(0xFF0A0D12)
+            RemoteBackgroundStyle.AURORA_GLASS -> Color(0xFF060B16)
+            RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFF050A1B)
+        }
+    } else {
+        when (cfg.backgroundStyle) {
+            RemoteBackgroundStyle.AMOLED_BLACK,
+            RemoteBackgroundStyle.OBSIDIAN -> colors.background
+            RemoteBackgroundStyle.AURORA_GLASS -> Color(0xFFF3F6FE)
+            RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFFF1F4FC)
+        }
     }
 
     Box(
@@ -167,14 +187,19 @@ fun ClassicRemoteScreen(
                             onClick = onOpenSettings,
                             modifier = Modifier
                                 .size(48.dp)
+                                .then(
+                                    if (!colors.isDark) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                    else Modifier,
+                                )
                                 .clip(CircleShape)
-                                .background(ClassicButtonSurface)
+                                .background(colors.buttonSurface)
+                                .border(1.dp, colors.buttonBorder, CircleShape)
                                 .testTag("classic_close_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.cd_close_remote),
-                                tint = TextPrimary,
+                                tint = colors.textPrimary,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -195,7 +220,7 @@ fun ClassicRemoteScreen(
                             Text(
                                 text = deviceTitle,
                                 style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
+                                color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -203,7 +228,7 @@ fun ClassicRemoteScreen(
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = stringResource(R.string.cd_select_device),
-                                tint = TextSecondary,
+                                tint = colors.textSecondary,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -225,18 +250,22 @@ fun ClassicRemoteScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .then(
+                                        if (!colors.isDark) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                        else Modifier,
+                                    )
                                     .clip(CircleShape)
-                                    .background(if (pressed) PowerCoral.copy(alpha = 0.24f) else ClassicButtonSurface)
+                                    .background(if (pressed) colors.error.copy(alpha = 0.18f) else colors.buttonSurface)
                                     .border(
                                         1.dp,
-                                        if (pressed) PowerCoral.copy(alpha = 0.7f) else ClassicButtonBorder,
+                                        if (pressed) colors.error.copy(alpha = 0.7f) else colors.buttonBorder,
                                         CircleShape,
                                     ),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PowerSettingsNew,
                                     contentDescription = null,
-                                    tint = PowerCoral,
+                                    tint = colors.error,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
@@ -256,9 +285,23 @@ fun ClassicRemoteScreen(
                         onRetry = onRetry,
                         onOpenSetup = onOpenSetup,
                         onOpenPairing = onOpenPairing,
+                        activeTransport = uiState.activeTransport,
+                        bluetoothState = uiState.bluetoothState,
+                        onOpenBluetoothSettings = onOpenSettings,
                     )
 
-                    Spacer(Modifier.height(if (compactHeight) 8.dp else 12.dp))
+                    Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+
+                    TransportSelectorBar(
+                        activeTransport = uiState.activeTransport,
+                        wifiConnected = uiState.connectionState.isConnected,
+                        bluetoothConnected = uiState.bluetoothState.isConnected,
+                        surfaceStyle = surfaceStyle,
+                        vibrationEnabled = vibration,
+                        onSelectTransport = onSelectTransport,
+                    )
+
+                    Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
 
                     ModeSelectorBar(
                         activeMode = uiState.activeMode,
@@ -267,7 +310,7 @@ fun ClassicRemoteScreen(
                         onSelectMode = onSelectMode,
                     )
 
-                    Spacer(Modifier.height(if (compactHeight) 10.dp else 14.dp))
+                    Spacer(Modifier.height(if (compactHeight) 8.dp else 10.dp))
                 }
 
                 // ACTIVE MODE BODY (P1 D-Pad preserved cleanly under RemoteMode.REMOTE)
@@ -305,19 +348,24 @@ fun ClassicRemoteScreen(
                                                     .clip(RoundedCornerShape(cfg.cornerRadiusDp.dp))
                                                     .testTag("classic_keyboard_button"),
                                             ) { pressed ->
+                                                val kbShape = RoundedCornerShape(cfg.cornerRadiusDp.dp)
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.Center,
                                                     modifier = Modifier
                                                         .fillMaxSize()
-                                                        .clip(RoundedCornerShape(cfg.cornerRadiusDp.dp))
-                                                        .background(if (pressed) ClassicButtonElevated else ClassicButtonSurface)
-                                                        .border(1.dp, ClassicButtonBorder, RoundedCornerShape(cfg.cornerRadiusDp.dp)),
+                                                        .then(
+                                                            if (!colors.isDark) Modifier.shadow(3.dp, kbShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                                            else Modifier,
+                                                        )
+                                                        .clip(kbShape)
+                                                        .background(if (pressed) colors.buttonElevated else colors.buttonSurface)
+                                                        .border(1.dp, colors.buttonBorder, kbShape),
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Keyboard,
                                                         contentDescription = null,
-                                                        tint = TextPrimary,
+                                                        tint = colors.textPrimary,
                                                         modifier = Modifier.size((20f * cfg.iconSizeScale).coerceIn(16f, 26f).dp),
                                                     )
                                                     if (cfg.showLabels) {
@@ -325,7 +373,7 @@ fun ClassicRemoteScreen(
                                                         Text(
                                                             text = stringResource(R.string.action_open_keyboard),
                                                             style = MaterialTheme.typography.titleMedium,
-                                                            color = TextPrimary,
+                                                            color = colors.textPrimary,
                                                         )
                                                     }
                                                 }
@@ -383,24 +431,41 @@ fun ClassicRemoteScreen(
                             Spacer(Modifier.height(2.dp))
                         }
 
-                        RemoteMode.KEYBOARD -> KeyboardModePanel(
+                        RemoteMode.KEYBOARD -> KeyboardStudioPanel(
+                            activeLayout = uiState.activeInputProfile.activeKeyboardLayout,
+                            config = uiState.activeInputProfile.keyboardConfig,
                             connectionState = uiState.connectionState,
+                            bluetoothState = uiState.bluetoothState,
                             imeState = uiState.imeState,
                             surfaceStyle = surfaceStyle,
                             vibrationEnabled = vibration,
+                            onSelectLayout = onSelectKeyboardLayout,
+                            onBluetoothKey = onBluetoothKey,
                             onSendText = onSendImeText,
                             onClearTvField = onClearImeField,
                             onCommand = onCommand,
+                            onOpenStudioSettings = onOpenInputStudio,
                             onClose = { onSelectMode(RemoteMode.REMOTE) },
                         )
 
-                        RemoteMode.TOUCHPAD -> TouchpadModePanel(
-                            sensitivity = uiState.settings.touchpadSensitivity,
+                        RemoteMode.TOUCHPAD -> MouseStudioPanel(
+                            activeMode = uiState.activeInputProfile.activeMouseMode,
+                            config = uiState.activeInputProfile.mouseConfig,
+                            customButtons = uiState.activeInputProfile.customButtons,
+                            connectionState = uiState.connectionState,
+                            bluetoothState = uiState.bluetoothState,
                             surfaceStyle = surfaceStyle,
                             vibrationEnabled = vibration,
-                            onSensitivityChange = onTouchpadSensitivityChange,
-                            onCommand = onCommand,
-                            onExit = { onSelectMode(RemoteMode.REMOTE) },
+                            onSelectMode = onSelectMouseMode,
+                            onMouseMove = onMouseMove,
+                            onMouseClick = onMouseClick,
+                            onMouseButtonHeld = onMouseButtonHeld,
+                            onMouseScroll = onMouseScroll,
+                            onExecuteCustomButton = onExecuteInputCustomButton,
+                            onReleaseAll = onReleaseAllInputs,
+                            onOpenBluetoothSettings = onOpenSettings,
+                            onOpenStudioSettings = onOpenInputStudio,
+                            onClose = { onSelectMode(RemoteMode.REMOTE) },
                         )
 
                         RemoteMode.MEDIA -> MediaControlsPanel(
@@ -537,13 +602,18 @@ fun ClassicRemoteScreen(
                                         }
 
                                         if (showVolume) {
+                                            val volShape = RoundedCornerShape(pillCorner)
                                             Row(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .height(btnHeight)
-                                                    .clip(RoundedCornerShape(pillCorner))
-                                                    .background(ClassicButtonSurface)
-                                                    .border(1.dp, ClassicButtonBorder, RoundedCornerShape(pillCorner)),
+                                                    .then(
+                                                        if (!colors.isDark) Modifier.shadow(4.dp, volShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                                        else Modifier,
+                                                    )
+                                                    .clip(volShape)
+                                                    .background(colors.buttonSurface)
+                                                    .border(1.dp, colors.buttonBorder, volShape),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 RemoteTouchSurface(
@@ -560,12 +630,12 @@ fun ClassicRemoteScreen(
                                                         contentAlignment = Alignment.Center,
                                                         modifier = Modifier
                                                             .fillMaxSize()
-                                                            .background(if (pressed) ClassicButtonElevated else Color.Transparent),
+                                                            .background(if (pressed) colors.buttonElevated else Color.Transparent),
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.Remove,
                                                             contentDescription = null,
-                                                            tint = TextPrimary,
+                                                            tint = colors.textPrimary,
                                                             modifier = Modifier.size(pillIconSize),
                                                         )
                                                     }
@@ -574,7 +644,7 @@ fun ClassicRemoteScreen(
                                                     modifier = Modifier
                                                         .width(1.dp)
                                                         .height(26.dp)
-                                                        .background(ClassicButtonBorder),
+                                                        .background(colors.divider),
                                                 )
                                                 RemoteTouchSurface(
                                                     contentDescription = stringResource(R.string.cd_remote_vol_up),
@@ -590,12 +660,12 @@ fun ClassicRemoteScreen(
                                                         contentAlignment = Alignment.Center,
                                                         modifier = Modifier
                                                             .fillMaxSize()
-                                                            .background(if (pressed) ClassicButtonElevated else Color.Transparent),
+                                                            .background(if (pressed) colors.buttonElevated else Color.Transparent),
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.Add,
                                                             contentDescription = null,
-                                                            tint = TextPrimary,
+                                                            tint = colors.textPrimary,
                                                             modifier = Modifier.size(pillIconSize),
                                                         )
                                                     }
@@ -620,9 +690,10 @@ fun ClassicRemoteScreen(
 private fun ClassicCircularDPad(
     diameter: Dp,
     vibrationEnabled: Boolean,
-    accentColor: Color = ElectricCyan,
+    accentColor: Color = JaasTheme.colors.accent,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
 ) {
+    val colors = JaasTheme.colors
     val okSize = diameter * 0.39f
     var activeDir by remember { mutableStateOf<RemoteCommand?>(null) }
 
@@ -630,15 +701,19 @@ private fun ClassicCircularDPad(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(diameter)
+            .then(
+                if (!colors.isDark) Modifier.shadow(10.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                else Modifier,
+            )
             .clip(CircleShape)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(ClassicPadTop, ClassicPadBottom),
+                    colors = listOf(colors.padTop, colors.padBottom),
                     start = Offset(0f, 0f),
                     end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
                 ),
             )
-            .border(1.5.dp, ClassicButtonBorder, CircleShape),
+            .border(1.5.dp, colors.buttonBorder, CircleShape),
     ) {
         // Subtle directional quadrant sheen when pressed
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -679,7 +754,7 @@ private fun ClassicCircularDPad(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowUp,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary.copy(alpha = 0.9f),
+                tint = if (pressed) accentColor else colors.textPrimary.copy(alpha = 0.9f),
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -701,7 +776,7 @@ private fun ClassicCircularDPad(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary.copy(alpha = 0.9f),
+                tint = if (pressed) accentColor else colors.textPrimary.copy(alpha = 0.9f),
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -723,7 +798,7 @@ private fun ClassicCircularDPad(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowLeft,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary.copy(alpha = 0.9f),
+                tint = if (pressed) accentColor else colors.textPrimary.copy(alpha = 0.9f),
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -745,7 +820,7 @@ private fun ClassicCircularDPad(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary.copy(alpha = 0.9f),
+                tint = if (pressed) accentColor else colors.textPrimary.copy(alpha = 0.9f),
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -764,25 +839,30 @@ private fun ClassicCircularDPad(
                 .clip(CircleShape)
                 .testTag("classic_dpad_ok"),
         ) { pressed ->
+            val okIdleBorder = if (colors.isDark) Color(0xFF3E424F) else colors.accent.copy(alpha = 0.24f)
             val borderColor by animateColorAsState(
-                if (pressed) accentColor else Color(0xFF3E424F),
+                if (pressed) accentColor else okIdleBorder,
                 label = "ok_border",
             )
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (!colors.isDark) Modifier.shadow(4.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                        else Modifier,
+                    )
                     .clip(CircleShape)
                     .background(
-                        if (pressed) accentColor.copy(alpha = 0.16f)
-                        else ClassicOkSurface,
+                        if (pressed) accentColor.copy(alpha = 0.18f)
+                        else colors.okSurface,
                     )
                     .border(1.5.dp, borderColor, CircleShape),
             ) {
                 Text(
                     text = stringResource(R.string.label_ok),
                     style = MaterialTheme.typography.titleLarge,
-                    color = if (pressed) accentColor else TextPrimary,
+                    color = if (pressed || !colors.isDark) accentColor else colors.textPrimary,
                 )
             }
         }
@@ -798,12 +878,14 @@ private fun ClassicPillIconButton(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 31.dp,
     iconSize: Dp = 24.dp,
-    accentColor: Color = ElectricCyan,
-    tint: Color = TextPrimary,
+    accentColor: Color = JaasTheme.colors.accent,
+    tint: Color = JaasTheme.colors.textPrimary,
     supportsLongPress: Boolean = false,
     onLongPressStart: (() -> Unit)? = null,
     onLongPressEnd: (() -> Unit)? = null,
 ) {
+    val colors = JaasTheme.colors
+    val shape = RoundedCornerShape(cornerRadius)
     RemoteTouchSurface(
         contentDescription = contentDescription,
         vibrationEnabled = vibrationEnabled,
@@ -811,18 +893,22 @@ private fun ClassicPillIconButton(
         onTap = onTap,
         onLongPressStart = onLongPressStart,
         onLongPressEnd = onLongPressEnd,
-        modifier = modifier.clip(RoundedCornerShape(cornerRadius)),
+        modifier = modifier.clip(shape),
     ) { pressed ->
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(if (pressed) ClassicButtonElevated else ClassicButtonSurface)
+                .then(
+                    if (!colors.isDark) Modifier.shadow(if (pressed) 1.dp else 4.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                    else Modifier,
+                )
+                .clip(shape)
+                .background(if (pressed) colors.buttonElevated else colors.buttonSurface)
                 .border(
                     1.dp,
-                    if (pressed) accentColor.copy(alpha = 0.45f) else ClassicButtonBorder,
-                    RoundedCornerShape(cornerRadius),
+                    if (pressed) accentColor.copy(alpha = 0.45f) else colors.buttonBorder,
+                    shape,
                 ),
         ) {
             Icon(

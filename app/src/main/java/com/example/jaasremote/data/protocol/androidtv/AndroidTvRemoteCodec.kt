@@ -138,6 +138,12 @@ object AndroidTvRemoteCodec {
         }.toByteArray()
     }
 
+    fun encodeImeShowRequest(show: Boolean = true): ByteArray = ProtoWireCodec.Writer().apply {
+        writeMessageField(22) {
+            writeVarintField(1, if (show) 1 else 0)
+        }
+    }.toByteArray()
+
     /**
      * Encodes a real Android TV Remote v2 `RemoteImeBatchEdit` (field 21) message.
      * Supports ASCII, spaces, punctuation, and UTF-8 Unicode text.

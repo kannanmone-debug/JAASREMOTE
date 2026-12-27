@@ -39,9 +39,7 @@ import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 /**
  * Dedicated Advanced Media Controls panel supporting Play, Pause, Play/Pause, Stop,
@@ -54,6 +52,8 @@ fun MediaControlsPanel(
     onCommand: (RemoteCommand, KeyAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -64,7 +64,7 @@ fun MediaControlsPanel(
         Text(
             text = stringResource(R.string.p2_media_title),
             style = MaterialTheme.typography.titleMedium,
-            color = TextSecondary,
+            color = colors.textSecondary,
         )
 
         // Hero Play / Pause button flanked by Rewind & Fast Forward (long-press enabled)
@@ -94,7 +94,7 @@ fun MediaControlsPanel(
                 vibrationEnabled = vibrationEnabled,
                 sizeDp = 96,
                 iconSizeDp = 42,
-                accentHighlight = ElectricCyan,
+                accentHighlight = colors.accent,
                 onTap = { onCommand(RemoteCommand.PLAY_PAUSE, KeyAction.TAP) },
                 modifier = Modifier.testTag("media_play_pause_button"),
             )
@@ -181,7 +181,7 @@ fun MediaControlsPanel(
         Text(
             text = stringResource(R.string.p2_media_hold_hint),
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = colors.textSecondary,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
@@ -204,6 +204,7 @@ private fun MediaRoundButton(
     onLongPressStart: (() -> Unit)? = null,
     onLongPressEnd: (() -> Unit)? = null,
 ) {
+    val colors = JaasTheme.colors
     RemoteTouchSurface(
         contentDescription = label,
         vibrationEnabled = vibrationEnabled,
@@ -226,7 +227,7 @@ private fun MediaRoundButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (pressed || accentHighlight != null) ElectricCyan else TextPrimary,
+                tint = if (pressed || accentHighlight != null) colors.accent else colors.textPrimary,
                 modifier = Modifier.size(iconSizeDp.dp),
             )
         }
@@ -242,6 +243,7 @@ private fun MediaPillButton(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
     RemoteTouchSurface(
         contentDescription = label,
         vibrationEnabled = vibrationEnabled,
@@ -263,13 +265,13 @@ private fun MediaPillButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (pressed) ElectricCyan else TextPrimary,
+                    tint = if (pressed) colors.accent else colors.textPrimary,
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

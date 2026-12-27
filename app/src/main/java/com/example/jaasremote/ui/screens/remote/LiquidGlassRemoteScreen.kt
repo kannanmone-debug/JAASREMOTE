@@ -83,6 +83,10 @@ import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteSectionSlot
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.MouseModeType
+import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.ui.components.ConnectionStatusBar
 import com.example.jaasremote.ui.components.CustomButtonsStrip
 import com.example.jaasremote.ui.components.FavoriteAppsStrip
@@ -90,18 +94,15 @@ import com.example.jaasremote.ui.components.GlassLensContainer
 import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.jaasremote.ui.components.TransportSelectorBar
+import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import com.example.jaasremote.ui.screens.modes.KeyboardModePanel
+import com.example.jaasremote.ui.screens.modes.KeyboardStudioPanel
 import com.example.jaasremote.ui.screens.modes.MediaControlsPanel
+import com.example.jaasremote.ui.screens.modes.MouseStudioPanel
 import com.example.jaasremote.ui.screens.modes.NumberPadPanel
 import com.example.jaasremote.ui.screens.modes.TouchpadModePanel
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.DeepVioletGlow
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.GlassBorderTop
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.SapphireGlow
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -119,6 +120,16 @@ fun LiquidGlassRemoteScreen(
     onKeyboardClick: () -> Unit,
     onVoiceClick: () -> Unit,
     onSelectMode: (RemoteMode) -> Unit,
+    onSelectTransport: (RemoteTransport) -> Unit = {},
+    onSelectKeyboardLayout: (KeyboardLayoutType) -> Unit = {},
+    onSelectMouseMode: (MouseModeType) -> Unit = {},
+    onBluetoothKey: (Int, Int) -> Unit = { _, _ -> },
+    onMouseMove: (Int, Int) -> Unit = { _, _ -> },
+    onMouseClick: (Int) -> Unit = {},
+    onMouseButtonHeld: (Int, Boolean) -> Unit = { _, _ -> },
+    onMouseScroll: (Int) -> Unit = {},
+    onExecuteInputCustomButton: (InputCustomButton, CustomButtonGesture) -> Unit = { _, _ -> },
+    onReleaseAllInputs: () -> Unit = {},
     onSendImeText: (String, Boolean) -> Unit,
     onClearImeField: () -> Unit,
     onTouchpadSensitivityChange: (Float) -> Unit,
@@ -127,6 +138,7 @@ fun LiquidGlassRemoteScreen(
     onCustomButtonAction: (CustomButtonDefinition, Boolean) -> Unit,
     onOpenLayoutEditor: () -> Unit,
     onOpenCustomize: () -> Unit,
+    onOpenInputStudio: () -> Unit = {},
     onOpenSwitcher: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSetup: () -> Unit,
@@ -135,6 +147,9 @@ fun LiquidGlassRemoteScreen(
     glassAlpha: Float = 0.34f,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
+    val glass = JaasTheme.glass
+    val isDark = colors.isDark
     val hazeState = rememberHazeState()
     val supportsHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val vibration = uiState.settings.vibrationEnabled
@@ -142,7 +157,7 @@ fun LiquidGlassRemoteScreen(
     val cfg = uiState.activeProfile.customization
     val resolvedAlpha = cfg.buttonTransparency.coerceIn(0.15f, 0.90f)
     val resolvedBlur = cfg.glassBlurDp.coerceIn(8, 36)
-    val resolvedAccent = parseAccentColor(cfg.accentColorHex, ElectricCyan)
+    val resolvedAccent = JaasTheme.resolveAccent(cfg.accentColorHex, colors.accent)
     val surfaceStyle = remember(hazeState, supportsHardwareBlur, resolvedAlpha, resolvedBlur) {
         RemoteSurfaceStyle(
             isGlass = true,
@@ -152,11 +167,20 @@ fun LiquidGlassRemoteScreen(
             blurRadiusDp = resolvedBlur,
         )
     }
-    val bgBase = when (cfg.backgroundStyle) {
-        RemoteBackgroundStyle.AMOLED_BLACK -> AmoledBlack
-        RemoteBackgroundStyle.OBSIDIAN -> Color(0xFF0A0D12)
-        RemoteBackgroundStyle.AURORA_GLASS -> AmoledBlack
-        RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFF050A1B)
+    val bgBase = if (isDark) {
+        when (cfg.backgroundStyle) {
+            RemoteBackgroundStyle.AMOLED_BLACK -> Color(0xFF000000)
+            RemoteBackgroundStyle.OBSIDIAN -> Color(0xFF0A0D12)
+            RemoteBackgroundStyle.AURORA_GLASS -> Color(0xFF000000)
+            RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFF050A1B)
+        }
+    } else {
+        when (cfg.backgroundStyle) {
+            RemoteBackgroundStyle.AMOLED_BLACK,
+            RemoteBackgroundStyle.OBSIDIAN -> Color(0xFFF3F6FC)
+            RemoteBackgroundStyle.AURORA_GLASS -> Color(0xFFEEF2FC)
+            RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFFEAF0FC)
+        }
     }
 
     val driftTransition = rememberInfiniteTransition(label = "glass_ambient_drift")
@@ -170,7 +194,7 @@ fun LiquidGlassRemoteScreen(
         label = "glass_drift_progress",
     )
 
-    val previewPainter = if (LocalInspectionMode.current) {
+    val previewPainter = if (LocalInspectionMode.current && isDark) {
         painterResource(R.drawable.img_liquid_glass_bg)
     } else null
 
@@ -181,7 +205,7 @@ fun LiquidGlassRemoteScreen(
                 .fillMaxSize()
                 .hazeSource(state = hazeState),
         ) {
-            if (cfg.backgroundStyle == RemoteBackgroundStyle.AURORA_GLASS) {
+            if (isDark && cfg.backgroundStyle == RemoteBackgroundStyle.AURORA_GLASS) {
                 AsyncImage(
                     model = R.drawable.img_liquid_glass_bg,
                     contentDescription = null,
@@ -190,46 +214,65 @@ fun LiquidGlassRemoteScreen(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+            } else if (!isDark) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFF8FAFF),
+                                    Color(0xFFEDF2FE),
+                                    Color(0xFFE8EEFF),
+                                ),
+                                start = Offset(0f, 0f),
+                                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                            ),
+                        ),
+                )
             }
             // Soft drifting radial gradient aurora orbs to give frosted lenses real depth
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val cyanCenter = Offset(
+                val orbOneCenter = Offset(
                     x = size.width * (0.20f + 0.35f * drift),
                     y = size.height * (0.22f + 0.16f * drift),
                 )
-                val violetCenter = Offset(
+                val orbTwoCenter = Offset(
                     x = size.width * (0.85f - 0.30f * drift),
                     y = size.height * (0.62f - 0.12f * drift),
                 )
-                val sapphireCenter = Offset(
+                val orbThreeCenter = Offset(
                     x = size.width * (0.45f + 0.18f * (1f - drift)),
                     y = size.height * 0.85f,
                 )
+                val glowAlphaA = if (isDark) 0.28f else 0.22f
+                val glowAlphaB = if (isDark) 0.26f else 0.18f
+                val glowAlphaC = if (isDark) 0.20f else 0.20f
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(ElectricCyan.copy(alpha = 0.28f), Color.Transparent),
-                        center = cyanCenter,
+                        colors = listOf(glass.ambientC.copy(alpha = glowAlphaA), Color.Transparent),
+                        center = orbOneCenter,
                         radius = size.minDimension * 0.72f,
                     ),
-                    center = cyanCenter,
+                    center = orbOneCenter,
                     radius = size.minDimension * 0.72f,
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(DeepVioletGlow.copy(alpha = 0.26f), Color.Transparent),
-                        center = violetCenter,
+                        colors = listOf(glass.ambientB.copy(alpha = glowAlphaB), Color.Transparent),
+                        center = orbTwoCenter,
                         radius = size.minDimension * 0.80f,
                     ),
-                    center = violetCenter,
+                    center = orbTwoCenter,
                     radius = size.minDimension * 0.80f,
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(SapphireGlow.copy(alpha = 0.20f), Color.Transparent),
-                        center = sapphireCenter,
+                        colors = listOf(glass.ambientA.copy(alpha = glowAlphaC), Color.Transparent),
+                        center = orbThreeCenter,
                         radius = size.minDimension * 0.65f,
                     ),
-                    center = sapphireCenter,
+                    center = orbThreeCenter,
                     radius = size.minDimension * 0.65f,
                 )
             }
@@ -280,7 +323,7 @@ fun LiquidGlassRemoteScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = stringResource(R.string.cd_close_remote),
-                                        tint = TextPrimary,
+                                        tint = colors.textPrimary,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -309,7 +352,7 @@ fun LiquidGlassRemoteScreen(
                                     Text(
                                         text = deviceTitle,
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = TextPrimary,
+                                        color = colors.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -342,14 +385,14 @@ fun LiquidGlassRemoteScreen(
                                         shape = CircleShape,
                                         alpha = resolvedAlpha,
                                         blurRadius = resolvedBlur.dp,
-                                        tintOverride = if (pressed) PowerCoral.copy(alpha = 0.28f) else null,
-                                        borderOverride = if (pressed) PowerCoral.copy(alpha = 0.8f) else null,
+                                        tintOverride = if (pressed) colors.error.copy(alpha = 0.24f) else null,
+                                        borderOverride = if (pressed) colors.error.copy(alpha = 0.8f) else null,
                                         modifier = Modifier.fillMaxSize(),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PowerSettingsNew,
                                             contentDescription = null,
-                                            tint = PowerCoral,
+                                            tint = colors.error,
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
@@ -369,9 +412,23 @@ fun LiquidGlassRemoteScreen(
                             onRetry = onRetry,
                             onOpenSetup = onOpenSetup,
                             onOpenPairing = onOpenPairing,
+                            activeTransport = uiState.activeTransport,
+                            bluetoothState = uiState.bluetoothState,
+                            onOpenBluetoothSettings = onOpenSettings,
                         )
 
-                        Spacer(Modifier.height(if (compactHeight) 8.dp else 12.dp))
+                        Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+
+                        TransportSelectorBar(
+                            activeTransport = uiState.activeTransport,
+                            wifiConnected = uiState.connectionState.isConnected,
+                            bluetoothConnected = uiState.bluetoothState.isConnected,
+                            surfaceStyle = surfaceStyle,
+                            vibrationEnabled = vibration,
+                            onSelectTransport = onSelectTransport,
+                        )
+
+                        Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
 
                         ModeSelectorBar(
                             activeMode = uiState.activeMode,
@@ -380,7 +437,7 @@ fun LiquidGlassRemoteScreen(
                             onSelectMode = onSelectMode,
                         )
 
-                        Spacer(Modifier.height(if (compactHeight) 10.dp else 14.dp))
+                        Spacer(Modifier.height(if (compactHeight) 8.dp else 10.dp))
                     }
 
                     // ACTIVE MODE BODY (P1 Liquid Glass D-Pad preserved cleanly under RemoteMode.REMOTE)
@@ -435,7 +492,7 @@ fun LiquidGlassRemoteScreen(
                                                             Icon(
                                                                 imageVector = Icons.Rounded.Keyboard,
                                                                 contentDescription = null,
-                                                                tint = TextPrimary,
+                                                                tint = colors.textPrimary,
                                                                 modifier = Modifier.size((20f * cfg.iconSizeScale).coerceIn(16f, 26f).dp),
                                                             )
                                                             if (cfg.showLabels) {
@@ -443,7 +500,7 @@ fun LiquidGlassRemoteScreen(
                                                                 Text(
                                                                     text = stringResource(R.string.action_open_keyboard),
                                                                     style = MaterialTheme.typography.titleMedium,
-                                                                    color = TextPrimary,
+                                                                    color = colors.textPrimary,
                                                                 )
                                                             }
                                                         }
@@ -507,24 +564,41 @@ fun LiquidGlassRemoteScreen(
                                 Spacer(Modifier.height(2.dp))
                             }
 
-                            RemoteMode.KEYBOARD -> KeyboardModePanel(
+                            RemoteMode.KEYBOARD -> KeyboardStudioPanel(
+                                activeLayout = uiState.activeInputProfile.activeKeyboardLayout,
+                                config = uiState.activeInputProfile.keyboardConfig,
                                 connectionState = uiState.connectionState,
+                                bluetoothState = uiState.bluetoothState,
                                 imeState = uiState.imeState,
                                 surfaceStyle = surfaceStyle,
                                 vibrationEnabled = vibration,
+                                onSelectLayout = onSelectKeyboardLayout,
+                                onBluetoothKey = onBluetoothKey,
                                 onSendText = onSendImeText,
                                 onClearTvField = onClearImeField,
                                 onCommand = onCommand,
+                                onOpenStudioSettings = onOpenInputStudio,
                                 onClose = { onSelectMode(RemoteMode.REMOTE) },
                             )
 
-                            RemoteMode.TOUCHPAD -> TouchpadModePanel(
-                                sensitivity = uiState.settings.touchpadSensitivity,
+                            RemoteMode.TOUCHPAD -> MouseStudioPanel(
+                                activeMode = uiState.activeInputProfile.activeMouseMode,
+                                config = uiState.activeInputProfile.mouseConfig,
+                                customButtons = uiState.activeInputProfile.customButtons,
+                                connectionState = uiState.connectionState,
+                                bluetoothState = uiState.bluetoothState,
                                 surfaceStyle = surfaceStyle,
                                 vibrationEnabled = vibration,
-                                onSensitivityChange = onTouchpadSensitivityChange,
-                                onCommand = onCommand,
-                                onExit = { onSelectMode(RemoteMode.REMOTE) },
+                                onSelectMode = onSelectMouseMode,
+                                onMouseMove = onMouseMove,
+                                onMouseClick = onMouseClick,
+                                onMouseButtonHeld = onMouseButtonHeld,
+                                onMouseScroll = onMouseScroll,
+                                onExecuteCustomButton = onExecuteInputCustomButton,
+                                onReleaseAll = onReleaseAllInputs,
+                                onOpenBluetoothSettings = onOpenSettings,
+                                onOpenStudioSettings = onOpenInputStudio,
+                                onClose = { onSelectMode(RemoteMode.REMOTE) },
                             )
 
                             RemoteMode.MEDIA -> MediaControlsPanel(
@@ -713,7 +787,7 @@ fun LiquidGlassRemoteScreen(
                                                                 Icon(
                                                                     Icons.Rounded.Remove,
                                                                     contentDescription = null,
-                                                                    tint = TextPrimary,
+                                                                    tint = colors.textPrimary,
                                                                     modifier = Modifier.size(pillIconSize),
                                                                 )
                                                             }
@@ -722,7 +796,7 @@ fun LiquidGlassRemoteScreen(
                                                             modifier = Modifier
                                                                 .width(1.dp)
                                                                 .height(26.dp)
-                                                                .background(GlassBorderTop.copy(alpha = 0.25f)),
+                                                                .background(glass.divider),
                                                         )
                                                         RemoteTouchSurface(
                                                             contentDescription = stringResource(R.string.cd_remote_vol_up),
@@ -743,7 +817,7 @@ fun LiquidGlassRemoteScreen(
                                                                 Icon(
                                                                     Icons.Rounded.Add,
                                                                     contentDescription = null,
-                                                                    tint = TextPrimary,
+                                                                    tint = colors.textPrimary,
                                                                     modifier = Modifier.size(pillIconSize),
                                                                 )
                                                             }
@@ -773,11 +847,13 @@ private fun GlassCircularDPad(
     supportsHardwareBlur: Boolean,
     glassAlpha: Float,
     blurRadius: Dp = 28.dp,
-    accentColor: Color = ElectricCyan,
+    accentColor: Color = JaasTheme.colors.accent,
     glowIntensity: Float = 0.45f,
     vibrationEnabled: Boolean,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
 ) {
+    val colors = JaasTheme.colors
+    val glass = JaasTheme.glass
     val okSize = diameter * 0.39f
     var activeDir by remember { mutableStateOf<RemoteCommand?>(null) }
     val glowAlpha = (0.14f + 0.32f * glowIntensity).coerceIn(0f, 0.55f)
@@ -827,7 +903,7 @@ private fun GlassCircularDPad(
             Icon(
                 Icons.Rounded.KeyboardArrowUp,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary,
+                tint = if (pressed) accentColor else colors.textPrimary,
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -848,7 +924,7 @@ private fun GlassCircularDPad(
             Icon(
                 Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary,
+                tint = if (pressed) accentColor else colors.textPrimary,
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -869,7 +945,7 @@ private fun GlassCircularDPad(
             Icon(
                 Icons.Rounded.KeyboardArrowLeft,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary,
+                tint = if (pressed) accentColor else colors.textPrimary,
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -890,7 +966,7 @@ private fun GlassCircularDPad(
             Icon(
                 Icons.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = if (pressed) accentColor else TextPrimary,
+                tint = if (pressed) accentColor else colors.textPrimary,
                 modifier = Modifier.size(34.dp),
             )
         }
@@ -908,8 +984,9 @@ private fun GlassCircularDPad(
                 .clip(CircleShape)
                 .testTag("glass_dpad_ok"),
         ) { pressed ->
+            val okIdleBorder = if (colors.isDark) glass.borderTop else accentColor.copy(alpha = 0.30f)
             val okBorder by animateColorAsState(
-                if (pressed) accentColor else GlassBorderTop,
+                if (pressed) accentColor else okIdleBorder,
                 label = "glass_ok_border",
             )
             Box(
@@ -919,10 +996,19 @@ private fun GlassCircularDPad(
                     .clip(CircleShape)
                     .background(
                         Brush.linearGradient(
-                            colors = if (pressed) {
-                                listOf(accentColor.copy(alpha = 0.30f), SapphireGlow.copy(alpha = 0.22f))
-                            } else {
-                                listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f))
+                            colors = when {
+                                pressed -> listOf(
+                                    accentColor.copy(alpha = if (colors.isDark) 0.30f else 0.22f),
+                                    glass.ambientA.copy(alpha = if (colors.isDark) 0.22f else 0.16f),
+                                )
+                                colors.isDark -> listOf(
+                                    Color.White.copy(alpha = 0.16f),
+                                    Color.White.copy(alpha = 0.05f),
+                                )
+                                else -> listOf(
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFE8EEFF),
+                                )
                             },
                         ),
                     )
@@ -931,7 +1017,7 @@ private fun GlassCircularDPad(
                 Text(
                     text = stringResource(R.string.label_ok),
                     style = MaterialTheme.typography.titleLarge,
-                    color = if (pressed) accentColor else TextPrimary,
+                    color = if (pressed || !colors.isDark) accentColor else colors.textPrimary,
                 )
             }
         }
@@ -951,8 +1037,8 @@ private fun GlassPillIconButton(
     blurRadius: Dp = 22.dp,
     cornerRadius: Dp = 31.dp,
     iconSize: Dp = 24.dp,
-    accentColor: Color = ElectricCyan,
-    tint: Color = TextPrimary,
+    accentColor: Color = JaasTheme.colors.accent,
+    tint: Color = JaasTheme.colors.textPrimary,
     supportsLongPress: Boolean = false,
     onLongPressStart: (() -> Unit)? = null,
     onLongPressEnd: (() -> Unit)? = null,

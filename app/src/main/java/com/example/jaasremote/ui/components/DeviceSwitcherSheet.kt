@@ -38,11 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.jaasremote.domain.model.TvDevice
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,11 +50,13 @@ fun DeviceSwitcherSheet(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = ObsidianSurface,
+        containerColor = colors.surface,
+        contentColor = colors.textPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
@@ -70,7 +68,7 @@ fun DeviceSwitcherSheet(
             Text(
                 text = stringResource(R.string.switcher_title),
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = colors.textPrimary,
             )
             Spacer(Modifier.height(14.dp))
 
@@ -78,7 +76,7 @@ fun DeviceSwitcherSheet(
                 Text(
                     text = stringResource(R.string.msg_no_tv_saved),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             } else {
@@ -91,13 +89,16 @@ fun DeviceSwitcherSheet(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    if (isSelected) ElectricCyan.copy(alpha = 0.12f)
-                                    else ClassicButtonSurface,
+                                    if (isSelected) {
+                                        if (colors.isDark) colors.accent.copy(alpha = 0.12f) else colors.accentContainer
+                                    } else {
+                                        colors.surfaceElevated
+                                    },
                                 )
                                 .border(
                                     width = 1.dp,
-                                    color = if (isSelected) ElectricCyan.copy(alpha = 0.55f)
-                                    else ClassicButtonBorder,
+                                    color = if (isSelected) colors.accent.copy(alpha = 0.55f)
+                                    else colors.buttonBorder,
                                     shape = RoundedCornerShape(18.dp),
                                 )
                                 .clickable {
@@ -113,14 +114,14 @@ fun DeviceSwitcherSheet(
                                     .size(40.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (isSelected) ElectricCyan.copy(alpha = 0.2f)
-                                        else ClassicButtonBorder,
+                                        if (isSelected) colors.accent.copy(alpha = 0.18f)
+                                        else colors.buttonBorder.copy(alpha = 0.65f),
                                     ),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Tv,
                                     contentDescription = null,
-                                    tint = if (isSelected) ElectricCyan else MaterialTheme.colorScheme.onSurface,
+                                    tint = if (isSelected) colors.accent else colors.textPrimary,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -129,13 +130,14 @@ fun DeviceSwitcherSheet(
                                 Text(
                                     text = device.name,
                                     style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = "${device.host} · ${device.model}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
+                                    color = colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -144,7 +146,7 @@ fun DeviceSwitcherSheet(
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    tint = ElectricCyan,
+                                    tint = colors.accent,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
@@ -154,7 +156,7 @@ fun DeviceSwitcherSheet(
             }
 
             Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = ClassicButtonBorder)
+            HorizontalDivider(color = colors.divider)
             Spacer(Modifier.height(6.dp))
 
             Row(
@@ -169,9 +171,13 @@ fun DeviceSwitcherSheet(
                     .padding(horizontal = 12.dp, vertical = 14.dp)
                     .testTag("switcher_add_tv"),
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, tint = ElectricCyan)
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.accent)
                 Spacer(Modifier.width(14.dp))
-                Text(stringResource(R.string.switcher_add_new), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.switcher_add_new),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                )
             }
 
             Row(
@@ -186,9 +192,13 @@ fun DeviceSwitcherSheet(
                     .padding(horizontal = 12.dp, vertical = 14.dp)
                     .testTag("switcher_settings"),
             ) {
-                Icon(Icons.Rounded.Settings, contentDescription = null, tint = TextSecondary)
+                Icon(Icons.Rounded.Settings, contentDescription = null, tint = colors.textSecondary)
                 Spacer(Modifier.width(14.dp))
-                Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                )
             }
             Spacer(Modifier.height(12.dp))
         }

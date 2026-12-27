@@ -11,6 +11,21 @@
     <!-- Non-blocking tactile feedback for remote buttons -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Native Bluetooth HID Device mode (API 28+); optional so app installs on devices without BT -->
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+    <!-- Legacy Bluetooth permissions (Android 7.0 - 11 / API 24-30) -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <!-- Android 12+ (API 31+) runtime Bluetooth permissions: no location or BLUETOOTH_SCAN needed -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+
     <application
         android:name=".jaasremote.JaasRemoteApp"
         android:allowBackup="false"

@@ -3,9 +3,12 @@ package com.example.jaasremote.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jaasremote.data.repository.TvRepository
+import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.AppSettings
+import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.ProtocolType
+import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,6 +24,7 @@ data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val selectedDevice: TvDevice? = null,
     val connectionState: ConnectionState = ConnectionState.Disconnected,
+    val bluetoothState: BluetoothHidState = BluetoothHidState(),
     val statusNote: String? = null,
     val isTesting: Boolean = false,
 )
@@ -47,6 +51,8 @@ class SettingsViewModel @Inject constructor(
             statusNote = note,
             isTesting = testing,
         )
+    }.combine(repository.bluetoothState) { state, btState ->
+        state.copy(bluetoothState = btState)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -55,6 +61,68 @@ class SettingsViewModel @Inject constructor(
 
     fun setUiStyle(style: UiStyle) {
         viewModelScope.launch { repository.setUiStyle(style) }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun setPreferredTransport(transport: RemoteTransport) {
+        viewModelScope.launch { repository.setPreferredTransport(transport) }
+    }
+
+    // --- Bluetooth HID Remote Actions ---
+    fun bluetoothRequiredPermissions(): Array<String> = repository.bluetoothRequiredPermissions()
+    fun buildBluetoothDiscoverableIntent(durationSeconds: Int = 120) =
+        repository.buildBluetoothDiscoverableIntent(durationSeconds)
+    fun onBluetoothDiscoverableResult(granted: Boolean) =
+        repository.onBluetoothDiscoverableResult(granted)
+
+    fun refreshBluetoothCapability() {
+        repository.refreshBluetoothCapability()
+    }
+
+    fun registerBluetoothHid() {
+        viewModelScope.launch {
+            val res = repository.registerBluetoothHid()
+            if (res.isFailure) {
+                _statusNote.value = res.exceptionOrNull()?.message
+            }
+        }
+    }
+
+    fun unregisterBluetoothHid() {
+        viewModelScope.launch {
+            repository.unregisterBluetoothHid()
+        }
+    }
+
+    fun connectBluetoothHost(address: String) {
+        viewModelScope.launch {
+            val res = repository.connectBluetoothHost(address)
+            if (res.isFailure) {
+                _statusNote.value = res.exceptionOrNull()?.message
+            }
+        }
+    }
+
+    fun reconnectLastBluetoothHost() {
+        viewModelScope.launch {
+            val res = repository.reconnectLastBluetoothHost()
+            if (res.isFailure) {
+                _statusNote.value = res.exceptionOrNull()?.message
+            }
+        }
+    }
+
+    fun disconnectBluetoothHost() {
+        viewModelScope.launch {
+            repository.disconnectBluetoothHost()
+        }
+    }
+
+    fun refreshBluetoothBondedHosts() {
+        repository.refreshBluetoothBondedHosts()
     }
 
     fun setAutoConnect(enabled: Boolean) {

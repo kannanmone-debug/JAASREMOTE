@@ -1,0 +1,793 @@
+package com.example.jaasremote.ui.screens.studio
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.jaasremote.domain.model.InputCustomAction
+import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.InputStudioProfile
+import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.MouseModeType
+import com.example.jaasremote.domain.model.TvAppItem
+import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.ui.theme.JaasTheme
+import kotlin.math.roundToInt
+
+private val KEY_COLOR_SWATCHES = listOf("#1F2430", "#1B2A4A", "#232030", "#16302B", "#30221A", "#FFFFFF")
+
+@Composable
+fun InputStudioSettingsScreen(
+    onBack: () -> Unit,
+    viewModel: InputStudioViewModel = hiltViewModel(),
+) {
+    val colors = JaasTheme.colors
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Profiles", "Keyboard", "Mouse", "Custom Keys")
+
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<InputStudioProfile?>(null) }
+    var editButtonTarget by remember { mutableStateOf<InputCustomButton?>(null) }
+    var showNewButtonDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { msg ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    Scaffold(
+        containerColor = colors.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { _ ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 580.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(colors.buttonSurface)
+                            .border(1.dp, colors.buttonBorder, CircleShape)
+                            .testTag("studio_back_button"),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.textPrimary,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Keyboard & Mouse Studio",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Active: ${uiState.activeProfile.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.accent,
+                        )
+                    }
+                    IconButton(
+                        onClick = viewModel::restoreDefaults,
+                        modifier = Modifier.size(48.dp).testTag("studio_restore_defaults"),
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = "Restore defaults", tint = colors.textSecondary)
+                    }
+                }
+
+                // Segmented tab row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    tabs.forEachIndexed { idx, label ->
+                        val active = idx == selectedTab
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 44.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (active) colors.accent else colors.surfaceElevated)
+                                .border(1.dp, if (active) colors.accent else colors.buttonBorder, RoundedCornerShape(16.dp))
+                                .clickable { selectedTab = idx }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("studio_tab_${label.lowercase().replace(' ', '_')}"),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) colors.onAccent else colors.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when (selectedTab) {
+                        0 -> ProfilesTab(
+                            profiles = uiState.profiles,
+                            activeId = uiState.activeProfile.id,
+                            onSelect = viewModel::selectProfile,
+                            onCreate = { showCreateDialog = true },
+                            onDuplicate = { p -> viewModel.duplicateProfile(p.id, "${p.name} Copy") },
+                            onRename = { p -> renameTarget = p },
+                            onSetDefault = { p -> viewModel.setDefaultProfile(p.id) },
+                            onDelete = { p -> viewModel.deleteProfile(p.id) },
+                        )
+
+                        1 -> KeyboardTab(
+                            profile = uiState.activeProfile,
+                            onSelectLayout = viewModel::setKeyboardLayout,
+                            onUpdate = viewModel::updateKeyboardConfig,
+                        )
+
+                        2 -> MouseTab(
+                            profile = uiState.activeProfile,
+                            onSelectMode = viewModel::setMouseMode,
+                            onUpdate = viewModel::updateMouseConfig,
+                        )
+
+                        3 -> CustomKeysTab(
+                            buttons = uiState.activeProfile.customButtons.sortedBy { it.orderIndex },
+                            onAdd = { showNewButtonDialog = true },
+                            onEdit = { editButtonTarget = it },
+                            onRemove = viewModel::removeCustomButton,
+                            onMoveUp = { viewModel.moveCustomButton(it.id, -1) },
+                            onMoveDown = { viewModel.moveCustomButton(it.id, +1) },
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        NamePromptDialog(
+            title = "New Input Profile",
+            initialName = "My Setup",
+            confirmLabel = "Create",
+            onConfirm = { name ->
+                showCreateDialog = false
+                viewModel.createProfile(name)
+            },
+            onDismiss = { showCreateDialog = false },
+        )
+    }
+
+    renameTarget?.let { target ->
+        NamePromptDialog(
+            title = "Rename Profile",
+            initialName = target.name,
+            confirmLabel = "Save",
+            onConfirm = { name ->
+                renameTarget = null
+                viewModel.renameProfile(target.id, name)
+            },
+            onDismiss = { renameTarget = null },
+        )
+    }
+
+    if (showNewButtonDialog || editButtonTarget != null) {
+        CustomButtonEditorDialog(
+            initial = editButtonTarget ?: InputCustomButton(id = "", label = "New Button"),
+            apps = uiState.favoriteApps,
+            onSave = { btn ->
+                showNewButtonDialog = false
+                editButtonTarget = null
+                viewModel.addOrUpdateCustomButton(btn)
+            },
+            onDismiss = {
+                showNewButtonDialog = false
+                editButtonTarget = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun ProfilesTab(
+    profiles: List<InputStudioProfile>,
+    activeId: String,
+    onSelect: (String) -> Unit,
+    onCreate: () -> Unit,
+    onDuplicate: (InputStudioProfile) -> Unit,
+    onRename: (InputStudioProfile) -> Unit,
+    onSetDefault: (InputStudioProfile) -> Unit,
+    onDelete: (InputStudioProfile) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Button(
+        onClick = onCreate,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("studio_create_profile_button"),
+    ) {
+        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Create Custom Profile")
+    }
+
+    profiles.forEach { profile ->
+        val selected = profile.id == activeId
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(if (selected) colors.accent.copy(alpha = 0.12f) else colors.surface)
+                .border(1.2.dp, if (selected) colors.accent else colors.buttonBorder, RoundedCornerShape(18.dp))
+                .clickable { onSelect(profile.id) }
+                .padding(14.dp)
+                .testTag("studio_profile_card_${profile.id}"),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (profile.isBuiltIn) {
+                            BadgePill("Built-in")
+                        }
+                        if (profile.isDefault) {
+                            BadgePill("Default", accent = true)
+                        }
+                    }
+                    Text(
+                        text = "${profile.activeKeyboardLayout.shortLabel} · ${profile.activeMouseMode.shortLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+                if (selected) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Active", tint = colors.accent)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = { onDuplicate(profile) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate", tint = colors.textSecondary)
+                }
+                IconButton(onClick = { onRename(profile) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Rename", tint = colors.textSecondary)
+                }
+                IconButton(onClick = { onSetDefault(profile) }, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Rounded.Star,
+                        contentDescription = "Set default",
+                        tint = if (profile.isDefault) colors.warning else colors.textSecondary,
+                    )
+                }
+                if (!profile.isBuiltIn) {
+                    IconButton(onClick = { onDelete(profile) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = colors.error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardTab(
+    profile: InputStudioProfile,
+    onSelectLayout: (KeyboardLayoutType) -> Unit,
+    onUpdate: ((com.example.jaasremote.domain.model.KeyboardCustomizationConfig) -> com.example.jaasremote.domain.model.KeyboardCustomizationConfig) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    val cfg = profile.keyboardConfig
+
+    StudioCard("Default Keyboard Layout") {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            KeyboardLayoutType.entries.forEach { layout ->
+                val selected = layout == profile.activeKeyboardLayout
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) colors.accent else colors.surfaceElevated)
+                        .border(1.dp, if (selected) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
+                        .clickable { onSelectLayout(layout) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        layout.shortLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) colors.onAccent else colors.textPrimary,
+                    )
+                }
+            }
+        }
+    }
+
+    StudioCard("Keyboard Geometry & Style") {
+        LabeledSlider("Key Height", "${cfg.keyHeightDp} dp", cfg.keyHeightDp.toFloat(), 36f..72f) { v ->
+            onUpdate { it.copy(keyHeightDp = v.roundToInt()) }
+        }
+        LabeledSlider("Key Spacing", "${cfg.keySpacingDp} dp", cfg.keySpacingDp.toFloat(), 2f..12f) { v ->
+            onUpdate { it.copy(keySpacingDp = v.roundToInt()) }
+        }
+        LabeledSlider("Font Size", "${cfg.fontSizeSp} sp", cfg.fontSizeSp.toFloat(), 11f..24f) { v ->
+            onUpdate { it.copy(fontSizeSp = v.roundToInt()) }
+        }
+        LabeledSlider("Corner Radius", "${cfg.cornerRadiusDp} dp", cfg.cornerRadiusDp.toFloat(), 4f..24f) { v ->
+            onUpdate { it.copy(cornerRadiusDp = v.roundToInt()) }
+        }
+        LabeledSlider("Transparency", "${(cfg.transparency * 100).roundToInt()}%", cfg.transparency, 0.35f..1.0f) { v ->
+            onUpdate { it.copy(transparency = v) }
+        }
+        LabeledSlider("Keyboard Height", "${cfg.keyboardHeightDp} dp", cfg.keyboardHeightDp.toFloat(), 220f..480f) { v ->
+            onUpdate { it.copy(keyboardHeightDp = v.roundToInt()) }
+        }
+        LabeledSlider("Icon Size Scale", "${String.format("%.1f", cfg.iconSizeScale)}x", cfg.iconSizeScale, 0.8f..1.4f) { v ->
+            onUpdate { it.copy(iconSizeScale = v) }
+        }
+        LabeledSlider("Key Width Scale", "${String.format("%.2f", cfg.keyWidthScale)}x", cfg.keyWidthScale, 0.8f..1.35f) { v ->
+            onUpdate { it.copy(keyWidthScale = v) }
+        }
+        Text("Key Tint", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KEY_COLOR_SWATCHES.forEach { hex ->
+                val swatchColor = parseAccentColor(hex) ?: colors.buttonSurface
+                val selected = cfg.keyColorHex.equals(hex, ignoreCase = true)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(swatchColor)
+                        .border(if (selected) 2.5.dp else 1.dp, if (selected) colors.accent else colors.buttonBorder, CircleShape)
+                        .clickable { onUpdate { it.copy(keyColorHex = hex) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MouseTab(
+    profile: InputStudioProfile,
+    onSelectMode: (MouseModeType) -> Unit,
+    onUpdate: ((com.example.jaasremote.domain.model.MouseCustomizationConfig) -> com.example.jaasremote.domain.model.MouseCustomizationConfig) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    val cfg = profile.mouseConfig
+
+    StudioCard("Default Mouse Mode") {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MouseModeType.entries.forEach { mode ->
+                val selected = mode == profile.activeMouseMode
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) colors.accent else colors.surfaceElevated)
+                        .border(1.dp, if (selected) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(mode) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        mode.shortLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) colors.onAccent else colors.textPrimary,
+                    )
+                }
+            }
+        }
+    }
+
+    StudioCard("Pointer, Touchpad & Joystick") {
+        LabeledSlider("Touchpad Size", "${(cfg.touchpadSizeFraction * 100).roundToInt()}%", cfg.touchpadSizeFraction, 0.40f..0.90f) { v ->
+            onUpdate { it.copy(touchpadSizeFraction = v) }
+        }
+        LabeledSlider("Pointer Sensitivity", "${String.format("%.2f", cfg.pointerSensitivity)}x", cfg.pointerSensitivity, 0.4f..2.5f) { v ->
+            onUpdate { it.copy(pointerSensitivity = v) }
+        }
+        LabeledSlider("Scroll Speed", "${String.format("%.2f", cfg.scrollSpeed)}x", cfg.scrollSpeed, 0.4f..2.5f) { v ->
+            onUpdate { it.copy(scrollSpeed = v) }
+        }
+        LabeledSlider("Acceleration", "${(cfg.pointerAcceleration * 100).roundToInt()}%", cfg.pointerAcceleration, 0f..1f) { v ->
+            onUpdate { it.copy(pointerAcceleration = v) }
+        }
+        LabeledSlider("Precision Scale", "${(cfg.precisionScale * 100).roundToInt()}%", cfg.precisionScale, 0.15f..0.70f) { v ->
+            onUpdate { it.copy(precisionScale = v) }
+        }
+        LabeledSlider("Joystick Dead Zone", "${(cfg.joystickDeadZone * 100).roundToInt()}%", cfg.joystickDeadZone, 0.05f..0.40f) { v ->
+            onUpdate { it.copy(joystickDeadZone = v) }
+        }
+        LabeledSlider("Click Area Height", "${cfg.clickAreaHeightDp} dp", cfg.clickAreaHeightDp.toFloat(), 48f..76f) { v ->
+            onUpdate { it.copy(clickAreaHeightDp = v.roundToInt()) }
+        }
+        LabeledSlider("Button Spacing", "${cfg.buttonSpacingDp} dp", cfg.buttonSpacingDp.toFloat(), 4f..18f) { v ->
+            onUpdate { it.copy(buttonSpacingDp = v.roundToInt()) }
+        }
+    }
+
+    StudioCard("Mouse Gestures") {
+        StudioToggle("Left-Handed Mode (swap Left/Right)", cfg.leftHandedMode) { checked ->
+            onUpdate { it.copy(leftHandedMode = checked) }
+        }
+        HorizontalDivider(color = colors.divider)
+        StudioToggle("Tap to Click", cfg.tapToClick) { checked ->
+            onUpdate { it.copy(tapToClick = checked) }
+        }
+        HorizontalDivider(color = colors.divider)
+        StudioToggle("Two-Finger Scroll", cfg.twoFingerScroll) { checked ->
+            onUpdate { it.copy(twoFingerScroll = checked) }
+        }
+        HorizontalDivider(color = colors.divider)
+        StudioToggle("Hold-to-Drag", cfg.holdToDrag) { checked ->
+            onUpdate { it.copy(holdToDrag = checked) }
+        }
+    }
+}
+
+@Composable
+private fun CustomKeysTab(
+    buttons: List<InputCustomButton>,
+    onAdd: () -> Unit,
+    onEdit: (InputCustomButton) -> Unit,
+    onRemove: (String) -> Unit,
+    onMoveUp: (InputCustomButton) -> Unit,
+    onMoveDown: (InputCustomButton) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Button(
+        onClick = onAdd,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("studio_add_custom_btn"),
+    ) {
+        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Add Custom Key / Button")
+    }
+
+    buttons.forEachIndexed { idx, btn ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.buttonBorder, RoundedCornerShape(16.dp))
+                .clickable { onEdit(btn) }
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(btn.label, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Text(
+                    "Tap: ${btn.tapAction.label}" +
+                        (if (btn.longPressAction != InputCustomAction.NONE) " · Hold: ${btn.longPressAction.label}" else "") +
+                        (if (btn.doubleTapAction != InputCustomAction.NONE) " · 2x: ${btn.doubleTapAction.label}" else ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 2,
+                )
+            }
+            IconButton(onClick = { onMoveUp(btn) }, enabled = idx > 0, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.textSecondary)
+            }
+            IconButton(onClick = { onMoveDown(btn) }, enabled = idx < buttons.lastIndex, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.textSecondary)
+            }
+            IconButton(onClick = { onRemove(btn.id) }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = colors.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioCard(title: String, content: @Composable () -> Unit) {
+    val colors = JaasTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.buttonBorder, RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+        content()
+    }
+}
+
+@Composable
+private fun LabeledSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Column {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+            Text(valueText, style = MaterialTheme.typography.labelLarge, color = colors.accent)
+        }
+        Slider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range)
+    }
+}
+
+@Composable
+private fun StudioToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = JaasTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable { onChange(!checked) },
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = colors.onAccent, checkedTrackColor = colors.accent),
+        )
+    }
+}
+
+@Composable
+private fun BadgePill(text: String, accent: Boolean = false) {
+    val colors = JaasTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (accent) colors.accent.copy(alpha = 0.2f) else colors.surfaceElevated)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = if (accent) colors.accent else colors.textSecondary)
+    }
+}
+
+@Composable
+private fun NamePromptDialog(
+    title: String,
+    initialName: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text("Profile Name") },
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun CustomButtonEditorDialog(
+    initial: InputCustomButton,
+    apps: List<TvAppItem>,
+    onSave: (InputCustomButton) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var label by remember(initial) { mutableStateOf(initial.label) }
+    var tapAction by remember(initial) { mutableStateOf(initial.tapAction) }
+    var longAction by remember(initial) { mutableStateOf(initial.longPressAction) }
+    var doubleAction by remember(initial) { mutableStateOf(initial.doubleTapAction) }
+    var appPkg by remember(initial) { mutableStateOf(initial.targetAppPackage) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id.isBlank()) "Add Custom Button" else "Edit Custom Button") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    singleLine = true,
+                    label = { Text("Label") },
+                )
+                ActionPickerDropdown("Single Tap", tapAction) { tapAction = it }
+                ActionPickerDropdown("Long Press", longAction) { longAction = it }
+                ActionPickerDropdown("Double Tap", doubleAction) { doubleAction = it }
+                if (tapAction.isLaunchApp || longAction.isLaunchApp || doubleAction.isLaunchApp) {
+                    AppPickerDropdown(apps, appPkg) { appPkg = it }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        initial.copy(
+                            label = label.trim().ifBlank { "Custom" },
+                            tapAction = tapAction,
+                            longPressAction = longAction,
+                            doubleTapAction = doubleAction,
+                            targetAppPackage = appPkg,
+                        ),
+                    )
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ActionPickerDropdown(
+    label: String,
+    selected: InputCustomAction,
+    onSelect: (InputCustomAction) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("$label: ${selected.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            InputCustomAction.entries.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(action.label) },
+                    onClick = {
+                        expanded = false
+                        onSelect(action)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppPickerDropdown(
+    apps: List<TvAppItem>,
+    selectedPkg: String?,
+    onSelect: (String?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = apps.firstOrNull { it.packageName == selectedPkg }?.effectiveLabel ?: "Select TV App"
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("App: $selectedLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            apps.forEach { app ->
+                DropdownMenuItem(
+                    text = { Text(app.effectiveLabel) },
+                    onClick = {
+                        expanded = false
+                        onSelect(app.packageName)
+                    },
+                )
+            }
+        }
+    }
+}

@@ -3,16 +3,22 @@ package com.example.jaasremote.data.repository
 import com.example.jaasremote.data.discovery.TvDiscoveryManager
 import com.example.jaasremote.data.network.NetworkMonitor
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
+import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidManager
 import com.example.jaasremote.data.security.ClientCertificateStore
 import com.example.jaasremote.domain.connection.TvConnectionManager
 import com.example.jaasremote.domain.model.AppSettings
+import com.example.jaasremote.domain.model.AppThemeMode
+import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.CommandResult
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.DiscoveredDevice
+import com.example.jaasremote.domain.model.HidKeyModifier
+import com.example.jaasremote.domain.model.HidMouseButton
 import com.example.jaasremote.domain.model.ImeSessionState
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
 import kotlinx.coroutines.flow.Flow
@@ -28,10 +34,12 @@ class TvRepository @Inject constructor(
     private val discoveryManager: TvDiscoveryManager,
     private val certificateStore: ClientCertificateStore,
     private val networkMonitor: NetworkMonitor,
+    private val bluetoothHidManager: BluetoothHidManager,
 ) {
     val devices: Flow<List<TvDevice>> = preferencesStore.devicesFlow
     val settings: Flow<AppSettings> = preferencesStore.settingsFlow
     val connectionState: StateFlow<ConnectionState> = connectionManager.connectionState
+    val bluetoothState: StateFlow<BluetoothHidState> = bluetoothHidManager.state
     val imeState: StateFlow<ImeSessionState> = connectionManager.imeState
     val discoveredDevices: StateFlow<List<DiscoveredDevice>> = discoveryManager.devices
     val isScanning: StateFlow<Boolean> = discoveryManager.isScanning
@@ -97,7 +105,43 @@ class TvRepository @Inject constructor(
     suspend fun sendImeText(text: String, replaceAll: Boolean = false): CommandResult =
         connectionManager.sendImeText(text, replaceAll)
 
+    suspend fun requestImeFocus(): CommandResult =
+        connectionManager.requestImeFocus()
+
+    // --- Independent Bluetooth HID Remote Transport ---
+    fun bluetoothRequiredPermissions(): Array<String> = bluetoothHidManager.requiredPermissions()
+    fun refreshBluetoothCapability(): BluetoothHidState = bluetoothHidManager.refreshCapability()
+    fun buildBluetoothDiscoverableIntent(durationSeconds: Int = 120) =
+        bluetoothHidManager.buildDiscoverableIntent(durationSeconds)
+    fun onBluetoothDiscoverableResult(granted: Boolean) =
+        bluetoothHidManager.onDiscoverableResult(granted)
+    fun refreshBluetoothBondedHosts() = bluetoothHidManager.refreshBondedHosts()
+    suspend fun registerBluetoothHid(): Result<Unit> = bluetoothHidManager.registerHidDevice()
+    suspend fun unregisterBluetoothHid() = bluetoothHidManager.unregisterHidDevice()
+    suspend fun connectBluetoothHost(address: String): Result<Unit> = bluetoothHidManager.connectToHost(address)
+    suspend fun reconnectLastBluetoothHost(): Result<Unit> = bluetoothHidManager.reconnectLastHost()
+    suspend fun disconnectBluetoothHost() = bluetoothHidManager.disconnectHost()
+    suspend fun sendBluetoothCommand(command: RemoteCommand, action: KeyAction = KeyAction.TAP): CommandResult =
+        bluetoothHidManager.sendCommand(command, action)
+    suspend fun sendBluetoothText(text: String): CommandResult = bluetoothHidManager.sendText(text)
+    suspend fun sendBluetoothMouseMove(dx: Int, dy: Int, wheel: Int = 0): CommandResult =
+        bluetoothHidManager.sendMouseMove(dx, dy, wheel)
+    suspend fun sendBluetoothMouseClick(button: Int = HidMouseButton.LEFT): CommandResult =
+        bluetoothHidManager.sendMouseClick(button)
+    suspend fun setBluetoothMouseButtonHeld(button: Int, held: Boolean): CommandResult =
+        bluetoothHidManager.setMouseButtonHeld(button, held)
+    suspend fun sendBluetoothMouseScroll(wheelDelta: Int): CommandResult =
+        bluetoothHidManager.sendMouseScroll(wheelDelta)
+    suspend fun sendBluetoothKeyboardKey(
+        usage: Int,
+        modifiers: Int = HidKeyModifier.NONE,
+        action: KeyAction = KeyAction.TAP,
+    ): CommandResult = bluetoothHidManager.sendKeyboardKey(usage, modifiers, action)
+    fun releaseAllBluetoothInputs() = bluetoothHidManager.releaseAllKeysAndButtons()
+
     suspend fun setUiStyle(style: UiStyle) = preferencesStore.setUiStyle(style)
+    suspend fun setThemeMode(mode: AppThemeMode) = preferencesStore.setThemeMode(mode)
+    suspend fun setPreferredTransport(transport: RemoteTransport) = preferencesStore.setPreferredTransport(transport)
     suspend fun setAutoConnect(enabled: Boolean) = preferencesStore.setAutoConnect(enabled)
     suspend fun setAutoReconnect(enabled: Boolean) = preferencesStore.setAutoReconnect(enabled)
     suspend fun setVibrationEnabled(enabled: Boolean) = preferencesStore.setVibrationEnabled(enabled)

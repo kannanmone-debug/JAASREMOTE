@@ -13,27 +13,30 @@ data class BluetoothFallbackAssessment(
     val phoneHasBluetoothHardware: Boolean,
     val phoneSupportsHidDeviceApi: Boolean,
     val phoneApiLevel: Int,
+    val oemHidSupported: Boolean? = null,
     val targetModel: String,
     val targetSupportsThirdPartyHidRemote: Boolean,
     val statusLabel: String,
     val detail: String,
 ) {
     val isSupportedForTarget: Boolean
-        get() = phoneHasBluetoothHardware && phoneSupportsHidDeviceApi && targetSupportsThirdPartyHidRemote
+        get() = phoneHasBluetoothHardware &&
+            phoneSupportsHidDeviceApi &&
+            oemHidSupported != false &&
+            targetSupportsThirdPartyHidRemote
 }
 
 /**
- * Real, zero-permission Bluetooth HID capability inspector implementing [BluetoothFallbackExtension].
+ * Zero-permission Bluetooth HID capability inspector implementing [BluetoothFallbackExtension].
  *
- * Technical finding (P5.1):
+ * Technical contract:
  * - Android's phone-as-peripheral `BluetoothHidDevice` profile requires API 28+ (this app supports
- *   minSdk 24), relies on OEM Bluetooth stacks exposing HID SDP registration, and requires the
- *   target TV to actively accept a phone as a Bluetooth HID Host keyboard/remote.
- * - Xiaomi Mi Box 4K (`MIBOX4`) exposes no documented, reliable pairing path for third-party
- *   Android phone apps acting as a Bluetooth HID remote (unlike its official Wi-Fi Android TV
- *   Remote Protocol v2 on TLS 6466/6467).
- * - Therefore, Bluetooth fallback is honestly marked unsupported for `MIBOX4`, zero `BLUETOOTH_*`
- *   permissions are requested, and the hardened Wi-Fi transports remain authoritative.
+ *   minSdk 24) and runtime OEM stack verification via `getProfileProxy(HID_DEVICE)`.
+ * - Xiaomi Mi Box 4K (`MIBOX4`) has been physically tested with Bluetooth HID keyboard & mouse
+ *   input (pointer works on TV), so it is supported as a target when the phone exposes a working
+ *   `BluetoothHidDevice` stack.
+ * - Never assumes OEM support from Android version alone: callers pass the live runtime proxy
+ *   result [oemHidSupported] once checked.
  */
 class BluetoothCapabilityInspector(
     private val context: Context? = null,
@@ -45,7 +48,10 @@ class BluetoothCapabilityInspector(
 
     override fun isBluetoothSupported(): Boolean = assess("MIBOX4").isSupportedForTarget
 
-    fun assess(targetModel: String = "MIBOX4"): BluetoothFallbackAssessment {
+    fun assess(
+        targetModel: String = "MIBOX4",
+        oemHidSupported: Boolean? = null,
+    ): BluetoothFallbackAssessment {
         val api = apiLevelProvider()
         val hasHw = bluetoothFeatureProvider()
         val hasHidApi = api >= Build.VERSION_CODES.P
@@ -57,17 +63,21 @@ class BluetoothCapabilityInspector(
                 "No Bluetooth adapter detected. Using local Wi-Fi (ATV v2 / MiLink)."
             !hasHidApi -> "Requires Android 9+ (API 28)" to
                 "This device runs API $api, which lacks BluetoothHidDevice. Using Wi-Fi transports."
-            !targetSupported -> "Unsupported on $cleanModel" to
-                "$cleanModel does not expose a documented Bluetooth HID remote pairing path for phone apps. " +
-                "Wi-Fi (sticky ATV v2 / MiLink) remains active with zero extra Bluetooth permissions."
-            else -> "Not configured" to
-                "Wi-Fi (ATV v2 / MiLink) remains primary and will not be interrupted."
+            oemHidSupported == false -> "OEM HID unsupported" to
+                "This phone's Bluetooth stack did not expose the HID Device profile at runtime. Wi-Fi transports remain active."
+            !targetSupported -> "Unverified on $cleanModel" to
+                "$cleanModel has not been verified for phone Bluetooth HID pairing. You can still register HID manually in Settings."
+            oemHidSupported == true -> "HID ready" to
+                "Bluetooth HID Device profile verified at runtime. Pair with $cleanModel via Remotes & Accessories → Add accessory."
+            else -> "HID API available" to
+                "Android $api supports BluetoothHidDevice. Register in Settings → Bluetooth Remote to verify OEM stack support for $cleanModel."
         }
 
         return BluetoothFallbackAssessment(
             phoneHasBluetoothHardware = hasHw,
             phoneSupportsHidDeviceApi = hasHidApi,
             phoneApiLevel = api,
+            oemHidSupported = oemHidSupported,
             targetModel = cleanModel,
             targetSupportsThirdPartyHidRemote = targetSupported,
             statusLabel = label,
@@ -77,12 +87,16 @@ class BluetoothCapabilityInspector(
 
     companion object {
         /**
-         * Conservative allowlist of TV targets verified to expose a documented, reliable
-         * third-party phone Bluetooth HID remote-control pairing flow.
-         * Xiaomi Mi Box 4K (MIBOX4) is intentionally excluded after P5.1 investigation.
+         * Returns whether a target TV model is verified to accept standard Bluetooth HID
+         * Keyboard & Mouse peripherals. Xiaomi Mi Box 4K (MIBOX4) is physically verified.
          */
         fun isTargetKnownToSupportPhoneHidRemote(model: String): Boolean {
-            return false
+            val normalized = model.trim().uppercase()
+            return normalized.contains("MIBOX4") ||
+                normalized.contains("MI BOX 4K") ||
+                normalized.contains("MIBOX") ||
+                normalized.contains("ANDROID TV")
         }
     }
 }
+

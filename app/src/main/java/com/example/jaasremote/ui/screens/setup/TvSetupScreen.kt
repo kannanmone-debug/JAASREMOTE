@@ -56,15 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.jaasremote.domain.model.DiscoveredDevice
 import com.example.jaasremote.domain.model.ProtocolType
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ConnectedEmerald
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 @Composable
 fun TvSetupScreen(
@@ -72,12 +64,13 @@ fun TvSetupScreen(
     onDeviceSaved: () -> Unit,
     viewModel: SetupViewModel = hiltViewModel(),
 ) {
+    val colors = JaasTheme.colors
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmoledBlack)
+            .background(colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -98,13 +91,14 @@ fun TvSetupScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(ClassicButtonSurface)
+                        .background(colors.buttonSurface)
+                        .border(1.dp, colors.buttonBorder, CircleShape)
                         .testTag("setup_back_button"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.cd_back_nav),
-                        tint = TextPrimary,
+                        tint = colors.textPrimary,
                     )
                 }
                 Spacer(Modifier.width(14.dp))
@@ -112,12 +106,12 @@ fun TvSetupScreen(
                     Text(
                         text = stringResource(R.string.setup_title),
                         style = MaterialTheme.typography.headlineSmall,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                     )
                     Text(
                         text = stringResource(R.string.setup_subtitle),
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                     )
                 }
             }
@@ -133,13 +127,13 @@ fun TvSetupScreen(
                 Text(
                     text = stringResource(R.string.setup_discovered_heading),
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                 )
                 Button(
                     onClick = { if (uiState.isScanning) viewModel.stopScan() else viewModel.startScan() },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (uiState.isScanning) ClassicButtonSurface else ElectricCyan,
-                        contentColor = if (uiState.isScanning) TextPrimary else AmoledBlack,
+                        containerColor = if (uiState.isScanning) colors.surfaceElevated else colors.accent,
+                        contentColor = if (uiState.isScanning) colors.textPrimary else colors.onAccent,
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     modifier = Modifier.testTag("setup_scan_button"),
@@ -166,12 +160,12 @@ fun TvSetupScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(ObsidianSurface)
-                        .border(1.dp, ClassicButtonBorder, RoundedCornerShape(20.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(20.dp))
                         .padding(20.dp),
                 ) {
                     CircularProgressIndicator(
-                        color = ElectricCyan,
+                        color = colors.accent,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(22.dp),
                     )
@@ -179,7 +173,7 @@ fun TvSetupScreen(
                     Text(
                         text = stringResource(R.string.setup_scanning),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                     )
                 }
             } else if (uiState.discoveredDevices.isEmpty()) {
@@ -188,21 +182,21 @@ fun TvSetupScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(ObsidianSurface)
-                        .border(1.dp, ClassicButtonBorder, RoundedCornerShape(20.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WifiFind,
                         contentDescription = null,
-                        tint = TextSecondary,
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(32.dp),
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = stringResource(R.string.setup_empty_discovery),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                     )
                 }
             } else {
@@ -223,7 +217,7 @@ fun TvSetupScreen(
             Text(
                 text = stringResource(R.string.setup_manual_heading),
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = colors.textPrimary,
             )
             Spacer(Modifier.height(12.dp))
 
@@ -232,8 +226,8 @@ fun TvSetupScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ClassicButtonBorder, RoundedCornerShape(24.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(24.dp))
                     .padding(18.dp),
             ) {
                 OutlinedTextField(
@@ -253,7 +247,7 @@ fun TvSetupScreen(
                     placeholder = { Text(stringResource(R.string.setup_field_ip_hint)) },
                     singleLine = true,
                     isError = uiState.ipError != null,
-                    supportingText = uiState.ipError?.let { msg -> { Text(msg, color = PowerCoral) } },
+                    supportingText = uiState.ipError?.let { msg -> { Text(msg, color = colors.error) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier
@@ -264,7 +258,7 @@ fun TvSetupScreen(
                 Text(
                     text = stringResource(R.string.setup_protocol_heading),
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,25 +281,26 @@ fun TvSetupScreen(
 
                 if (!uiState.testResultMessage.isNullOrBlank()) {
                     val isOk = uiState.testSuccess == true
+                    val tone = if (isOk) colors.success else colors.error
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background((if (isOk) ConnectedEmerald else PowerCoral).copy(alpha = 0.12f))
+                            .background(tone.copy(alpha = 0.12f))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Icon(
                             imageVector = if (isOk) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                             contentDescription = null,
-                            tint = if (isOk) ConnectedEmerald else PowerCoral,
+                            tint = tone,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = uiState.testResultMessage.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                         )
                     }
                 }
@@ -332,8 +327,8 @@ fun TvSetupScreen(
                     Button(
                         onClick = { viewModel.saveAndSelect(onDeviceSaved) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ElectricCyan,
-                            contentColor = AmoledBlack,
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent,
                         ),
                         modifier = Modifier
                             .weight(1.2f)
@@ -359,15 +354,22 @@ private fun DiscoveredDeviceCard(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) ElectricCyan.copy(alpha = 0.12f) else ObsidianSurface)
+            .background(
+                if (selected) {
+                    if (colors.isDark) colors.accent.copy(alpha = 0.12f) else colors.accentContainer
+                } else {
+                    colors.surface
+                },
+            )
             .border(
                 1.dp,
-                if (selected) ElectricCyan else ClassicButtonBorder,
+                if (selected) colors.accent else colors.buttonBorder,
                 RoundedCornerShape(18.dp),
             )
             .clickable(onClick = onClick)
@@ -379,12 +381,12 @@ private fun DiscoveredDeviceCard(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(if (selected) ElectricCyan.copy(alpha = 0.22f) else ClassicButtonSurface),
+                .background(if (selected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Tv,
                 contentDescription = null,
-                tint = if (selected) ElectricCyan else TextPrimary,
+                tint = if (selected) colors.accent else colors.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -393,14 +395,14 @@ private fun DiscoveredDeviceCard(
             Text(
                 text = device.name,
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
+                color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${device.host} · ${device.source}",
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+                color = colors.textSecondary,
             )
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -413,24 +415,25 @@ private fun DiscoveredDeviceCard(
             }
         }
         if (selected) {
-            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ElectricCyan)
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = colors.accent)
         }
     }
 }
 
 @Composable
 private fun ProtocolBadge(text: String) {
+    val colors = JaasTheme.colors
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(ClassicButtonSurface)
-            .border(1.dp, ClassicButtonBorder, RoundedCornerShape(8.dp))
+            .background(if (colors.isDark) colors.buttonSurface else colors.accentContainer)
+            .border(1.dp, colors.buttonBorder, RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = ElectricCyan,
+            color = colors.accent,
         )
     }
 }
@@ -441,15 +444,22 @@ private fun ProtocolOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) ElectricCyan.copy(alpha = 0.12f) else ClassicButtonSurface)
+            .background(
+                if (selected) {
+                    if (colors.isDark) colors.accent.copy(alpha = 0.12f) else colors.accentContainer
+                } else {
+                    colors.surfaceElevated
+                },
+            )
             .border(
                 1.dp,
-                if (selected) ElectricCyan.copy(alpha = 0.65f) else ClassicButtonBorder,
+                if (selected) colors.accent.copy(alpha = 0.65f) else colors.buttonBorder,
                 RoundedCornerShape(14.dp),
             )
             .clickable(onClick = onClick)
@@ -459,7 +469,7 @@ private fun ProtocolOptionRow(
             modifier = Modifier
                 .size(16.dp)
                 .clip(CircleShape)
-                .border(2.dp, if (selected) ElectricCyan else TextSecondary, CircleShape)
+                .border(2.dp, if (selected) colors.accent else colors.textSecondary, CircleShape)
                 .padding(3.dp),
         ) {
             if (selected) {
@@ -467,7 +477,7 @@ private fun ProtocolOptionRow(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .background(ElectricCyan),
+                        .background(colors.accent),
                 )
             }
         }
@@ -475,7 +485,7 @@ private fun ProtocolOptionRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary,
+            color = colors.textPrimary,
         )
     }
 }

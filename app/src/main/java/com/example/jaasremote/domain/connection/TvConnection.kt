@@ -36,6 +36,10 @@ interface TvConnection {
     suspend fun sendImeText(text: String, replaceAll: Boolean = false): CommandResult =
         CommandResult.UnsupportedText("${protocol.displayName} does not support IME text injection.")
 
+    /** Requests IME focus / keyboard input session from the TV. */
+    suspend fun requestImeFocus(): CommandResult =
+        CommandResult.UnsupportedText("${protocol.displayName} does not support IME focus requests.")
+
     /** Sends a keep-alive/health ping and returns measured round-trip latency in ms if supported. */
     suspend fun ping(): Result<Long>
 

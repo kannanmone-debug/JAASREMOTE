@@ -1,0 +1,975 @@
+package com.example.jaasremote.ui.screens.modes
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.jaasremote.domain.model.BluetoothHidState
+import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.HidMouseButton
+import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.MouseCustomizationConfig
+import com.example.jaasremote.domain.model.MouseMath
+import com.example.jaasremote.domain.model.MouseModeType
+import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
+import com.example.jaasremote.ui.components.RemoteSurfaceStyle
+import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.ui.theme.JaasTheme
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+enum class CustomButtonGesture { TAP, LONG_PRESS, DOUBLE_TAP }
+
+/**
+ * Advanced Mouse Studio supporting all 6 modes (A–F):
+ *  A. Standard Touch Mouse
+ *  B. Large Touchpad
+ *  C. Precision Mouse
+ *  D. Joystick Mouse (virtual thumbstick with dead zone & center reset)
+ *  E. D-Pad Mouse
+ *  F. Custom Mouse (user-defined reorderable buttons with tap / long-press / double-tap)
+ */
+@Composable
+fun MouseStudioPanel(
+    activeMode: MouseModeType,
+    config: MouseCustomizationConfig,
+    customButtons: List<InputCustomButton>,
+    connectionState: ConnectionState,
+    bluetoothState: BluetoothHidState,
+    surfaceStyle: RemoteSurfaceStyle,
+    vibrationEnabled: Boolean,
+    onSelectMode: (MouseModeType) -> Unit,
+    onMouseMove: (dx: Int, dy: Int) -> Unit,
+    onMouseClick: (button: Int) -> Unit,
+    onMouseButtonHeld: (button: Int, held: Boolean) -> Unit,
+    onMouseScroll: (wheelDelta: Int) -> Unit,
+    onExecuteCustomButton: (button: InputCustomButton, gesture: CustomButtonGesture) -> Unit,
+    onReleaseAll: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenStudioSettings: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    val cfg = config.sanitized()
+    var dragHeld by remember { mutableStateOf(false) }
+    var precisionActive by remember(activeMode) { mutableStateOf(activeMode == MouseModeType.PRECISION) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            dragHeld = false
+            onReleaseAll()
+        }
+    }
+
+    val leftButtonCode = if (cfg.leftHandedMode) HidMouseButton.RIGHT else HidMouseButton.LEFT
+    val rightButtonCode = if (cfg.leftHandedMode) HidMouseButton.LEFT else HidMouseButton.RIGHT
+    val leftLabel = if (cfg.leftHandedMode) "Right" else "Left"
+    val rightLabel = if (cfg.leftHandedMode) "Left" else "Right"
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Header: independent dual-connection indicators + customize button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MouseStatusPill(label = "BT HID", active = bluetoothState.isConnected)
+                MouseStatusPill(label = "Wi-Fi", active = connectionState.isConnected)
+            }
+            IconButton(
+                onClick = onOpenStudioSettings,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("mouse_open_studio_settings"),
+            ) {
+                Icon(Icons.Rounded.Tune, contentDescription = "Customize mouse", tint = colors.accent)
+            }
+        }
+
+        // Honest Bluetooth requirement banner when mouse pointer transport isn't connected
+        if (!bluetoothState.isConnected) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.warning.copy(alpha = 0.14f))
+                    .border(1.dp, colors.warning.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenBluetoothSettings)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("mouse_bt_required_banner"),
+            ) {
+                Text(
+                    text = "Mouse pointer needs Bluetooth Remote. Tap to connect.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Pair",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.warning,
+                )
+            }
+        }
+
+        // Instant 6-mode selector strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .testTag("mouse_mode_selector"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            MouseModeType.entries.forEach { mode ->
+                val selected = mode == activeMode
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) colors.accent else colors.surfaceElevated)
+                        .border(
+                            1.dp,
+                            if (selected) colors.accent else colors.buttonBorder,
+                            RoundedCornerShape(14.dp),
+                        )
+                        .clickable { onSelectMode(mode) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("mouse_mode_chip_${mode.name.lowercase()}"),
+                ) {
+                    Text(
+                        text = mode.shortLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) colors.onAccent else colors.textPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Mode Body
+        when (activeMode) {
+            MouseModeType.STANDARD_TOUCH,
+            MouseModeType.LARGE_TOUCHPAD,
+            MouseModeType.PRECISION -> {
+                val baseHeight = when (activeMode) {
+                    MouseModeType.LARGE_TOUCHPAD -> (380f * cfg.touchpadSizeFraction.coerceAtLeast(0.72f)).dp
+                    MouseModeType.PRECISION -> (300f * cfg.touchpadSizeFraction).dp
+                    MouseModeType.STANDARD_TOUCH -> (290f * cfg.touchpadSizeFraction).dp
+                    else -> 240.dp
+                }.coerceIn(190.dp, 390.dp)
+
+                if (activeMode == MouseModeType.PRECISION) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(cfg.buttonSpacingDp.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MouseActionButton(
+                            label = if (precisionActive) "Precision ON (${(cfg.precisionScale * 100).toInt()}%)" else "Precision OFF",
+                            icon = Icons.Rounded.CenterFocusStrong,
+                            active = precisionActive,
+                            height = 48.dp,
+                            vibrationEnabled = vibrationEnabled,
+                            onClick = { precisionActive = !precisionActive },
+                            modifier = Modifier.weight(1f).testTag("mouse_precision_toggle"),
+                        )
+                    }
+                }
+
+                TouchPointerSurface(
+                    height = baseHeight,
+                    showGrid = activeMode == MouseModeType.PRECISION,
+                    config = cfg,
+                    precisionMode = precisionActive && activeMode == MouseModeType.PRECISION,
+                    isHoldingDrag = dragHeld,
+                    surfaceStyle = surfaceStyle,
+                    onMove = onMouseMove,
+                    onTapClick = { onMouseClick(leftButtonCode) },
+                    onTwoFingerTap = { onMouseClick(rightButtonCode) },
+                    onScroll = onMouseScroll,
+                    onDragHoldChanged = { held ->
+                        dragHeld = held
+                        onMouseButtonHeld(leftButtonCode, held)
+                    },
+                )
+
+                // Dedicated Left / Middle / Right / Hold-to-Drag / Scroll row
+                MouseButtonsBar(
+                    leftLabel = leftLabel,
+                    rightLabel = rightLabel,
+                    leftCode = leftButtonCode,
+                    rightCode = rightButtonCode,
+                    height = cfg.clickAreaHeightDp.dp,
+                    spacing = cfg.buttonSpacingDp.dp,
+                    dragHeld = dragHeld,
+                    holdToDragEnabled = cfg.holdToDrag,
+                    vibrationEnabled = vibrationEnabled,
+                    onClick = onMouseClick,
+                    onToggleDrag = {
+                        val next = !dragHeld
+                        dragHeld = next
+                        onMouseButtonHeld(leftButtonCode, next)
+                    },
+                    onScroll = onMouseScroll,
+                )
+            }
+
+            MouseModeType.JOYSTICK -> {
+                JoystickMousePad(
+                    deadZone = cfg.joystickDeadZone,
+                    sensitivity = cfg.pointerSensitivity,
+                    vibrationEnabled = vibrationEnabled,
+                    onMove = onMouseMove,
+                )
+                MouseButtonsBar(
+                    leftLabel = leftLabel,
+                    rightLabel = rightLabel,
+                    leftCode = leftButtonCode,
+                    rightCode = rightButtonCode,
+                    height = cfg.clickAreaHeightDp.dp,
+                    spacing = cfg.buttonSpacingDp.dp,
+                    dragHeld = dragHeld,
+                    holdToDragEnabled = cfg.holdToDrag,
+                    vibrationEnabled = vibrationEnabled,
+                    onClick = onMouseClick,
+                    onToggleDrag = {
+                        val next = !dragHeld
+                        dragHeld = next
+                        onMouseButtonHeld(leftButtonCode, next)
+                    },
+                    onScroll = onMouseScroll,
+                )
+            }
+
+            MouseModeType.DPAD_MOUSE -> {
+                DpadMouseControls(
+                    sensitivity = cfg.pointerSensitivity,
+                    spacing = cfg.buttonSpacingDp.dp,
+                    leftCode = leftButtonCode,
+                    rightCode = rightButtonCode,
+                    vibrationEnabled = vibrationEnabled,
+                    onMove = onMouseMove,
+                    onClick = onMouseClick,
+                    onScroll = onMouseScroll,
+                )
+            }
+
+            MouseModeType.CUSTOM_MOUSE -> {
+                CustomMouseButtonsGrid(
+                    buttons = customButtons.sortedBy { it.orderIndex },
+                    height = cfg.clickAreaHeightDp.dp,
+                    spacing = cfg.buttonSpacingDp.dp,
+                    vibrationEnabled = vibrationEnabled,
+                    onExecute = onExecuteCustomButton,
+                    onOpenStudioSettings = onOpenStudioSettings,
+                )
+                MouseButtonsBar(
+                    leftLabel = leftLabel,
+                    rightLabel = rightLabel,
+                    leftCode = leftButtonCode,
+                    rightCode = rightButtonCode,
+                    height = 48.dp,
+                    spacing = cfg.buttonSpacingDp.dp,
+                    dragHeld = dragHeld,
+                    holdToDragEnabled = cfg.holdToDrag,
+                    vibrationEnabled = vibrationEnabled,
+                    onClick = onMouseClick,
+                    onToggleDrag = {
+                        val next = !dragHeld
+                        dragHeld = next
+                        onMouseButtonHeld(leftButtonCode, next)
+                    },
+                    onScroll = onMouseScroll,
+                )
+            }
+        }
+
+        // Close button
+        RemoteTouchSurface(
+            contentDescription = "Close mouse",
+            vibrationEnabled = vibrationEnabled,
+            onTap = onClose,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .testTag("mouse_close_button"),
+        ) { pressed ->
+            AdaptiveSurfaceBox(
+                surfaceStyle = surfaceStyle,
+                shape = RoundedCornerShape(24.dp),
+                pressed = pressed,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                    Text("Close Mouse", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TouchPointerSurface(
+    height: Dp,
+    showGrid: Boolean,
+    config: MouseCustomizationConfig,
+    precisionMode: Boolean,
+    isHoldingDrag: Boolean,
+    surfaceStyle: RemoteSurfaceStyle,
+    onMove: (Int, Int) -> Unit,
+    onTapClick: () -> Unit,
+    onTwoFingerTap: () -> Unit,
+    onScroll: (Int) -> Unit,
+    onDragHoldChanged: (Boolean) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    val currentConfig by rememberUpdatedState(config)
+    val currentPrecision by rememberUpdatedState(precisionMode)
+    val currentOnMove by rememberUpdatedState(onMove)
+    val currentOnTap by rememberUpdatedState(onTapClick)
+    val currentOnTwoTap by rememberUpdatedState(onTwoFingerTap)
+    val currentOnScroll by rememberUpdatedState(onScroll)
+    val currentOnHold by rememberUpdatedState(onDragHoldChanged)
+    val shape = RoundedCornerShape(24.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(shape)
+            .border(
+                width = if (isHoldingDrag) 2.dp else 1.dp,
+                color = if (isHoldingDrag) colors.accent else colors.buttonBorder,
+                shape = shape,
+            )
+            .background(
+                if (surfaceStyle.isGlass) colors.surfaceElevated.copy(alpha = 0.55f)
+                else colors.surfaceElevated,
+            )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    val downTime = firstDown.uptimeMillis
+                    var lastSingle = firstDown.position
+                    var lastTwoY: Float? = null
+                    var totalDist = 0f
+                    var maxPointers = 1
+                    var longDragActivated = false
+                    var accumX = 0f
+                    var accumY = 0f
+                    var accumWheel = 0f
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+
+                        if (pressed.size >= 2) {
+                            maxPointers = 2
+                            val avgY = pressed.map { it.position.y }.average().toFloat()
+                            val prevY = lastTwoY
+                            if (prevY != null && currentConfig.twoFingerScroll) {
+                                val dy = avgY - prevY
+                                totalDist += abs(dy)
+                                accumWheel += dy * 0.08f
+                                val wheelStep = MouseMath.clampWheel(accumWheel, currentConfig.scrollSpeed)
+                                if (wheelStep != 0) {
+                                    accumWheel = 0f
+                                    currentOnScroll(-wheelStep)
+                                }
+                            }
+                            lastTwoY = avgY
+                            pressed.forEach { it.consume() }
+                        } else {
+                            val ptr = pressed.first()
+                            lastTwoY = null
+                            val dxRaw = ptr.position.x - lastSingle.x
+                            val dyRaw = ptr.position.y - lastSingle.y
+                            lastSingle = ptr.position
+                            totalDist += hypot(dxRaw.toDouble(), dyRaw.toDouble()).toFloat()
+
+                            // Hold-to-drag detection if user stays still past long-press threshold
+                            if (!longDragActivated &&
+                                currentConfig.holdToDrag &&
+                                maxPointers == 1 &&
+                                totalDist < 12f &&
+                                ptr.uptimeMillis - downTime > 480L
+                            ) {
+                                longDragActivated = true
+                                currentOnHold(true)
+                            }
+
+                            if (abs(dxRaw) > 0.25f || abs(dyRaw) > 0.25f) {
+                                accumX += MouseMath.applyAcceleration(
+                                    delta = dxRaw,
+                                    sensitivity = currentConfig.pointerSensitivity,
+                                    acceleration = currentConfig.pointerAcceleration,
+                                    precisionMode = currentPrecision,
+                                    precisionScale = currentConfig.precisionScale,
+                                )
+                                accumY += MouseMath.applyAcceleration(
+                                    delta = dyRaw,
+                                    sensitivity = currentConfig.pointerSensitivity,
+                                    acceleration = currentConfig.pointerAcceleration,
+                                    precisionMode = currentPrecision,
+                                    precisionScale = currentConfig.precisionScale,
+                                )
+                                val sendX = accumX.toInt().coerceIn(-127, 127)
+                                val sendY = accumY.toInt().coerceIn(-127, 127)
+                                if (sendX != 0 || sendY != 0) {
+                                    accumX -= sendX
+                                    accumY -= sendY
+                                    currentOnMove(sendX, sendY)
+                                }
+                            }
+                            ptr.consume()
+                        }
+                    }
+
+                    if (longDragActivated) {
+                        currentOnHold(false)
+                    } else if (totalDist < 14f) {
+                        if (maxPointers >= 2) {
+                            currentOnTwoTap()
+                        } else if (currentConfig.tapToClick) {
+                            currentOnTap()
+                        }
+                    }
+                }
+            }
+            .testTag("mouse_touchpad_surface"),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (showGrid) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val gridColor = colors.accent.copy(alpha = 0.14f)
+                val step = 36.dp.toPx()
+                var x = step
+                while (x < size.width) {
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                    x += step
+                }
+                var y = step
+                while (y < size.height) {
+                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    y += step
+                }
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = if (isHoldingDrag) Icons.Rounded.TouchApp else Icons.Rounded.Mouse,
+                contentDescription = null,
+                tint = if (isHoldingDrag) colors.accent else colors.textSecondary.copy(alpha = 0.65f),
+                modifier = Modifier.size(32.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = when {
+                    isHoldingDrag -> "Dragging (release to drop)"
+                    precisionMode -> "Precision Surface · Slow Glide"
+                    else -> "Slide to move · Tap click · 2-finger scroll"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun JoystickMousePad(
+    deadZone: Float,
+    sensitivity: Float,
+    vibrationEnabled: Boolean,
+    onMove: (Int, Int) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    var normX by remember { mutableFloatStateOf(0f) }
+    var normY by remember { mutableFloatStateOf(0f) }
+    var active by remember { mutableStateOf(false) }
+    val currentOnMove by rememberUpdatedState(onMove)
+
+    LaunchedEffect(active, deadZone, sensitivity) {
+        while (active) {
+            val (dx, dy) = MouseMath.joystickVelocity(normX, normY, deadZone, sensitivity)
+            if (dx != 0 || dy != 0) {
+                currentOnMove(dx, dy)
+            }
+            delay(18L)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            active = false
+            normX = 0f
+            normY = 0f
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(250.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceElevated)
+            .border(1.dp, colors.buttonBorder, RoundedCornerShape(24.dp))
+            .testTag("mouse_joystick_pad"),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(210.dp)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val radius = minOf(size.width, size.height) / 2f * 0.85f
+                        active = true
+                        fun update(pos: Offset) {
+                            val dx = (pos.x - center.x) / radius
+                            val dy = (pos.y - center.y) / radius
+                            val mag = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                            if (mag > 1f) {
+                                normX = dx / mag
+                                normY = dy / mag
+                            } else {
+                                normX = dx
+                                normY = dy
+                            }
+                        }
+                        update(down.position)
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ptr = ev.changes.firstOrNull { it.pressed } ?: break
+                            update(ptr.position)
+                            ptr.consume()
+                        }
+                        active = false
+                        normX = 0f
+                        normY = 0f
+                    }
+                },
+        ) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val outerR = size.minDimension / 2f * 0.90f
+            val travelR = size.minDimension / 2f * 0.85f
+            val dzR = travelR * deadZone.coerceIn(0.05f, 0.45f)
+
+            drawCircle(color = colors.buttonSurface, radius = outerR, center = center)
+            drawCircle(color = colors.buttonBorder, radius = outerR, center = center, style = Stroke(width = 2.dp.toPx()))
+            drawCircle(color = colors.accent.copy(alpha = 0.25f), radius = dzR, center = center, style = Stroke(width = 1.5.dp.toPx()))
+            drawLine(colors.divider, Offset(center.x - outerR + 12f, center.y), Offset(center.x + outerR - 12f, center.y))
+            drawLine(colors.divider, Offset(center.x, center.y - outerR + 12f), Offset(center.x, center.y + outerR - 12f))
+
+            val thumb = Offset(center.x + normX * travelR, center.y + normY * travelR)
+            drawCircle(color = if (active) colors.accent else colors.accent.copy(alpha = 0.72f), radius = 26.dp.toPx(), center = thumb)
+            drawCircle(color = colors.onAccent.copy(alpha = 0.8f), radius = 6.dp.toPx(), center = thumb)
+        }
+    }
+}
+
+@Composable
+private fun DpadMouseControls(
+    sensitivity: Float,
+    spacing: Dp,
+    leftCode: Int,
+    rightCode: Int,
+    vibrationEnabled: Boolean,
+    onMove: (Int, Int) -> Unit,
+    onClick: (Int) -> Unit,
+    onScroll: (Int) -> Unit,
+) {
+    val step = (14f * sensitivity.coerceIn(0.4f, 2.5f)).roundToInt().coerceIn(6, 48)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth().testTag("mouse_dpad_panel"),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            Spacer(Modifier.weight(1f))
+            MouseIconButton(Icons.Rounded.KeyboardArrowUp, "Move Up", Modifier.weight(1f), 64.dp, vibrationEnabled) {
+                onMove(0, -step)
+            }
+            Spacer(Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            MouseIconButton(Icons.Rounded.KeyboardArrowLeft, "Move Left", Modifier.weight(1f), 64.dp, vibrationEnabled) {
+                onMove(-step, 0)
+            }
+            MouseActionButton(
+                label = "Click",
+                active = true,
+                height = 64.dp,
+                vibrationEnabled = vibrationEnabled,
+                onClick = { onClick(leftCode) },
+                modifier = Modifier.weight(1f),
+            )
+            MouseIconButton(Icons.Rounded.KeyboardArrowRight, "Move Right", Modifier.weight(1f), 64.dp, vibrationEnabled) {
+                onMove(step, 0)
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            Spacer(Modifier.weight(1f))
+            MouseIconButton(Icons.Rounded.KeyboardArrowDown, "Move Down", Modifier.weight(1f), 64.dp, vibrationEnabled) {
+                onMove(0, step)
+            }
+            Spacer(Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            MouseActionButton("Scroll ↑", height = 48.dp, vibrationEnabled = vibrationEnabled, onClick = { onScroll(3) }, modifier = Modifier.weight(1f))
+            MouseActionButton("Right Click", height = 48.dp, vibrationEnabled = vibrationEnabled, onClick = { onClick(rightCode) }, modifier = Modifier.weight(1f))
+            MouseActionButton("Scroll ↓", height = 48.dp, vibrationEnabled = vibrationEnabled, onClick = { onScroll(-3) }, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CustomMouseButtonsGrid(
+    buttons: List<InputCustomButton>,
+    height: Dp,
+    spacing: Dp,
+    vibrationEnabled: Boolean,
+    onExecute: (InputCustomButton, CustomButtonGesture) -> Unit,
+    onOpenStudioSettings: () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Column(
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        modifier = Modifier.fillMaxWidth().testTag("mouse_custom_grid"),
+    ) {
+        if (buttons.isEmpty()) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenStudioSettings),
+            ) {
+                Text(
+                    "No custom buttons yet. Tap to add in Studio.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                )
+            }
+        } else {
+            buttons.chunked(2).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                ) {
+                    row.forEach { btn ->
+                        val shape = RoundedCornerShape(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(height.coerceAtLeast(52.dp))
+                                .clip(shape)
+                                .background(colors.buttonSurface)
+                                .border(1.dp, colors.buttonBorder, shape)
+                                .combinedClickable(
+                                    onClick = { onExecute(btn, CustomButtonGesture.TAP) },
+                                    onLongClick = { onExecute(btn, CustomButtonGesture.LONG_PRESS) },
+                                    onDoubleClick = { onExecute(btn, CustomButtonGesture.DOUBLE_TAP) },
+                                )
+                                .padding(horizontal = 12.dp)
+                                .testTag("custom_mouse_btn_${btn.id}"),
+                        ) {
+                            Icon(
+                                imageVector = customButtonIcon(btn.iconName),
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = btn.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = btn.tapAction.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MouseButtonsBar(
+    leftLabel: String,
+    rightLabel: String,
+    leftCode: Int,
+    rightCode: Int,
+    height: Dp,
+    spacing: Dp,
+    dragHeld: Boolean,
+    holdToDragEnabled: Boolean,
+    vibrationEnabled: Boolean,
+    onClick: (Int) -> Unit,
+    onToggleDrag: () -> Unit,
+    onScroll: (Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            MouseActionButton(
+                label = leftLabel,
+                height = height,
+                vibrationEnabled = vibrationEnabled,
+                onClick = { onClick(leftCode) },
+                modifier = Modifier.weight(1.2f).testTag("mouse_btn_left"),
+            )
+            MouseActionButton(
+                label = "Middle",
+                height = height,
+                vibrationEnabled = vibrationEnabled,
+                onClick = { onClick(HidMouseButton.MIDDLE) },
+                modifier = Modifier.weight(0.9f).testTag("mouse_btn_middle"),
+            )
+            MouseActionButton(
+                label = rightLabel,
+                height = height,
+                vibrationEnabled = vibrationEnabled,
+                onClick = { onClick(rightCode) },
+                modifier = Modifier.weight(1.2f).testTag("mouse_btn_right"),
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            if (holdToDragEnabled) {
+                MouseActionButton(
+                    label = if (dragHeld) "Drop" else "Hold Drag",
+                    active = dragHeld,
+                    height = 48.dp,
+                    vibrationEnabled = vibrationEnabled,
+                    onClick = onToggleDrag,
+                    modifier = Modifier.weight(1.2f).testTag("mouse_btn_drag_toggle"),
+                )
+            }
+            MouseIconButton(Icons.Rounded.ArrowUpward, "Scroll Up", Modifier.weight(1f), 48.dp, vibrationEnabled) {
+                onScroll(3)
+            }
+            MouseIconButton(Icons.Rounded.ArrowDownward, "Scroll Down", Modifier.weight(1f), 48.dp, vibrationEnabled) {
+                onScroll(-3)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MouseActionButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    active: Boolean = false,
+    height: Dp = 48.dp,
+    vibrationEnabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+    RemoteTouchSurface(
+        contentDescription = label,
+        vibrationEnabled = vibrationEnabled,
+        onTap = onClick,
+        modifier = modifier.height(height).clip(shape),
+    ) { pressed ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(
+                    when {
+                        active -> colors.accent
+                        pressed -> colors.accent.copy(alpha = 0.22f)
+                        else -> colors.buttonSurface
+                    },
+                )
+                .border(1.dp, if (active) colors.accent else colors.buttonBorder, shape)
+                .padding(horizontal = 8.dp),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (active) colors.onAccent else colors.textPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = if (active) colors.onAccent else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MouseIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    height: Dp = 48.dp,
+    vibrationEnabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+    RemoteTouchSurface(
+        contentDescription = contentDescription,
+        vibrationEnabled = vibrationEnabled,
+        onTap = onClick,
+        modifier = modifier.height(height).clip(shape),
+    ) { pressed ->
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(if (pressed) colors.accent.copy(alpha = 0.2f) else colors.buttonSurface)
+                .border(1.dp, colors.buttonBorder, shape),
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+@Composable
+private fun MouseStatusPill(label: String, active: Boolean) {
+    val colors = JaasTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surfaceElevated)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (active) colors.success else colors.textMuted.copy(alpha = 0.5f)),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textPrimary, maxLines = 1)
+    }
+}
+
+private fun customButtonIcon(name: String): ImageVector = when (name) {
+    "ArrowBack" -> Icons.AutoMirrored.Rounded.ArrowBack
+    "Home" -> Icons.Rounded.Home
+    "PlayArrow" -> Icons.Rounded.PlayArrow
+    "VolumeUp" -> Icons.Rounded.VolumeUp
+    "VolumeDown" -> Icons.Rounded.VolumeDown
+    else -> Icons.Rounded.TouchApp
+}

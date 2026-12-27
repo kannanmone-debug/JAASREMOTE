@@ -141,9 +141,9 @@ class P5FinalHardeningAndQaTest {
         fakeAtvV2.connectAttempts.set(0)
     }
 
-    // 1. Bluetooth capability detection & honest MIBOX4 assessment
+    // 1. Bluetooth capability detection & runtime OEM verification for MIBOX4
     @Test
-    fun `bluetooth inspector honestly reports MIBOX4 unsupported and handles legacy API and missing hardware`() {
+    fun `bluetooth inspector checks runtime OEM HID support and handles legacy API and missing hardware`() {
         val noHardware = BluetoothCapabilityInspector(
             apiLevelProvider = { 34 },
             bluetoothFeatureProvider = { false },
@@ -164,25 +164,32 @@ class P5FinalHardeningAndQaTest {
             apiLevelProvider = { 35 },
             bluetoothFeatureProvider = { true },
         )
-        assertFalse(modernPhone.isBluetoothSupported())
-        val miboxResult = modernPhone.assess("MIBOX4")
-        assertFalse(miboxResult.isSupportedForTarget)
-        assertTrue(miboxResult.phoneHasBluetoothHardware)
-        assertTrue(miboxResult.phoneSupportsHidDeviceApi)
-        assertFalse(miboxResult.targetSupportsThirdPartyHidRemote)
-        assertEquals("Unsupported on MIBOX4", miboxResult.statusLabel)
+        assertTrue(modernPhone.isBluetoothSupported())
+
+        val oemUnsupported = modernPhone.assess("MIBOX4", oemHidSupported = false)
+        assertFalse(oemUnsupported.isSupportedForTarget)
+        assertEquals("OEM HID unsupported", oemUnsupported.statusLabel)
+
+        val oemVerified = modernPhone.assess("MIBOX4", oemHidSupported = true)
+        assertTrue(oemVerified.isSupportedForTarget)
+        assertTrue(oemVerified.phoneHasBluetoothHardware)
+        assertTrue(oemVerified.phoneSupportsHidDeviceApi)
+        assertTrue(oemVerified.targetSupportsThirdPartyHidRemote)
+        assertEquals("HID ready", oemVerified.statusLabel)
     }
 
-    // 2. Zero unnecessary Bluetooth permissions declared in app manifest
+    // 2. Least-privilege API-aware Bluetooth HID permissions declared in app manifest
     @Test
-    fun `manifest declares zero bluetooth permissions and keeps backup and cleartext disabled`() {
+    fun `manifest declares least-privilege bluetooth HID permissions and keeps backup and cleartext disabled`() {
         val pkgInfo = context.packageManager.getPackageInfo(
             context.packageName,
             PackageManager.GET_PERMISSIONS,
         )
-        val perms = pkgInfo.requestedPermissions.orEmpty().toList()
-        val btPerms = perms.filter { it.contains("BLUETOOTH", ignoreCase = true) }
-        assertTrue("Unexpected Bluetooth permissions declared: $btPerms", btPerms.isEmpty())
+        val perms = pkgInfo.requestedPermissions.orEmpty().toSet()
+        assertTrue(perms.contains("android.permission.BLUETOOTH_CONNECT"))
+        assertTrue(perms.contains("android.permission.BLUETOOTH_ADVERTISE"))
+        assertFalse("BLUETOOTH_SCAN must not be requested", perms.contains("android.permission.BLUETOOTH_SCAN"))
+        assertFalse("Location must not be requested", perms.any { it.contains("LOCATION") })
 
         val appInfo = context.applicationInfo
         assertEquals(

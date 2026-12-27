@@ -34,10 +34,7 @@ import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.DeviceSwitcherSheet
 import com.example.jaasremote.ui.components.PairingCodeDialog
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.JaasTheme
 
 @Composable
 fun RemoteHostScreen(
@@ -46,6 +43,7 @@ fun RemoteHostScreen(
     onOpenApps: () -> Unit,
     onOpenLayoutEditor: () -> Unit,
     onOpenCustomize: () -> Unit,
+    onOpenInputStudio: () -> Unit = {},
     viewModel: RemoteViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -76,8 +74,10 @@ fun RemoteHostScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onAppResumed()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.onAppResumed()
+                Lifecycle.Event.ON_PAUSE -> viewModel.onAppPaused()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -100,15 +100,16 @@ fun RemoteHostScreen(
         }
     }
 
+    val colors = JaasTheme.colors
     Scaffold(
-        containerColor = AmoledBlack,
+        containerColor = colors.background,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = ObsidianSurface,
-                    contentColor = TextPrimary,
-                    actionColor = ElectricCyan,
+                    containerColor = colors.surface,
+                    contentColor = colors.textPrimary,
+                    actionColor = colors.accent,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
@@ -128,6 +129,16 @@ fun RemoteHostScreen(
                         onKeyboardClick = viewModel::onKeyboardClicked,
                         onVoiceClick = viewModel::onVoiceClicked,
                         onSelectMode = viewModel::setMode,
+                        onSelectTransport = viewModel::selectTransport,
+                        onSelectKeyboardLayout = viewModel::selectKeyboardLayout,
+                        onSelectMouseMode = viewModel::selectMouseMode,
+                        onBluetoothKey = viewModel::sendBluetoothKeyboardKey,
+                        onMouseMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
+                        onMouseClick = viewModel::sendMouseClick,
+                        onMouseButtonHeld = viewModel::setMouseButtonHeld,
+                        onMouseScroll = viewModel::sendMouseScroll,
+                        onExecuteInputCustomButton = viewModel::executeInputCustomButton,
+                        onReleaseAllInputs = viewModel::releaseAllBluetoothInputs,
                         onSendImeText = viewModel::sendImeText,
                         onClearImeField = viewModel::clearImeField,
                         onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
@@ -136,6 +147,7 @@ fun RemoteHostScreen(
                         onCustomButtonAction = viewModel::executeCustomButton,
                         onOpenLayoutEditor = onOpenLayoutEditor,
                         onOpenCustomize = onOpenCustomize,
+                        onOpenInputStudio = onOpenInputStudio,
                         onOpenSwitcher = { showSwitcher = true },
                         onOpenSettings = onOpenSettings,
                         onOpenSetup = onOpenSetup,
@@ -148,6 +160,16 @@ fun RemoteHostScreen(
                         onKeyboardClick = viewModel::onKeyboardClicked,
                         onVoiceClick = viewModel::onVoiceClicked,
                         onSelectMode = viewModel::setMode,
+                        onSelectTransport = viewModel::selectTransport,
+                        onSelectKeyboardLayout = viewModel::selectKeyboardLayout,
+                        onSelectMouseMode = viewModel::selectMouseMode,
+                        onBluetoothKey = viewModel::sendBluetoothKeyboardKey,
+                        onMouseMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
+                        onMouseClick = viewModel::sendMouseClick,
+                        onMouseButtonHeld = viewModel::setMouseButtonHeld,
+                        onMouseScroll = viewModel::sendMouseScroll,
+                        onExecuteInputCustomButton = viewModel::executeInputCustomButton,
+                        onReleaseAllInputs = viewModel::releaseAllBluetoothInputs,
                         onSendImeText = viewModel::sendImeText,
                         onClearImeField = viewModel::clearImeField,
                         onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
@@ -156,6 +178,7 @@ fun RemoteHostScreen(
                         onCustomButtonAction = viewModel::executeCustomButton,
                         onOpenLayoutEditor = onOpenLayoutEditor,
                         onOpenCustomize = onOpenCustomize,
+                        onOpenInputStudio = onOpenInputStudio,
                         onOpenSwitcher = { showSwitcher = true },
                         onOpenSettings = onOpenSettings,
                         onOpenSetup = onOpenSetup,

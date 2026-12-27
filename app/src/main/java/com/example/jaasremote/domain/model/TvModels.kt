@@ -46,6 +46,12 @@ data class DiscoveredDevice(
     val source: String,
 )
 
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 data class AppSettings(
     val selectedDeviceId: String? = null,
     val uiStyle: UiStyle = UiStyle.CLASSIC,
@@ -56,4 +62,9 @@ data class AppSettings(
     val touchpadSensitivity: Float = 1.0f,
     val showFavoriteAppsStrip: Boolean = true,
     val activeProfileId: String = RemoteProfile.ID_STANDARD,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val preferredTransport: RemoteTransport = RemoteTransport.WIFI,
+    val lastBtHostAddress: String? = null,
+    val lastBtHostName: String? = null,
+    val btHidAvailable: Boolean? = null,
 )

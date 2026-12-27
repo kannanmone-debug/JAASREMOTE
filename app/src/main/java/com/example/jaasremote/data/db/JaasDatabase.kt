@@ -20,13 +20,15 @@ import javax.inject.Singleton
         RemoteProfileEntity::class,
         CustomButtonEntity::class,
         WidgetConfigEntity::class,
+        InputProfileEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class JaasDatabase : RoomDatabase() {
     abstract fun appShortcutDao(): AppShortcutDao
     abstract fun customizationDao(): CustomizationDao
+    abstract fun inputStudioDao(): InputStudioDao
 
     companion object {
         /** Safe additive migration preserving all existing P1/P2/P3 cached TV apps and shortcuts. */
@@ -101,6 +103,29 @@ abstract class JaasDatabase : RoomDatabase() {
                 )
             }
         }
+
+        /** Safe additive migration introducing Keyboard & Mouse Studio profiles while preserving all P1–P5 data. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `input_profiles` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `isDefault` INTEGER NOT NULL,
+                        `isBuiltIn` INTEGER NOT NULL,
+                        `activeKeyboardLayout` TEXT NOT NULL,
+                        `activeMouseMode` TEXT NOT NULL,
+                        `keyboardConfigJson` TEXT NOT NULL,
+                        `mouseConfigJson` TEXT NOT NULL,
+                        `customButtonsJson` TEXT NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
     }
 }
 
@@ -115,11 +140,14 @@ object DatabaseModule {
             context,
             JaasDatabase::class.java,
             "jaas_remote_local.db",
-        ).addMigrations(JaasDatabase.MIGRATION_1_2).build()
+        ).addMigrations(JaasDatabase.MIGRATION_1_2, JaasDatabase.MIGRATION_2_3).build()
 
     @Provides
     fun provideAppShortcutDao(db: JaasDatabase): AppShortcutDao = db.appShortcutDao()
 
     @Provides
     fun provideCustomizationDao(db: JaasDatabase): CustomizationDao = db.customizationDao()
+
+    @Provides
+    fun provideInputStudioDao(db: JaasDatabase): InputStudioDao = db.inputStudioDao()
 }

@@ -36,9 +36,7 @@ import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 /**
  * Dedicated Number Pad (0–9, Clear, Delete, Back, Enter) for channel entry and numeric fields.
@@ -51,6 +49,7 @@ fun NumberPadPanel(
     onCommand: (RemoteCommand, KeyAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
     var recentDigits by rememberSaveable { mutableStateOf("") }
 
     val digitRows = listOf(
@@ -74,7 +73,7 @@ fun NumberPadPanel(
             Text(
                 text = recentDigits.ifEmpty { "— — —" },
                 style = MaterialTheme.typography.headlineSmall,
-                color = if (recentDigits.isNotEmpty()) ElectricCyan else TextSecondary.copy(alpha = 0.55f),
+                color = if (recentDigits.isNotEmpty()) colors.accent else colors.textSecondary.copy(alpha = 0.55f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -139,7 +138,7 @@ fun NumberPadPanel(
                     Text(
                         text = stringResource(R.string.p2_numpad_clear),
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (pressed) ElectricCyan else TextSecondary,
+                        color = if (pressed) colors.accent else colors.textSecondary,
                     )
                 }
             }
@@ -181,7 +180,7 @@ fun NumberPadPanel(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Backspace,
                         contentDescription = null,
-                        tint = if (pressed) ElectricCyan else TextPrimary,
+                        tint = if (pressed) colors.accent else colors.textPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -216,13 +215,13 @@ fun NumberPadPanel(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = null,
-                            tint = if (pressed) ElectricCyan else TextPrimary,
+                            tint = if (pressed) colors.accent else colors.textPrimary,
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
                             text = stringResource(R.string.p2_numpad_back),
                             style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                         )
                     }
                 }
@@ -245,7 +244,7 @@ fun NumberPadPanel(
                     surfaceStyle = surfaceStyle,
                     shape = RoundedCornerShape(24.dp),
                     pressed = pressed,
-                    accentHighlight = ElectricCyan,
+                    accentHighlight = colors.accent,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Row(
@@ -255,13 +254,13 @@ fun NumberPadPanel(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
                             contentDescription = null,
-                            tint = ElectricCyan,
+                            tint = colors.accent,
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
                             text = stringResource(R.string.p2_numpad_enter),
                             style = MaterialTheme.typography.titleSmall,
-                            color = ElectricCyan,
+                            color = colors.accent,
                         )
                     }
                 }
@@ -271,7 +270,7 @@ fun NumberPadPanel(
         Text(
             text = stringResource(R.string.p2_numpad_note),
             style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            color = colors.textSecondary,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
@@ -289,6 +288,7 @@ private fun DigitKeyButton(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
     RemoteTouchSurface(
         contentDescription = label,
         vibrationEnabled = vibrationEnabled,
@@ -304,7 +304,7 @@ private fun DigitKeyButton(
             Text(
                 text = label,
                 style = MaterialTheme.typography.headlineSmall,
-                color = if (pressed) ElectricCyan else TextPrimary,
+                color = if (pressed) colors.accent else colors.textPrimary,
             )
         }
     }

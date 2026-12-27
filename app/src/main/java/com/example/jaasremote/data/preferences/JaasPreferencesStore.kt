@@ -9,8 +9,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.jaasremote.domain.model.ActiveProtocol
 import com.example.jaasremote.domain.model.AppSettings
+import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.RemoteProfile
+import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,10 +44,21 @@ class JaasPreferencesStore @Inject constructor(
         val TOUCHPAD_SENSITIVITY = androidx.datastore.preferences.core.floatPreferencesKey("touchpad_sensitivity")
         val SHOW_FAVORITE_APPS_STRIP = booleanPreferencesKey("show_favorite_apps_strip")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
+        val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val PREFERRED_TRANSPORT = stringPreferencesKey("preferred_transport")
+        val LAST_BT_HOST_ADDRESS = stringPreferencesKey("last_bt_host_address")
+        val LAST_BT_HOST_NAME = stringPreferencesKey("last_bt_host_name")
+        val BT_HID_AVAILABLE = stringPreferencesKey("bt_hid_available")
+        val ACTIVE_INPUT_PROFILE_ID = stringPreferencesKey("active_input_profile_id")
     }
 
     val devicesFlow: Flow<List<TvDevice>> = context.jaasDataStore.data.map { prefs ->
         decodeDevices(prefs[Keys.SAVED_DEVICES_JSON].orEmpty())
+    }
+
+    val activeInputProfileIdFlow: Flow<String> = context.jaasDataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_INPUT_PROFILE_ID]?.takeIf { it.isNotBlank() }
+            ?: com.example.jaasremote.domain.model.InputStudioProfile.ID_STD_KB
     }
 
     val settingsFlow: Flow<AppSettings> = context.jaasDataStore.data.map { prefs ->
@@ -61,6 +74,19 @@ class JaasPreferencesStore @Inject constructor(
             touchpadSensitivity = (prefs[Keys.TOUCHPAD_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
             showFavoriteAppsStrip = prefs[Keys.SHOW_FAVORITE_APPS_STRIP] ?: true,
             activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: RemoteProfile.ID_STANDARD,
+            themeMode = prefs[Keys.APP_THEME_MODE]?.let { raw ->
+                runCatching { AppThemeMode.valueOf(raw) }.getOrNull()
+            } ?: AppThemeMode.SYSTEM,
+            preferredTransport = prefs[Keys.PREFERRED_TRANSPORT]?.let { raw ->
+                runCatching { RemoteTransport.valueOf(raw) }.getOrNull()
+            } ?: RemoteTransport.WIFI,
+            lastBtHostAddress = prefs[Keys.LAST_BT_HOST_ADDRESS]?.takeIf { it.isNotBlank() },
+            lastBtHostName = prefs[Keys.LAST_BT_HOST_NAME]?.takeIf { it.isNotBlank() },
+            btHidAvailable = when (prefs[Keys.BT_HID_AVAILABLE]) {
+                "true" -> true
+                "false" -> false
+                else -> null
+            },
         )
     }
 
@@ -185,6 +211,40 @@ class JaasPreferencesStore @Inject constructor(
             arr.put(obj)
         }
         return arr.toString()
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.jaasDataStore.edit { it[Keys.APP_THEME_MODE] = mode.name }
+    }
+
+    suspend fun setPreferredTransport(transport: RemoteTransport) {
+        context.jaasDataStore.edit { it[Keys.PREFERRED_TRANSPORT] = transport.name }
+    }
+
+    suspend fun setLastBtHost(address: String?, name: String?) {
+        context.jaasDataStore.edit { prefs ->
+            if (address.isNullOrBlank()) {
+                prefs.remove(Keys.LAST_BT_HOST_ADDRESS)
+                prefs.remove(Keys.LAST_BT_HOST_NAME)
+            } else {
+                prefs[Keys.LAST_BT_HOST_ADDRESS] = address
+                prefs[Keys.LAST_BT_HOST_NAME] = name.orEmpty().ifBlank { "Bluetooth TV" }
+            }
+        }
+    }
+
+    suspend fun setBtHidAvailable(available: Boolean?) {
+        context.jaasDataStore.edit { prefs ->
+            when (available) {
+                true -> prefs[Keys.BT_HID_AVAILABLE] = "true"
+                false -> prefs[Keys.BT_HID_AVAILABLE] = "false"
+                null -> prefs.remove(Keys.BT_HID_AVAILABLE)
+            }
+        }
+    }
+
+    suspend fun setActiveInputProfileId(profileId: String) {
+        context.jaasDataStore.edit { it[Keys.ACTIVE_INPUT_PROFILE_ID] = profileId }
     }
 
     private fun decodeDevices(json: String): List<TvDevice> {

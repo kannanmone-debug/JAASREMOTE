@@ -39,12 +39,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.jaasremote.domain.model.RemoteMode
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 /**
- * Compact 5-mode segmented selector shared by Classic AMOLED and Liquid Glass themes.
+ * Compact 5-mode segmented selector shared by Classic (Light/Dark/AMOLED) and Liquid Glass themes.
  * Every tab enforces a minimum 48.dp touch target and concise single-line label.
  */
 @Composable
@@ -56,6 +54,7 @@ fun ModeSelectorBar(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val colors = JaasTheme.colors
     val shape = RoundedCornerShape(26.dp)
 
     AdaptiveSurfaceBox(
@@ -75,11 +74,15 @@ fun ModeSelectorBar(
             RemoteMode.entries.forEach { mode ->
                 val isSelected = mode == activeMode
                 val bgColor by animateColorAsState(
-                    targetValue = if (isSelected) ElectricCyan.copy(alpha = 0.20f) else Color.Transparent,
+                    targetValue = if (isSelected) {
+                        if (colors.isDark) colors.accent.copy(alpha = 0.20f) else colors.accentContainer
+                    } else {
+                        Color.Transparent
+                    },
                     label = "mode_pill_bg_${mode.name}",
                 )
                 val fgColor by animateColorAsState(
-                    targetValue = if (isSelected) ElectricCyan else TextSecondary,
+                    targetValue = if (isSelected) colors.accent else colors.textSecondary,
                     label = "mode_pill_fg_${mode.name}",
                 )
                 val interactionSource = remember { MutableInteractionSource() }
@@ -98,7 +101,7 @@ fun ModeSelectorBar(
                         }
                         .clickable(
                             interactionSource = interactionSource,
-                            indication = ripple(bounded = true, color = ElectricCyan),
+                            indication = ripple(bounded = true, color = colors.accent),
                             role = Role.Tab,
                         ) {
                             if (!isSelected) {
@@ -112,7 +115,7 @@ fun ModeSelectorBar(
                     Icon(
                         imageVector = modeIcon(mode),
                         contentDescription = mode.label,
-                        tint = if (isSelected) ElectricCyan else TextPrimary.copy(alpha = 0.80f),
+                        tint = if (isSelected) colors.accent else colors.textPrimary.copy(alpha = 0.78f),
                         modifier = Modifier.size(18.dp),
                     )
                     Text(

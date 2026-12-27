@@ -3,13 +3,17 @@ package com.example.jaasremote.widget
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -47,20 +52,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.WidgetAppearance
 import com.example.jaasremote.domain.model.WidgetInstanceConfig
 import com.example.jaasremote.domain.model.WidgetType
 import com.example.jaasremote.domain.model.parseAccentColor
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JaasRemoteTheme
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -72,6 +73,7 @@ class WidgetConfigActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setResult(Activity.RESULT_CANCELED)
 
         val appWidgetId = intent?.extras?.getInt(
@@ -100,12 +102,39 @@ class WidgetConfigActivity : ComponentActivity() {
             WidgetType.QUICK_CONTROL -> QuickControlWidgetProvider::class.java
         }
 
+        val ep = JaasWidgetHelper.entryPoint(this)
+
         setContent {
-            JaasRemoteTheme {
+            val settings by ep.tvRepository().settings.collectAsStateWithLifecycle(initialValue = null)
+            val themeMode = settings?.themeMode ?: AppThemeMode.SYSTEM
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (themeMode) {
+                AppThemeMode.SYSTEM -> systemDark
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+            }
+
+            DisposableEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                )
+                onDispose {}
+            }
+
+            JaasRemoteTheme(themeMode = themeMode) {
                 WidgetConfigContent(
                     appWidgetId = appWidgetId,
                     widgetType = widgetType,
-                    onSave = { config ->
+                    onSave = { _ ->
                         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                         setResult(Activity.RESULT_OK, result)
                         finish()
@@ -125,8 +154,11 @@ class WidgetConfigActivity : ComponentActivity() {
         onSave: (WidgetInstanceConfig) -> Unit,
         onCancel: () -> Unit,
     ) {
+        val colors = JaasTheme.colors
         val scope = rememberCoroutineScope()
-        var appearance by remember { mutableStateOf(WidgetAppearance.DARK) }
+        var appearance by remember {
+            mutableStateOf(if (colors.isDark) WidgetAppearance.DARK else WidgetAppearance.LIGHT)
+        }
         var accentHex by remember { mutableStateOf("#22D3EE") }
         var availableApps by remember { mutableStateOf<List<TvAppItem>>(emptyList()) }
         val selectedPkgs = remember { mutableStateListOf<String>() }
@@ -149,12 +181,13 @@ class WidgetConfigActivity : ComponentActivity() {
             }
         }
 
-        val accent = parseAccentColor(accentHex, ElectricCyan)
+        val accent = JaasTheme.resolveAccent(accentHex, colors.accent)
+        val onAccent = JaasTheme.onColor(accent)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AmoledBlack)
+                .background(colors.background)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.TopCenter,
         ) {
@@ -166,14 +199,14 @@ class WidgetConfigActivity : ComponentActivity() {
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text("Configure ${widgetType.label}", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                Text("Configure ${widgetType.label}", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
                 Text(
                     "Choose appearance and accent color. Widgets always report real TV connection status honestly.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
 
-                Text("Appearance", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                Text("Appearance", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     WidgetAppearance.entries.forEach { opt ->
                         val active = appearance == opt
@@ -183,16 +216,22 @@ class WidgetConfigActivity : ComponentActivity() {
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) accent.copy(alpha = 0.22f) else ClassicButtonSurface)
-                                .border(1.dp, if (active) accent else ClassicButtonBorder, RoundedCornerShape(14.dp))
+                                .background(
+                                    if (active) {
+                                        if (colors.isDark) accent.copy(alpha = 0.22f) else colors.accentContainer
+                                    } else {
+                                        colors.surface
+                                    },
+                                )
+                                .border(1.dp, if (active) accent else colors.buttonBorder, RoundedCornerShape(14.dp))
                                 .clickable { appearance = opt },
                         ) {
-                            Text(opt.label, style = MaterialTheme.typography.labelLarge, color = if (active) accent else TextPrimary)
+                            Text(opt.label, style = MaterialTheme.typography.labelLarge, color = if (active) accent else colors.textPrimary)
                         }
                     }
                 }
 
-                Text("Accent Color", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                Text("Accent Color", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -204,7 +243,11 @@ class WidgetConfigActivity : ComponentActivity() {
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .border(if (active) 2.5.dp else 1.dp, if (active) Color.White else ClassicButtonBorder, CircleShape)
+                                .border(
+                                    width = if (active) 2.5.dp else 1.dp,
+                                    color = if (active) (if (colors.isDark) Color.White else colors.textPrimary) else colors.buttonBorder,
+                                    shape = CircleShape,
+                                )
                                 .padding(6.dp)
                                 .clip(CircleShape)
                                 .background(swatch)
@@ -214,20 +257,20 @@ class WidgetConfigActivity : ComponentActivity() {
                 }
 
                 if (widgetType == WidgetType.FAVORITE_APPS) {
-                    Text("Select up to 4 TV Apps", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                    Text("Select up to 4 TV Apps", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
                     if (availableApps.isEmpty()) {
                         Text(
                             "No cached TV apps yet. Pair JAAS Remote TV Companion first — this widget will automatically update once apps are synced.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            color = colors.textSecondary,
                         )
                     } else {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(ObsidianSurface)
-                                .border(1.dp, ClassicButtonBorder, RoundedCornerShape(18.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(18.dp))
                                 .padding(8.dp),
                         ) {
                             availableApps.forEach { app ->
@@ -251,7 +294,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                             }
                                         },
                                     )
-                                    Text(app.effectiveLabel, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                    Text(app.effectiveLabel, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                                 }
                             }
                         }
@@ -285,7 +328,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                 onSave(config)
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = AmoledBlack),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
                         Text("Save Widget")

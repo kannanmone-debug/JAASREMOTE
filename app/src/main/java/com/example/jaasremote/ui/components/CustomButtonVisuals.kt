@@ -1,10 +1,7 @@
 package com.example.jaasremote.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,7 +49,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -62,9 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.CustomButtonIcon
 import com.example.jaasremote.domain.model.CustomButtonShape
-import com.example.jaasremote.domain.model.parseAccentColor
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.JaasTheme
 
 fun resolveCustomButtonIcon(icon: CustomButtonIcon): ImageVector = when (icon) {
     CustomButtonIcon.BOLT -> Icons.Rounded.Bolt
@@ -116,6 +110,8 @@ fun CustomButtonsStrip(
     modifier: Modifier = Modifier,
 ) {
     if (buttons.isEmpty()) return
+    val colors = JaasTheme.colors
+
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
@@ -125,7 +121,7 @@ fun CustomButtonsStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items(buttons, key = { it.id }) { btn ->
-            val accent = parseAccentColor(btn.colorHex, ElectricCyan)
+            val accent = JaasTheme.resolveAccent(btn.colorHex, colors.accent)
             val shape = resolveCustomButtonShape(btn.shape, cornerRadiusDp.coerceIn(10, 26))
             val baseHeight = (48f * btn.sizeScale).coerceIn(48f, 64f).dp
             val iconSize: Dp = (20f * iconSizeScale).coerceIn(16f, 28f).dp
@@ -150,15 +146,19 @@ fun CustomButtonsStrip(
                     surfaceStyle = surfaceStyle,
                     shape = shape,
                     pressed = pressed,
-                    accentHighlight = if (glowIntensity > 0.05f) accent.copy(alpha = (0.35f + 0.65f * glowIntensity).coerceIn(0f, 1f)) else null,
-                    borderColorOverride = accent.copy(alpha = if (pressed) 0.9f else (0.28f + 0.45f * glowIntensity).coerceIn(0.25f, 0.85f)),
+                    accentHighlight = if (glowIntensity > 0.05f) {
+                        accent.copy(alpha = (0.35f + 0.65f * glowIntensity).coerceIn(0f, 1f))
+                    } else null,
+                    borderColorOverride = accent.copy(
+                        alpha = if (pressed) 0.9f else (0.28f + 0.45f * glowIntensity).coerceIn(0.25f, 0.85f),
+                    ),
                     modifier = if (isCircle) Modifier.size(baseHeight) else Modifier.height(baseHeight),
                 ) {
                     if (isCircle) {
                         Icon(
                             imageVector = resolveCustomButtonIcon(btn.icon),
                             contentDescription = null,
-                            tint = if (pressed) Color.White else accent,
+                            tint = if (pressed && colors.isDark) androidx.compose.ui.graphics.Color.White else accent,
                             modifier = Modifier.size(iconSize),
                         )
                     } else if (showLabels && displayLabel.isNotBlank()) {
@@ -176,7 +176,7 @@ fun CustomButtonsStrip(
                             Text(
                                 text = displayLabel,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary,
+                                color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

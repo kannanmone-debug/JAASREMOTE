@@ -13,16 +13,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.JaasTheme
 import java.io.File
 
 /**
@@ -38,23 +34,20 @@ fun TvAppIconView(
     accentHex: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
     val iconFile = remember(localIconPath) {
         localIconPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
     }
     val shape = RoundedCornerShape(cornerRadius)
-    val accentTint = remember(accentHex) {
-        accentHex?.let { raw ->
-            runCatching { Color(android.graphics.Color.parseColor(raw)) }.getOrNull()
-        } ?: ElectricCyan
-    }
+    val accentTint = JaasTheme.resolveAccent(accentHex, colors.accent)
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(ObsidianSurface)
-            .border(1.dp, ClassicButtonBorder, shape),
+            .background(if (colors.isDark) colors.surface else colors.surfaceElevated)
+            .border(1.dp, colors.buttonBorder, shape),
     ) {
         if (iconFile != null) {
             AsyncImage(
@@ -74,7 +67,7 @@ fun TvAppIconView(
             Text(
                 text = monogram,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = accentTint.copy(alpha = 0.92f).takeIf { monogram != "?" } ?: TextPrimary,
+                color = accentTint.copy(alpha = 0.92f).takeIf { monogram != "?" } ?: colors.textPrimary,
             )
         }
     }

@@ -25,8 +25,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Security
@@ -53,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -62,32 +66,29 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.jaasremote.domain.connection.BluetoothCapabilityInspector
+import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.UiStyle
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ConnectedEmerald
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PairingAmber
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenSetup: () -> Unit,
     onOpenCustomize: () -> Unit,
+    onOpenInputStudio: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val colors = JaasTheme.colors
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val targetModel = uiState.selectedDevice?.model ?: "MIBOX4"
-    val bluetoothAssessment = remember(context, targetModel) {
-        BluetoothCapabilityInspector(context).assess(targetModel)
+    val bluetoothAssessment = remember(context, targetModel, uiState.bluetoothState.oemHidSupported) {
+        BluetoothCapabilityInspector(context).assess(
+            targetModel = targetModel,
+            oemHidSupported = uiState.bluetoothState.oemHidSupported,
+        )
     }
     var showForgetConfirm by remember { mutableStateOf(false) }
 
@@ -103,19 +104,19 @@ fun SettingsScreen(
     }
 
     val statusColor = when (uiState.connectionState) {
-        is ConnectionState.Connected -> ConnectedEmerald
-        is ConnectionState.Connecting -> ElectricCyan
+        is ConnectionState.Connected -> colors.success
+        is ConnectionState.Connecting -> colors.accent
         is ConnectionState.Reconnecting,
         is ConnectionState.PairingRequired,
-        is ConnectionState.PairingInProgress -> PairingAmber
-        is ConnectionState.Failed -> PowerCoral
-        ConnectionState.Disconnected -> TextSecondary
+        is ConnectionState.PairingInProgress -> colors.warning
+        is ConnectionState.Failed -> colors.error
+        ConnectionState.Disconnected -> colors.textSecondary
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmoledBlack)
+            .background(colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -137,20 +138,21 @@ fun SettingsScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(ClassicButtonSurface)
+                        .background(colors.buttonSurface)
+                        .border(1.dp, colors.buttonBorder, CircleShape)
                         .testTag("settings_back_button"),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.cd_back_nav),
-                        tint = TextPrimary,
+                        tint = colors.textPrimary,
                     )
                 }
                 Spacer(Modifier.width(14.dp))
                 Text(
                     text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineSmall,
-                    color = TextPrimary,
+                    color = colors.textPrimary,
                 )
             }
 
@@ -160,8 +162,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ClassicButtonBorder, RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(22.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -169,24 +171,24 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_selected_tv),
                     value = uiState.selectedDevice?.name ?: stringResource(R.string.status_no_tv),
                 )
-                HorizontalDivider(color = ClassicButtonBorder)
+                HorizontalDivider(color = colors.divider)
                 InfoRow(
                     label = stringResource(R.string.settings_ip_address),
                     value = uiState.selectedDevice?.host ?: "—",
                     monospace = true,
                 )
-                HorizontalDivider(color = ClassicButtonBorder)
+                HorizontalDivider(color = colors.divider)
                 InfoRow(
                     label = stringResource(R.string.settings_connection_status),
                     value = statusText,
                     valueColor = statusColor,
                 )
-                HorizontalDivider(color = ClassicButtonBorder)
+                HorizontalDivider(color = colors.divider)
 
                 Text(
                     text = stringResource(R.string.settings_connection_method),
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
                 val activePref = uiState.selectedDevice?.preferredProtocol ?: ProtocolType.AUTO
                 Row(
@@ -220,7 +222,7 @@ fun SettingsScreen(
                     Text(
                         text = uiState.statusNote.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = ElectricCyan,
+                        color = colors.accent,
                     )
                 }
 
@@ -248,8 +250,8 @@ fun SettingsScreen(
                     Button(
                         onClick = onOpenSetup,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ClassicButtonSurface,
-                            contentColor = TextPrimary,
+                            containerColor = colors.surfaceElevated,
+                            contentColor = colors.textPrimary,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -287,7 +289,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { showForgetConfirm = true },
                         enabled = uiState.selectedDevice != null,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PowerCoral),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -298,6 +300,51 @@ fun SettingsScreen(
                         Text(stringResource(R.string.action_forget_tv))
                     }
                 }
+            }
+
+            // Native Bluetooth HID Remote section
+            SectionHeader(stringResource(R.string.settings_section_bluetooth_remote))
+            BluetoothRemoteSettingsSection(
+                btState = uiState.bluetoothState,
+                requiredPermissions = viewModel.bluetoothRequiredPermissions(),
+                onRefreshCapability = viewModel::refreshBluetoothCapability,
+                onRegister = viewModel::registerBluetoothHid,
+                onUnregister = viewModel::unregisterBluetoothHid,
+                onRequestDiscoverable = { viewModel.buildBluetoothDiscoverableIntent(120) },
+                onDiscoverableResult = viewModel::onBluetoothDiscoverableResult,
+                onConnectHost = viewModel::connectBluetoothHost,
+                onDisconnectHost = viewModel::disconnectBluetoothHost,
+                onReconnectLast = viewModel::reconnectLastBluetoothHost,
+                onRefreshHosts = viewModel::refreshBluetoothBondedHosts,
+            )
+
+            // Theme Mode section (Light / Dark / System Default)
+            SectionHeader("Theme")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                UiStyleCard(
+                    title = "System Default",
+                    subtitle = "Automatically match your Android appearance setting",
+                    icon = Icons.Rounded.BrightnessAuto,
+                    selected = uiState.settings.themeMode == AppThemeMode.SYSTEM,
+                    onClick = { viewModel.setThemeMode(AppThemeMode.SYSTEM) },
+                    testTag = "theme_mode_system",
+                )
+                UiStyleCard(
+                    title = "Light",
+                    subtitle = "Soft white surfaces with indigo accents and Light Glass",
+                    icon = Icons.Rounded.LightMode,
+                    selected = uiState.settings.themeMode == AppThemeMode.LIGHT,
+                    onClick = { viewModel.setThemeMode(AppThemeMode.LIGHT) },
+                    testTag = "theme_mode_light",
+                )
+                UiStyleCard(
+                    title = "Dark",
+                    subtitle = "AMOLED dark & frosted Dark Glass interface",
+                    icon = Icons.Rounded.DarkMode,
+                    selected = uiState.settings.themeMode == AppThemeMode.DARK,
+                    onClick = { viewModel.setThemeMode(AppThemeMode.DARK) },
+                    testTag = "theme_mode_dark",
+                )
             }
 
             // Interface Style section
@@ -331,6 +378,14 @@ fun SettingsScreen(
                 onClick = onOpenCustomize,
                 testTag = "settings_open_customize",
             )
+            UiStyleCard(
+                title = "Keyboard & Mouse Studio",
+                subtitle = "8 keyboard layouts, 6 mouse modes, joystick & precision tuning, custom keys, and 8 saved profiles.",
+                icon = Icons.Rounded.SettingsRemote,
+                selected = false,
+                onClick = onOpenInputStudio,
+                testTag = "settings_open_input_studio",
+            )
 
             // Connection & Behavior Toggles
             SectionHeader(stringResource(R.string.settings_section_connection))
@@ -338,8 +393,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ClassicButtonBorder, RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(22.dp))
                     .padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
                 SettingToggleRow(
@@ -348,7 +403,7 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setAutoConnect,
                     testTag = "toggle_auto_connect",
                 )
-                HorizontalDivider(color = ClassicButtonBorder)
+                HorizontalDivider(color = colors.divider)
                 SettingToggleRow(
                     title = stringResource(R.string.settings_auto_reconnect),
                     checked = uiState.settings.autoReconnect,
@@ -362,8 +417,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ClassicButtonBorder, RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(22.dp))
                     .padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
                 SettingToggleRow(
@@ -372,14 +427,14 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setVibration,
                     testTag = "toggle_vibration",
                 )
-                HorizontalDivider(color = ClassicButtonBorder)
+                HorizontalDivider(color = colors.divider)
                 SettingToggleRow(
                     title = stringResource(R.string.settings_keep_screen_on),
                     checked = uiState.settings.keepScreenOn,
                     onCheckedChange = viewModel::setKeepScreenOn,
                     testTag = "toggle_keep_screen_on",
                 )
-                HorizontalDivider(color = ClassicButtonBorder)
+                HorizontalDivider(color = colors.divider)
                 SettingToggleRow(
                     title = stringResource(R.string.settings_show_favorites_strip),
                     checked = uiState.settings.showFavoriteAppsStrip,
@@ -394,26 +449,26 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ClassicButtonBorder, RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(22.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Security, contentDescription = null, tint = ConnectedEmerald, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Security, contentDescription = null, tint = colors.success, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.settings_local_only_note),
                         style = MaterialTheme.typography.titleSmall,
-                        color = ConnectedEmerald,
+                        color = colors.success,
                     )
                 }
                 Text(
                     text = stringResource(R.string.settings_diagnostics_note),
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
-                HorizontalDivider(color = ClassicButtonBorder)
+                HorizontalDivider(color = colors.divider)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -423,12 +478,12 @@ fun SettingsScreen(
                     InfoRow(
                         label = stringResource(R.string.settings_bluetooth_fallback),
                         value = bluetoothAssessment.statusLabel,
-                        valueColor = if (bluetoothAssessment.isSupportedForTarget) ConnectedEmerald else PairingAmber,
+                        valueColor = if (bluetoothAssessment.isSupportedForTarget) colors.success else colors.warning,
                     )
                     Text(
                         text = bluetoothAssessment.detail,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = colors.textSecondary,
                     )
                 }
             }
@@ -440,7 +495,9 @@ fun SettingsScreen(
     if (showForgetConfirm && uiState.selectedDevice != null) {
         AlertDialog(
             onDismissRequest = { showForgetConfirm = false },
-            containerColor = ObsidianSurface,
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textPrimary,
             title = { Text(stringResource(R.string.settings_forget_confirm_title)) },
             text = {
                 Text(
@@ -457,8 +514,8 @@ fun SettingsScreen(
                         viewModel.forgetSelectedDevice()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = PowerCoral,
-                        contentColor = AmoledBlack,
+                        containerColor = colors.error,
+                        contentColor = colors.onError,
                     ),
                     modifier = Modifier.testTag("forget_confirm_button"),
                 ) {
@@ -479,7 +536,7 @@ private fun SectionHeader(title: String) {
     Text(
         text = title.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = TextSecondary,
+        color = JaasTheme.colors.textSecondary,
         modifier = Modifier.padding(start = 4.dp),
     )
 }
@@ -489,14 +546,14 @@ private fun InfoRow(
     label: String,
     value: String,
     monospace: Boolean = false,
-    valueColor: androidx.compose.ui.graphics.Color = TextPrimary,
+    valueColor: Color = JaasTheme.colors.textPrimary,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = JaasTheme.colors.textSecondary)
         Spacer(Modifier.width(12.dp))
         Text(
             text = value,
@@ -515,15 +572,22 @@ private fun CompactProtocolChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) ElectricCyan.copy(alpha = 0.16f) else ClassicButtonSurface)
+            .background(
+                if (selected) {
+                    if (colors.isDark) colors.accent.copy(alpha = 0.16f) else colors.accentContainer
+                } else {
+                    colors.surfaceElevated
+                },
+            )
             .border(
                 1.dp,
-                if (selected) ElectricCyan else ClassicButtonBorder,
+                if (selected) colors.accent else colors.buttonBorder,
                 RoundedCornerShape(14.dp),
             )
             .clickable(enabled = enabled, onClick = onClick),
@@ -532,9 +596,9 @@ private fun CompactProtocolChip(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = when {
-                !enabled -> TextSecondary.copy(alpha = 0.4f)
-                selected -> ElectricCyan
-                else -> TextPrimary
+                !enabled -> colors.textSecondary.copy(alpha = 0.4f)
+                selected -> colors.accent
+                else -> colors.textPrimary
             },
         )
     }
@@ -549,15 +613,22 @@ private fun UiStyleCard(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val colors = JaasTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) ElectricCyan.copy(alpha = 0.10f) else ObsidianSurface)
+            .background(
+                if (selected) {
+                    if (colors.isDark) colors.accent.copy(alpha = 0.10f) else colors.accentContainer
+                } else {
+                    colors.surface
+                },
+            )
             .border(
                 1.2.dp,
-                if (selected) ElectricCyan else ClassicButtonBorder,
+                if (selected) colors.accent else colors.buttonBorder,
                 RoundedCornerShape(20.dp),
             )
             .clickable(onClick = onClick)
@@ -569,22 +640,22 @@ private fun UiStyleCard(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(if (selected) ElectricCyan.copy(alpha = 0.22f) else ClassicButtonSurface),
+                .background(if (selected) colors.accent.copy(alpha = 0.18f) else colors.surfaceElevated),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) ElectricCyan else TextPrimary,
+                tint = if (selected) colors.accent else colors.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text(text = title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         if (selected) {
-            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ElectricCyan)
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = colors.accent)
         }
     }
 }
@@ -596,6 +667,7 @@ private fun SettingToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
+    val colors = JaasTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -608,15 +680,15 @@ private fun SettingToggleRow(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
-            color = TextPrimary,
+            color = colors.textPrimary,
             modifier = Modifier.weight(1f),
         )
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = AmoledBlack,
-                checkedTrackColor = ElectricCyan,
+                checkedThumbColor = colors.onAccent,
+                checkedTrackColor = colors.accent,
             ),
         )
     }

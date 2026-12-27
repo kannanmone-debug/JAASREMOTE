@@ -503,13 +503,35 @@ class AndroidTvRemoteConnection @Inject constructor(
             }
         }
 
+    override suspend fun requestImeFocus(): CommandResult = withContext(Dispatchers.IO) {
+        if (!isSessionReady()) {
+            return@withContext CommandResult.NotConnected("Android TV Remote v2 control session not ready.")
+        }
+        val out = remoteOutput ?: return@withContext CommandResult.NotConnected("Output stream unavailable.")
+        val gen = currentSessionGen
+        writeMutex.withLock {
+            try {
+                val payload = AndroidTvRemoteCodec.encodeImeShowRequest(true)
+                ProtoWireCodec.writeDelimitedMessage(out, payload)
+                logger.d(TAG, "TX RemoteImeShowRequest gen=$gen write=OK")
+                CommandResult.Success()
+            } catch (e: Exception) {
+                logger.w(TAG, "TX RemoteImeShowRequest failed: ${e.message}")
+                CommandResult.Error("Failed to request TV keyboard focus.", e)
+            }
+        }
+    }
+
     override suspend fun sendImeText(text: String, replaceAll: Boolean): CommandResult =
         withContext(Dispatchers.IO) {
             if (!isSessionReady()) {
                 return@withContext CommandResult.NotConnected("Android TV Remote v2 control session not ready.")
             }
-            val out = remoteOutput ?: return@withContext CommandResult.NotConnected("Output stream unavailable.")
             val currentIme = _imeState.value
+            if (!currentIme.isActive || currentIme.fieldCounter <= 0) {
+                return@withContext CommandResult.UnsupportedText("Open a search box on your TV first, then type and send text.")
+            }
+            val out = remoteOutput ?: return@withContext CommandResult.NotConnected("Output stream unavailable.")
             val nextStart = if (replaceAll) 0 else currentIme.selectionStart.coerceAtLeast(0)
             val nextEnd = if (replaceAll) currentIme.currentText.length else currentIme.selectionEnd.coerceAtLeast(nextStart)
             val nextText = if (replaceAll) {
@@ -530,6 +552,7 @@ class AndroidTvRemoteConnection @Inject constructor(
             writeMutex.withLock {
                 try {
                     val startNs = System.nanoTime()
+                    _imeState.value = currentIme.copy(statusNote = "Sending text…")
                     val payload = AndroidTvRemoteCodec.encodeImeBatchEdit(
                         imeCounter = nextImeCounter,
                         fieldCounter = currentIme.fieldCounter,
@@ -545,11 +568,7 @@ class AndroidTvRemoteConnection @Inject constructor(
                         imeCounter = nextImeCounter,
                         selectionStart = nextText.length,
                         selectionEnd = nextText.length,
-                        statusNote = when {
-                            !currentIme.isActive -> "Sent without active TV focus signal — focus a search box on TV if text does not appear."
-                            hasNonAscii -> "Sent UTF-8 Unicode text (${text.length} chars)."
-                            else -> "Sent ${text.length} chars via IME batch edit."
-                        },
+                        statusNote = "Text sent",
                     )
                     logger.d(
                         TAG,
@@ -633,6 +652,7 @@ class AndroidTvRemoteConnection @Inject constructor(
                         }
                         is AndroidTvRemoteCodec.ParsedRemoteMessage.ImeKeyInject -> {
                             val status = message.status
+                            val hasField = (status?.counterField ?: 0) > 0
                             _imeState.value = _imeState.value.copy(
                                 isActive = true,
                                 packageName = message.packageName ?: _imeState.value.packageName,
@@ -641,12 +661,13 @@ class AndroidTvRemoteConnection @Inject constructor(
                                 fieldCounter = status?.counterField ?: _imeState.value.fieldCounter,
                                 selectionStart = status?.start ?: 0,
                                 selectionEnd = status?.end ?: 0,
-                                statusNote = "TV text field active${status?.label?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}",
+                                statusNote = if (hasField) "TV text field ready" else "Waiting for TV focus",
                             )
                             logger.d(TAG, "RX RemoteImeKeyInject pkg=${message.packageName} fieldCounter=${status?.counterField} len=${status?.value?.length ?: 0}")
                         }
                         is AndroidTvRemoteCodec.ParsedRemoteMessage.ImeShowRequest -> {
                             val status = message.status
+                            val hasField = (status?.counterField ?: 0) > 0
                             _imeState.value = _imeState.value.copy(
                                 isActive = true,
                                 fieldLabel = status?.label ?: _imeState.value.fieldLabel,
@@ -654,7 +675,7 @@ class AndroidTvRemoteConnection @Inject constructor(
                                 fieldCounter = status?.counterField ?: _imeState.value.fieldCounter,
                                 selectionStart = status?.start ?: 0,
                                 selectionEnd = status?.end ?: 0,
-                                statusNote = "TV requested keyboard input",
+                                statusNote = if (hasField) "TV text field ready" else "Waiting for TV focus",
                             )
                             logger.d(TAG, "RX RemoteImeShowRequest fieldCounter=${status?.counterField} label=${status?.label}")
                         }

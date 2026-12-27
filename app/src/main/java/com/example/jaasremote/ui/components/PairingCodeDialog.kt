@@ -35,10 +35,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.jaasremote.data.protocol.androidtv.AndroidTvPairingCodec
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 @Composable
 fun PairingCodeDialog(
@@ -48,6 +45,7 @@ fun PairingCodeDialog(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     var code by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
     val invalidMsg = stringResource(R.string.pairing_error_invalid_code)
@@ -64,13 +62,15 @@ fun PairingCodeDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        containerColor = ObsidianSurface,
+        containerColor = colors.surface,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textPrimary,
         shape = RoundedCornerShape(28.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.Key,
                 contentDescription = null,
-                tint = ElectricCyan,
+                tint = colors.accent,
                 modifier = Modifier.size(28.dp),
             )
         },
@@ -78,6 +78,7 @@ fun PairingCodeDialog(
             Text(
                 text = stringResource(R.string.pairing_title),
                 style = MaterialTheme.typography.headlineSmall,
+                color = colors.textPrimary,
             )
         },
         text = {
@@ -85,7 +86,7 @@ fun PairingCodeDialog(
                 Text(
                     text = stringResource(R.string.pairing_subtitle, deviceName),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
                 Spacer(Modifier.height(16.dp))
                 OutlinedTextField(
@@ -116,7 +117,7 @@ fun PairingCodeDialog(
                     Text(
                         text = shownError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = PowerCoral,
+                        color = colors.error,
                     )
                 }
             }

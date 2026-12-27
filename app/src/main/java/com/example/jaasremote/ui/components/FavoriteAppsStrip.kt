@@ -28,8 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.jaasremote.domain.model.TvAppItem
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.JaasTheme
 
 /**
  * Compact horizontal Favourite Apps shortcut strip shown optionally on the main Remote screen.
@@ -44,6 +43,8 @@ fun FavoriteAppsStrip(
     onOpenAppsLibrary: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = JaasTheme.colors
+
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
@@ -71,7 +72,7 @@ fun FavoriteAppsStrip(
                 )
                 if (isLaunching) {
                     CircularProgressIndicator(
-                        color = ElectricCyan,
+                        color = colors.accent,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(20.dp),
                     )
@@ -97,13 +98,13 @@ fun FavoriteAppsStrip(
                     Icon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = stringResource(R.string.p3_cd_open_apps),
-                        tint = ElectricCyan,
+                        tint = colors.accent,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = if (favorites.isEmpty()) stringResource(R.string.p3_apps_title) else "Apps",
                         style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
+                        color = colors.textPrimary,
                     )
                 }
             }

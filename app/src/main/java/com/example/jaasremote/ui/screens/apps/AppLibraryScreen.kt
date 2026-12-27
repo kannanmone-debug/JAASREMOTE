@@ -93,17 +93,7 @@ import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.TvAppIconView
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ConnectedEmerald
-import com.example.ui.theme.DeepVioletGlow
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PairingAmber
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.text.DateFormat
@@ -120,6 +110,7 @@ fun AppLibraryScreen(
     var showSetupGuide by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
 
+    val colors = JaasTheme.colors
     val isGlass = uiState.settings.uiStyle == UiStyle.LIQUID_GLASS
     val hazeState = rememberHazeState()
     val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -135,39 +126,61 @@ fun AppLibraryScreen(
     }
 
     Scaffold(
-        containerColor = AmoledBlack,
+        containerColor = colors.background,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Snackbar(
                     snackbarData = data,
-                    containerColor = ObsidianSurface,
-                    contentColor = TextPrimary,
-                    actionColor = ElectricCyan,
+                    containerColor = colors.surface,
+                    contentColor = colors.textPrimary,
+                    actionColor = colors.accent,
                     shape = RoundedCornerShape(16.dp),
                 )
             }
         },
     ) { _ ->
-        Box(modifier = Modifier.fillMaxSize().background(AmoledBlack)) {
+        Box(modifier = Modifier.fillMaxSize().background(if (isGlass) colors.glass.backdropBase else colors.background)) {
             if (isGlass) {
                 Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
-                    AsyncImage(
-                        model = R.drawable.img_liquid_glass_bg,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (colors.isDark) {
+                        AsyncImage(
+                            model = R.drawable.img_liquid_glass_bg,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xFFF4F7FF),
+                                            colors.glass.backdropBase,
+                                            Color(0xFFE7EEFC),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(ElectricCyan.copy(alpha = 0.22f), Color.Transparent),
+                                colors = listOf(
+                                    colors.glass.ambientA.copy(alpha = if (colors.isDark) 0.22f else 0.16f),
+                                    Color.Transparent,
+                                ),
                                 center = Offset(size.width * 0.2f, size.height * 0.2f),
                                 radius = size.minDimension * 0.7f,
                             ),
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(DeepVioletGlow.copy(alpha = 0.22f), Color.Transparent),
+                                colors = listOf(
+                                    colors.glass.ambientB.copy(alpha = if (colors.isDark) 0.22f else 0.18f),
+                                    Color.Transparent,
+                                ),
                                 center = Offset(size.width * 0.85f, size.height * 0.7f),
                                 radius = size.minDimension * 0.7f,
                             ),
@@ -197,20 +210,21 @@ fun AppLibraryScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(ClassicButtonSurface.copy(alpha = if (isGlass) 0.55f else 1f))
+                                .background(colors.buttonSurface.copy(alpha = if (isGlass) (if (colors.isDark) 0.55f else 0.85f) else 1f))
+                                .border(1.dp, if (isGlass) colors.glass.borderTop else colors.buttonBorder, CircleShape)
                                 .testTag("apps_back_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.cd_back_nav),
-                                tint = TextPrimary,
+                                tint = colors.textPrimary,
                             )
                         }
                         Spacer(Modifier.width(12.dp))
                         Text(
                             text = stringResource(R.string.p3_apps_title),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = TextPrimary,
+                            color = colors.textPrimary,
                         )
                     }
 
@@ -219,13 +233,13 @@ fun AppLibraryScreen(
                             onClick = { showManualDialog = true },
                             modifier = Modifier.size(48.dp).testTag("apps_manual_add_button"),
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.p3_manual_add), tint = TextPrimary)
+                            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.p3_manual_add), tint = colors.textPrimary)
                         }
                         IconButton(
                             onClick = { showSetupGuide = true },
                             modifier = Modifier.size(48.dp).testTag("apps_help_button"),
                         ) {
-                            Icon(Icons.Rounded.HelpOutline, contentDescription = stringResource(R.string.p3_setup_guide), tint = TextSecondary)
+                            Icon(Icons.Rounded.HelpOutline, contentDescription = stringResource(R.string.p3_setup_guide), tint = colors.textSecondary)
                         }
                         IconButton(
                             onClick = viewModel::toggleViewMode,
@@ -238,7 +252,7 @@ fun AppLibraryScreen(
                                     Icons.Rounded.GridView
                                 },
                                 contentDescription = "Toggle grid or list view",
-                                tint = ElectricCyan,
+                                tint = colors.accent,
                             )
                         }
                     }
@@ -264,24 +278,25 @@ fun AppLibraryScreen(
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = viewModel::setSearchQuery,
-                        placeholder = { Text(stringResource(R.string.p3_search_hint), color = TextSecondary) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary) },
+                        placeholder = { Text(stringResource(R.string.p3_search_hint), color = colors.textSecondary) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.textSecondary) },
                         trailingIcon = {
                             if (uiState.searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = TextSecondary)
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.textSecondary)
                                 }
                             }
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(20.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ElectricCyan,
-                            unfocusedBorderColor = ClassicButtonBorder,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedContainerColor = ObsidianSurface.copy(alpha = 0.72f),
-                            unfocusedContainerColor = ObsidianSurface.copy(alpha = 0.56f),
+                            focusedBorderColor = colors.accent,
+                            unfocusedBorderColor = colors.buttonBorder,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
+                            focusedContainerColor = colors.surface.copy(alpha = if (isGlass) (if (colors.isDark) 0.72f else 0.90f) else 1f),
+                            unfocusedContainerColor = colors.surface.copy(alpha = if (isGlass) (if (colors.isDark) 0.56f else 0.78f) else 1f),
+                            cursorColor = colors.accent,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -300,13 +315,14 @@ fun AppLibraryScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(ClassicButtonSurface.copy(alpha = if (isGlass) 0.55f else 1f))
+                            .background(colors.buttonSurface.copy(alpha = if (isGlass) (if (colors.isDark) 0.55f else 0.85f) else 1f))
+                            .border(1.dp, if (isGlass) colors.glass.borderTop else colors.buttonBorder, RoundedCornerShape(16.dp))
                             .testTag("apps_sort_button"),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Sort,
                             contentDescription = "Sort: ${uiState.sort.label}",
-                            tint = if (uiState.sort == AppLibrarySort.RECENTLY_ADDED) ElectricCyan else TextPrimary,
+                            tint = if (uiState.sort == AppLibrarySort.RECENTLY_ADDED) colors.accent else colors.textPrimary,
                         )
                     }
                 }
@@ -324,15 +340,21 @@ fun AppLibraryScreen(
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(if (selected) ElectricCyan.copy(alpha = 0.22f) else ClassicButtonSurface.copy(alpha = if (isGlass) 0.5f else 1f))
-                                .border(1.dp, if (selected) ElectricCyan else ClassicButtonBorder, RoundedCornerShape(18.dp))
+                                .background(
+                                    if (selected) {
+                                        if (colors.isDark) colors.accent.copy(alpha = 0.22f) else colors.accentContainer
+                                    } else {
+                                        colors.buttonSurface.copy(alpha = if (isGlass) (if (colors.isDark) 0.5f else 0.80f) else 1f)
+                                    },
+                                )
+                                .border(1.dp, if (selected) colors.accent else colors.buttonBorder, RoundedCornerShape(18.dp))
                                 .clickable { viewModel.setFilter(filter) }
                                 .testTag("apps_filter_${filter.name.lowercase()}"),
                         ) {
                             Text(
                                 text = filter.label,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) ElectricCyan else TextPrimary,
+                                color = if (selected) colors.accent else colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -349,8 +371,8 @@ fun AppLibraryScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                CircularProgressIndicator(color = ElectricCyan)
-                                Text("Scanning installed TV apps…", color = TextSecondary)
+                                CircularProgressIndicator(color = colors.accent)
+                                Text("Scanning installed TV apps…", color = colors.textSecondary)
                             }
                         }
 
@@ -369,15 +391,15 @@ fun AppLibraryScreen(
                                         stringResource(R.string.p3_empty_search)
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary,
+                                    color = colors.textSecondary,
                                     textAlign = TextAlign.Center,
                                 )
                                 if (!uiState.companionState.isPaired) {
                                     Button(
                                         onClick = { showPairingDialog = true },
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = ElectricCyan,
-                                            contentColor = Color(0xFF041016),
+                                            containerColor = colors.accent,
+                                            contentColor = colors.onAccent,
                                         ),
                                         modifier = Modifier.height(48.dp),
                                     ) {
@@ -458,11 +480,11 @@ fun AppLibraryScreen(
     if (showSetupGuide) {
         AlertDialog(
             onDismissRequest = { showSetupGuide = false },
-            containerColor = ObsidianSurface,
-            title = { Text(stringResource(R.string.p3_setup_guide), color = TextPrimary) },
-            text = { Text(stringResource(R.string.p3_setup_instructions), color = TextSecondary) },
+            containerColor = colors.surface,
+            title = { Text(stringResource(R.string.p3_setup_guide), color = colors.textPrimary) },
+            text = { Text(stringResource(R.string.p3_setup_instructions), color = colors.textSecondary) },
             confirmButton = {
-                TextButton(onClick = { showSetupGuide = false }) { Text("Done", color = ElectricCyan) }
+                TextButton(onClick = { showSetupGuide = false }) { Text("Done", color = colors.accent) }
             },
         )
     }
@@ -484,14 +506,15 @@ private fun CompanionStatusCard(
     onPair: () -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     val st = uiState.companionState
     val dotColor = when (st.status) {
-        CompanionConnectionStatus.CONNECTED -> ConnectedEmerald
+        CompanionConnectionStatus.CONNECTED -> colors.success
         CompanionConnectionStatus.CONNECTING,
-        CompanionConnectionStatus.DISCOVERING -> ElectricCyan
-        CompanionConnectionStatus.UNAUTHORIZED -> PairingAmber
-        CompanionConnectionStatus.ERROR -> PowerCoral
-        else -> PairingAmber
+        CompanionConnectionStatus.DISCOVERING -> colors.accent
+        CompanionConnectionStatus.UNAUTHORIZED -> colors.warning
+        CompanionConnectionStatus.ERROR -> colors.error
+        else -> colors.warning
     }
     val headline = when (st.status) {
         CompanionConnectionStatus.CONNECTED -> stringResource(R.string.p3_companion_connected)
@@ -515,7 +538,7 @@ private fun CompanionStatusCard(
                 Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(dotColor))
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(headline, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(headline, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     val meta = buildString {
                         st.deviceName?.let { append(it) }
                         st.host?.let {
@@ -528,7 +551,7 @@ private fun CompanionStatusCard(
                         }
                     }
                     if (meta.isNotEmpty()) {
-                        Text(meta, style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(meta, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -537,7 +560,7 @@ private fun CompanionStatusCard(
                 Text(
                     text = stringResource(R.string.p3_offline_cache_note),
                     style = MaterialTheme.typography.labelSmall,
-                    color = PairingAmber,
+                    color = colors.warning,
                 )
             }
 
@@ -553,11 +576,11 @@ private fun CompanionStatusCard(
                 Button(
                     onClick = onRefresh,
                     enabled = st.isPaired && !uiState.isRefreshing,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF041016)),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
                     modifier = Modifier.weight(1f).height(48.dp).testTag("apps_refresh_button"),
                 ) {
                     if (uiState.isRefreshing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF041016))
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onAccent)
                     } else {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -578,10 +601,11 @@ private fun TvAppGridCard(
     onToggleFavorite: () -> Unit,
     onToggleHidden: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     AdaptiveSurfaceBox(
         surfaceStyle = surfaceStyle,
         shape = RoundedCornerShape(20.dp),
-        accentHighlight = if (app.isFavorite) ElectricCyan else null,
+        accentHighlight = if (app.isFavorite) colors.accent else null,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = app.isInstalled && !isLaunching, onClick = onLaunch)
@@ -603,7 +627,7 @@ private fun TvAppGridCard(
                 )
                 if (isLaunching) {
                     CircularProgressIndicator(
-                        color = ElectricCyan,
+                        color = colors.accent,
                         strokeWidth = 2.5.dp,
                         modifier = Modifier.size(22.dp).align(Alignment.Center),
                     )
@@ -612,13 +636,13 @@ private fun TvAppGridCard(
             Text(
                 text = app.effectiveLabel,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (app.isInstalled) TextPrimary else TextSecondary,
+                color = if (app.isInstalled) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
             if (!app.isInstalled) {
-                Text("Uninstalled", style = MaterialTheme.typography.labelSmall, color = PowerCoral)
+                Text("Uninstalled", style = MaterialTheme.typography.labelSmall, color = colors.error)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -628,7 +652,7 @@ private fun TvAppGridCard(
                     Icon(
                         imageVector = if (app.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         contentDescription = if (app.isFavorite) "Remove favourite" else "Add favourite",
-                        tint = if (app.isFavorite) ElectricCyan else TextSecondary,
+                        tint = if (app.isFavorite) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -636,7 +660,7 @@ private fun TvAppGridCard(
                     Icon(
                         imageVector = if (app.isHidden) Icons.Rounded.RestoreFromTrash else Icons.Rounded.VisibilityOff,
                         contentDescription = if (app.isHidden) "Restore app" else "Hide app",
-                        tint = TextSecondary,
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(19.dp),
                     )
                 }
@@ -657,10 +681,11 @@ private fun TvAppListRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     AdaptiveSurfaceBox(
         surfaceStyle = surfaceStyle,
         shape = RoundedCornerShape(18.dp),
-        accentHighlight = if (app.isFavorite) ElectricCyan else null,
+        accentHighlight = if (app.isFavorite) colors.accent else null,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = app.isInstalled && !isLaunching, onClick = onLaunch),
@@ -681,33 +706,33 @@ private fun TvAppListRow(
                 Text(
                     text = app.effectiveLabel,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (app.isInstalled) TextPrimary else TextSecondary,
+                    color = if (app.isInstalled) colors.textPrimary else colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = if (app.isInstalled) app.category else "Uninstalled on TV",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (app.isInstalled) TextSecondary else PowerCoral,
+                    color = if (app.isInstalled) colors.textSecondary else colors.error,
                     maxLines = 1,
                 )
             }
             if (isLaunching) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ElectricCyan)
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
             } else {
                 if (showOrderButtons) {
                     IconButton(onClick = onMoveUp) {
-                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                     }
                     IconButton(onClick = onMoveDown) {
-                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
                         imageVector = if (app.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                         contentDescription = if (app.isFavorite) "Remove favourite" else "Add favourite",
-                        tint = if (app.isFavorite) ElectricCyan else TextSecondary,
+                        tint = if (app.isFavorite) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -715,7 +740,7 @@ private fun TvAppListRow(
                     Icon(
                         imageVector = if (app.isHidden) Icons.Rounded.RestoreFromTrash else Icons.Rounded.VisibilityOff,
                         contentDescription = if (app.isHidden) "Restore app" else "Hide app",
-                        tint = TextSecondary,
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -729,19 +754,20 @@ private fun ManualPackageDialog(
     onAdd: (packageName: String, label: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     var pkg by rememberSaveable { mutableStateOf("") }
     var label by rememberSaveable { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ObsidianSurface,
-        title = { Text("Add Manual Shortcut", color = TextPrimary) },
+        containerColor = colors.surface,
+        title = { Text("Add Manual Shortcut", color = colors.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Advanced personal-use shortcut. Package will only launch if installed on your TV.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
                 OutlinedTextField(
                     value = pkg,
@@ -749,6 +775,13 @@ private fun ManualPackageDialog(
                     label = { Text("Package name") },
                     placeholder = { Text("com.google.android.youtube.tv") },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.buttonBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        cursorColor = colors.accent,
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("manual_pkg_input"),
                 )
                 OutlinedTextField(
@@ -756,6 +789,13 @@ private fun ManualPackageDialog(
                     onValueChange = { label = it },
                     label = { Text("Display label (optional)") },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.buttonBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        cursorColor = colors.accent,
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("manual_label_input"),
                 )
             }
@@ -764,7 +804,7 @@ private fun ManualPackageDialog(
             Button(
                 onClick = { onAdd(pkg, label) },
                 enabled = pkg.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF041016)),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
                 Text("Add Shortcut")
             }

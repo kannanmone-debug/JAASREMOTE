@@ -227,4 +227,27 @@
     <string name="shortcut_keyboard_long">Open TV Keyboard</string>
     <string name="shortcut_apps_short">TV Apps</string>
     <string name="shortcut_apps_long">Open TV App Library</string>
+
+    <!-- Bluetooth HID Remote Mode -->
+    <string name="settings_section_bluetooth_remote">Bluetooth Remote</string>
+    <string name="cd_bt_refresh">Refresh Bluetooth HID status</string>
+    <string name="bt_connected_host">Connected TV host</string>
+    <string name="bt_perm_title">Bluetooth Permissions Required</string>
+    <string name="bt_perm_explanation">JAAS Remote needs Bluetooth Connect and Advertise permissions to register as a standard Bluetooth Keyboard, Mouse &amp; Remote peripheral for your Xiaomi Mi Box 4K. No location or scanning permissions are requested.</string>
+    <string name="bt_perm_denied_note">Permissions were denied. Grant Bluetooth Connect &amp; Advertise in system settings to enable Bluetooth Remote mode.</string>
+    <string name="bt_grant_permissions">Grant Permissions</string>
+    <string name="bt_enable_action">Turn On Bluetooth</string>
+    <string name="bt_register_action">Register HID</string>
+    <string name="bt_unregister_action">Unregister</string>
+    <string name="bt_discoverable_action">Discoverable</string>
+    <string name="bt_reconnect_last">Reconnect %1$s</string>
+    <string name="bt_paired_devices">Paired Bluetooth Hosts</string>
+    <string name="bt_pairing_instructions">How to pair with Xiaomi Mi Box 4K:\n1. Tap Register HID above.\n2. Tap Discoverable.\n3. On Mi Box: Settings → Remotes &amp; Accessories → Add accessory.\n4. Select \"JAAS Remote\" to pair.\n\nNo pairing secrets are stored manually — Android manages Bluetooth security.</string>
+    <string name="bt_touchpad_title">Mouse Pointer</string>
+    <string name="bt_touchpad_hint">Drag to move pointer · Tap left click · 2-finger tap right click · 2-finger drag scroll · Hold to drag</string>
+    <string name="bt_touchpad_note">Native Bluetooth HID Mouse Pointer active. Pointer, clicks, scroll, and drag work directly on Xiaomi Mi Box 4K.</string>
+    <string name="bt_mouse_left">Left</string>
+    <string name="bt_mouse_middle">Middle</string>
+    <string name="bt_mouse_right">Right</string>
+    <string name="bt_keyboard_unicode_notice">Bluetooth HID uses standard USB keyboard scancodes (ASCII). Switch to Wi-Fi ATV v2 to type Malayalam / Unicode text.</string>
 </resources>

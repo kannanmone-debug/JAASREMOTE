@@ -52,7 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -62,18 +62,9 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.jaasremote.domain.model.BuiltInButtonId
-import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.RemoteProfile
 import com.example.jaasremote.domain.model.RemoteSectionSlot
-import com.example.jaasremote.domain.model.parseAccentColor
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 import kotlin.math.roundToInt
 
 /**
@@ -88,8 +79,10 @@ fun RemoteLayoutEditorScreen(
     viewModel: RemoteCustomizationViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = JaasTheme.colors
     val profile = uiState.activeProfile
-    val accent = parseAccentColor(profile.customization.accentColorHex, ElectricCyan)
+    val accent = JaasTheme.resolveAccent(profile.customization.accentColorHex, colors.accent)
+    val onAccent = JaasTheme.onColor(accent)
 
     var draftOrder by remember(profile.id, profile.updatedAtMs) {
         mutableStateOf(RemoteSectionSlot.sanitizeOrder(profile.slotOrder))
@@ -110,7 +103,7 @@ fun RemoteLayoutEditorScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmoledBlack)
+            .background(colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -131,14 +124,15 @@ fun RemoteLayoutEditorScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(ClassicButtonSurface)
+                        .background(colors.buttonSurface)
+                        .border(1.dp, colors.buttonBorder, CircleShape)
                         .testTag("editor_cancel_button"),
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Cancel editing", tint = TextPrimary)
+                    Icon(Icons.Rounded.Close, contentDescription = "Cancel editing", tint = colors.textPrimary)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Layout Editor", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                    Text("Layout Editor", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
                     Text("Hold & drag handles to reorder · ${profile.name}", style = MaterialTheme.typography.labelSmall, color = accent)
                 }
                 Button(
@@ -146,7 +140,7 @@ fun RemoteLayoutEditorScreen(
                         viewModel.saveLayoutEditorDraft(draftOrder, draftConfig, draftButtonIds)
                         onDone()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = AmoledBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
                     modifier = Modifier.height(48.dp).testTag("editor_save_button"),
                 ) {
                     Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -156,17 +150,25 @@ fun RemoteLayoutEditorScreen(
             }
 
             // Resize Quick Presets (S / M / L)
+            val cardShape = RoundedCornerShape(18.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ClassicButtonBorder, RoundedCornerShape(18.dp))
+                    .then(
+                        if (!colors.isDark) {
+                            Modifier.shadow(elevation = 4.dp, shape = cardShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clip(cardShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.buttonBorder, cardShape)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Button Size", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                Text("Button Size", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("S" to 0.88f, "M" to 1.0f, "L" to 1.18f).forEach { (label, scale) ->
                         val active = kotlin.math.abs(draftConfig.buttonSizeScale - scale) < 0.05f
@@ -175,8 +177,14 @@ fun RemoteLayoutEditorScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) accent.copy(alpha = 0.22f) else ClassicButtonSurface)
-                                .border(1.dp, if (active) accent else ClassicButtonBorder, RoundedCornerShape(12.dp))
+                                .background(
+                                    if (active) {
+                                        if (colors.isDark) accent.copy(alpha = 0.22f) else colors.accentContainer
+                                    } else {
+                                        colors.surfaceElevated
+                                    },
+                                )
+                                .border(1.dp, if (active) accent else colors.buttonBorder, RoundedCornerShape(12.dp))
                                 .clickable {
                                     draftConfig = draftConfig.copy(
                                         buttonSizeScale = scale,
@@ -184,7 +192,7 @@ fun RemoteLayoutEditorScreen(
                                     )
                                 },
                         ) {
-                            Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) accent else TextPrimary)
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) accent else colors.textPrimary)
                         }
                     }
                 }
@@ -216,12 +224,30 @@ fun RemoteLayoutEditorScreen(
                             .fillMaxWidth()
                             .zIndex(if (isDragging) 10f else 0f)
                             .offset { IntOffset(0, if (isDragging) dragOffsetY.roundToInt() else 0) }
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (isDragging) accent.copy(alpha = 0.16f) else ObsidianSurface)
+                            .then(
+                                if (!colors.isDark) {
+                                    Modifier.shadow(
+                                        elevation = if (isDragging) 10.dp else 3.dp,
+                                        shape = cardShape,
+                                        ambientColor = colors.shadow,
+                                        spotColor = colors.shadow,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clip(cardShape)
+                            .background(
+                                if (isDragging) {
+                                    if (colors.isDark) accent.copy(alpha = 0.16f) else colors.accentContainer
+                                } else {
+                                    colors.surface
+                                },
+                            )
                             .border(
                                 width = if (isDragging) 1.5.dp else 1.dp,
-                                color = if (isDragging) accent else ClassicButtonBorder,
-                                shape = RoundedCornerShape(18.dp),
+                                color = if (isDragging) accent else colors.buttonBorder,
+                                shape = cardShape,
                             )
                             .pointerInput(key, draftOrder) {
                                 detectDragGesturesAfterLongPress(
@@ -263,7 +289,7 @@ fun RemoteLayoutEditorScreen(
                         Icon(
                             imageVector = Icons.Rounded.DragHandle,
                             contentDescription = "Drag to reorder ${slot.label}",
-                            tint = if (isDragging) accent else TextSecondary,
+                            tint = if (isDragging) accent else colors.textSecondary,
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(Modifier.width(10.dp))
@@ -271,7 +297,7 @@ fun RemoteLayoutEditorScreen(
                             Text(
                                 text = slot.label,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (isHidden) TextSecondary else TextPrimary,
+                                color = if (isHidden) colors.textSecondary else colors.textPrimary,
                             )
                             Text(
                                 text = when (slot) {
@@ -279,7 +305,7 @@ fun RemoteLayoutEditorScreen(
                                     else -> if (isHidden) "Hidden" else "Visible"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isHidden) PowerCoral else accent,
+                                color = if (isHidden) colors.error else accent,
                             )
                         }
                         IconButton(
@@ -292,7 +318,7 @@ fun RemoteLayoutEditorScreen(
                                 }
                             },
                         ) {
-                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                         }
                         IconButton(
                             onClick = {
@@ -304,7 +330,7 @@ fun RemoteLayoutEditorScreen(
                                 }
                             },
                         ) {
-                            Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                         }
                         if (slot != RemoteSectionSlot.CUSTOM_BUTTONS) {
                             IconButton(
@@ -332,7 +358,7 @@ fun RemoteLayoutEditorScreen(
                                 Icon(
                                     imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                     contentDescription = if (isHidden) "Show ${slot.label}" else "Hide ${slot.label}",
-                                    tint = if (isHidden) TextSecondary else accent,
+                                    tint = if (isHidden) colors.textSecondary else accent,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -353,7 +379,8 @@ fun RemoteLayoutEditorScreen(
                 }
                 Button(
                     onClick = { showAddButton = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = ClassicButtonSurface, contentColor = TextPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.buttonSurface, contentColor = colors.textPrimary),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.buttonBorder),
                     modifier = Modifier.weight(1f).height(48.dp).testTag("editor_add_custom_button"),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -380,9 +407,9 @@ fun RemoteLayoutEditorScreen(
     if (confirmRestore) {
         AlertDialog(
             onDismissRequest = { confirmRestore = false },
-            containerColor = ObsidianSurface,
-            title = { Text("Restore Default Layout?", color = TextPrimary) },
-            text = { Text("Built-in controls will return to their default order, visibility, and size.", color = TextSecondary) },
+            containerColor = colors.surface,
+            title = { Text("Restore Default Layout?", color = colors.textPrimary) },
+            text = { Text("Built-in controls will return to their default order, visibility, and size.", color = colors.textSecondary) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -392,7 +419,7 @@ fun RemoteLayoutEditorScreen(
                         draftOrder = def.slotOrder
                         draftConfig = def.customization
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = AmoledBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccent),
                 ) { Text("Restore") }
             },
             dismissButton = {

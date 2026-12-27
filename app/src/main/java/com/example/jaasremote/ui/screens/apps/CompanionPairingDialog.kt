@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -47,13 +46,7 @@ import com.example.R
 import com.example.jaasremote.data.companion.CompanionProtocolCodec
 import com.example.jaasremote.domain.model.CompanionState
 import com.example.jaasremote.domain.model.DiscoveredCompanion
-import com.example.ui.theme.ClassicButtonBorder
-import com.example.ui.theme.ClassicButtonSurface
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.PowerCoral
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.JaasTheme
 
 @Composable
 fun CompanionPairingDialog(
@@ -70,6 +63,7 @@ fun CompanionPairingDialog(
     onForget: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     var host by rememberSaveable { mutableStateOf(companionState.host ?: defaultHost) }
     var code by rememberSaveable { mutableStateOf("") }
 
@@ -80,8 +74,8 @@ fun CompanionPairingDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ObsidianSurface,
-        title = { Text(stringResource(R.string.p3_pair_companion), color = TextPrimary) },
+        containerColor = colors.surface,
+        title = { Text(stringResource(R.string.p3_pair_companion), color = colors.textPrimary) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -90,7 +84,7 @@ fun CompanionPairingDialog(
                 Text(
                     text = "Start JAAS Remote TV Companion on your Xiaomi Mi Box 4K and enter the 6-digit code shown on screen.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = colors.textSecondary,
                 )
 
                 // Discovered via NSD/mDNS
@@ -102,7 +96,7 @@ fun CompanionPairingDialog(
                     Text(
                         text = if (isScanning) "Scanning local Wi-Fi…" else "Discovered companions",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ElectricCyan,
+                        color = colors.accent,
                     )
                     TextButton(onClick = onStartScan) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -117,23 +111,23 @@ fun CompanionPairingDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ClassicButtonSurface)
+                            .background(colors.buttonSurface)
                             .border(
                                 1.dp,
-                                if (host == item.host) ElectricCyan else ClassicButtonBorder,
+                                if (host == item.host) colors.accent else colors.buttonBorder,
                                 RoundedCornerShape(12.dp),
                             )
                             .clickable { host = item.host }
                             .padding(10.dp),
                     ) {
-                        Icon(Icons.Rounded.Tv, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Tv, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(item.deviceName, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                            Text(item.deviceName, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                             Text(
                                 "${item.host}:${item.port}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = TextSecondary,
+                                color = colors.textSecondary,
                             )
                         }
                     }
@@ -145,10 +139,11 @@ fun CompanionPairingDialog(
                     label = { Text("TV Companion IP") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ElectricCyan,
-                        unfocusedBorderColor = ClassicButtonBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.buttonBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        cursorColor = colors.accent,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -165,10 +160,11 @@ fun CompanionPairingDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ElectricCyan,
-                        unfocusedBorderColor = ClassicButtonBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.buttonBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        cursorColor = colors.accent,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -179,7 +175,7 @@ fun CompanionPairingDialog(
                     Text(
                         text = errorMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = PowerCoral,
+                        color = colors.error,
                     )
                 }
 
@@ -202,7 +198,7 @@ fun CompanionPairingDialog(
                                 onForget()
                                 onDismiss()
                             },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = PowerCoral),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Forget", maxLines = 1)
@@ -216,8 +212,8 @@ fun CompanionPairingDialog(
                 onClick = { onPair(host, CompanionProtocolCodec.DEFAULT_PORT, code) },
                 enabled = !isPairing && host.isNotBlank() && code.length == 6,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricCyan,
-                    contentColor = Color(0xFF041016),
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
                 ),
                 modifier = Modifier
                     .height(48.dp)
@@ -227,7 +223,7 @@ fun CompanionPairingDialog(
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = Color(0xFF041016),
+                        color = colors.onAccent,
                     )
                 } else {
                     Text("Pair & Sync")

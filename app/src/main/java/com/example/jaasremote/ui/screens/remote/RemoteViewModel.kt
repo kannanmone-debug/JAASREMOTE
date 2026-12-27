@@ -3,20 +3,34 @@ package com.example.jaasremote.ui.screens.remote
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jaasremote.data.repository.CustomizationRepository
+import com.example.jaasremote.data.repository.InputStudioRepository
 import com.example.jaasremote.data.repository.TvAppLibraryRepository
 import com.example.jaasremote.data.repository.TvRepository
+import com.example.jaasremote.domain.connection.CommandRouteCategory
+import com.example.jaasremote.domain.connection.DualTransportRouter
+import com.example.jaasremote.domain.connection.RouteDecision
 import com.example.jaasremote.domain.model.AppSettings
+import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.CommandResult
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomButtonAction
 import com.example.jaasremote.domain.model.CustomButtonDefinition
+import com.example.jaasremote.domain.model.HidKeyModifier
+import com.example.jaasremote.domain.model.HidMouseButton
 import com.example.jaasremote.domain.model.ImeSessionState
+import com.example.jaasremote.domain.model.InputCustomAction
+import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.InputStudioProfile
 import com.example.jaasremote.domain.model.KeyAction
+import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteProfile
+import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.TvDevice
+import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,6 +53,7 @@ data class RemoteUiState(
     val devices: List<TvDevice> = emptyList(),
     val selectedDevice: TvDevice? = null,
     val connectionState: ConnectionState = ConnectionState.Disconnected,
+    val bluetoothState: BluetoothHidState = BluetoothHidState(),
     val isWifiOnline: Boolean = true,
     val pairingError: String? = null,
     val activeMode: RemoteMode = RemoteMode.REMOTE,
@@ -48,7 +63,11 @@ data class RemoteUiState(
     val profiles: List<RemoteProfile> = RemoteProfile.builtInDefaults(),
     val activeProfile: RemoteProfile = RemoteProfile.builtInDefaults().first(),
     val customButtons: List<CustomButtonDefinition> = emptyList(),
-)
+    val activeInputProfile: InputStudioProfile = InputStudioProfile.builtInDefaults().first(),
+) {
+    val activeTransport: RemoteTransport
+        get() = settings.preferredTransport
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -56,6 +75,7 @@ class RemoteViewModel @Inject constructor(
     private val repository: TvRepository,
     private val appLibraryRepository: TvAppLibraryRepository,
     private val customizationRepository: CustomizationRepository,
+    private val inputStudioRepository: InputStudioRepository,
 ) : ViewModel() {
 
     private val _pairingError = MutableStateFlow<String?>(null)
@@ -125,6 +145,10 @@ class RemoteViewModel @Inject constructor(
             activeProfile = active,
             customButtons = buttons,
         )
+    }.combine(repository.bluetoothState) { state, btState ->
+        state.copy(bluetoothState = btState)
+    }.combine(inputStudioRepository.activeProfileFlow) { state, inputProfile ->
+        state.copy(activeInputProfile = inputProfile)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -142,6 +166,7 @@ class RemoteViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             customizationRepository.ensureBuiltInProfilesSeeded()
+            inputStudioRepository.ensureBuiltInSeeded()
         }
         // Trigger non-blocking auto-connect immediately after loading saved device.
         viewModelScope.launch {
@@ -155,6 +180,25 @@ class RemoteViewModel @Inject constructor(
 
     fun onAppResumed() {
         repository.onAppResumed()
+        repository.refreshBluetoothCapability()
+    }
+
+    fun onAppPaused() {
+        repository.releaseAllBluetoothInputs()
+    }
+
+    fun releaseAllBluetoothInputs() {
+        repository.releaseAllBluetoothInputs()
+    }
+
+    fun selectTransport(transport: RemoteTransport) {
+        viewModelScope.launch {
+            // Persists preferred transport without disconnecting a healthy Wi-Fi or Bluetooth session.
+            repository.setPreferredTransport(transport)
+            if (transport == RemoteTransport.BLUETOOTH) {
+                repository.refreshBluetoothCapability()
+            }
+        }
     }
 
     fun selectProfile(profileId: String) {
@@ -163,40 +207,80 @@ class RemoteViewModel @Inject constructor(
         }
     }
 
+    fun selectKeyboardLayout(layout: KeyboardLayoutType) {
+        viewModelScope.launch {
+            val current = uiState.value.activeInputProfile
+            inputStudioRepository.saveProfile(current.copy(activeKeyboardLayout = layout))
+        }
+    }
+
+    fun selectMouseMode(mode: MouseModeType) {
+        viewModelScope.launch {
+            val current = uiState.value.activeInputProfile
+            inputStudioRepository.saveProfile(current.copy(activeMouseMode = mode))
+        }
+    }
+
+    fun executeInputCustomButton(button: InputCustomButton, gesture: CustomButtonGesture) {
+        val action = when (gesture) {
+            CustomButtonGesture.TAP -> button.tapAction
+            CustomButtonGesture.LONG_PRESS -> button.longPressAction
+            CustomButtonGesture.DOUBLE_TAP -> button.doubleTapAction
+        }
+        when {
+            action == InputCustomAction.NONE -> Unit
+            action.isLaunchApp -> launchAppByPackage(button.targetAppPackage, button.label)
+            action.isMouseClick != null -> sendMouseClick(action.isMouseClick)
+            action.remoteCommand != null -> sendCommand(action.remoteCommand, KeyAction.TAP)
+        }
+    }
+
     fun executeCustomButton(button: CustomButtonDefinition, isLongPress: Boolean) {
         val action = if (isLongPress) button.longPressAction else button.tapAction
         val targetPkg = if (isLongPress) button.longPressAppPackage else button.tapAppPackage
         when {
             action == CustomButtonAction.NONE -> Unit
-            action.isLaunchApp -> {
-                if (targetPkg.isNullOrBlank()) {
-                    _messages.tryEmit("No app assigned to \"${button.name}\".")
-                    return
-                }
-                val deviceId = uiState.value.selectedDevice?.id ?: run {
-                    _messages.tryEmit("No TV selected.")
-                    return
-                }
-                viewModelScope.launch {
-                    val matched = allTvAppsFlow.first().firstOrNull { it.packageName == targetPkg }
-                        ?: uiState.value.favoriteApps.firstOrNull { it.packageName == targetPkg }
-                    if (matched == null) {
-                        _messages.tryEmit("App is not available in your TV App Library yet.")
-                        return@launch
-                    }
-                    _launchingAppPackage.value = matched.packageName
-                    val res = appLibraryRepository.launchApp(deviceId, matched)
-                    _launchingAppPackage.value = null
-                    if (res.isFailure) {
-                        _messages.tryEmit(res.exceptionOrNull()?.message ?: "Could not launch ${matched.effectiveLabel}.")
-                    }
-                }
-            }
+            action.isLaunchApp -> launchAppByPackage(targetPkg, button.name)
             action.remoteCommand != null -> sendCommand(action.remoteCommand, KeyAction.TAP)
         }
     }
 
+    private fun launchAppByPackage(targetPkg: String?, label: String) {
+        val decision = decideRoute(CommandRouteCategory.APP_LAUNCH_OR_COMPANION)
+        if (decision is RouteDecision.Unavailable) {
+            _messages.tryEmit(decision.reason)
+            return
+        }
+        if (targetPkg.isNullOrBlank()) {
+            _messages.tryEmit("No app assigned to \"$label\".")
+            return
+        }
+        val deviceId = uiState.value.selectedDevice?.id ?: run {
+            _messages.tryEmit("No TV selected.")
+            return
+        }
+        viewModelScope.launch {
+            val matched = allTvAppsFlow.first().firstOrNull { it.packageName == targetPkg }
+                ?: uiState.value.favoriteApps.firstOrNull { it.packageName == targetPkg }
+            if (matched == null) {
+                _messages.tryEmit("App is not available in your TV App Library yet.")
+                return@launch
+            }
+            _launchingAppPackage.value = matched.packageName
+            val res = appLibraryRepository.launchApp(deviceId, matched)
+            _launchingAppPackage.value = null
+            if (res.isFailure) {
+                _messages.tryEmit(res.exceptionOrNull()?.message ?: "Could not launch ${matched.effectiveLabel}.")
+            }
+        }
+    }
+
     fun launchFavoriteApp(app: TvAppItem) {
+        val decision = decideRoute(CommandRouteCategory.APP_LAUNCH_OR_COMPANION)
+        if (decision is RouteDecision.Unavailable) {
+            _messages.tryEmit(decision.reason)
+            return
+        }
         val deviceId = uiState.value.selectedDevice?.id ?: return
         if (_launchingAppPackage.value != null) return
         viewModelScope.launch {
@@ -215,42 +299,136 @@ class RemoteViewModel @Inject constructor(
                 _messages.tryEmit("Voice audio streaming (PCM 8kHz) is not included yet in P2. Use the Keyboard tab to search.")
                 return@launch
             }
-            when (val result = repository.sendCommand(command, action)) {
-                is CommandResult.Success -> Unit
-                is CommandResult.Unsupported -> {
-                    _messages.tryEmit("${result.command.label} is not supported over ${result.protocolName}.")
-                }
-                is CommandResult.UnsupportedText -> {
-                    _messages.tryEmit(result.reason)
-                }
-                is CommandResult.NotConnected -> {
-                    _messages.tryEmit(result.reason)
-                }
-                is CommandResult.Error -> {
-                    _messages.tryEmit(result.message)
-                }
+            val decision = decideRoute(CommandRouteCategory.TV_CONTROL_COMMAND, command = command)
+            val result = when (decision) {
+                is RouteDecision.UseWifi -> repository.sendCommand(command, action)
+                is RouteDecision.UseBluetoothHid -> repository.sendBluetoothCommand(command, action)
+                is RouteDecision.Unavailable -> CommandResult.NotConnected(decision.reason)
             }
+            emitIfFailed(result)
         }
     }
 
     fun setMode(mode: RemoteMode) {
+        if (_activeMode.value != mode &&
+            (_activeMode.value == RemoteMode.KEYBOARD || _activeMode.value == RemoteMode.TOUCHPAD)
+        ) {
+            repository.releaseAllBluetoothInputs()
+        }
         _activeMode.value = mode
     }
 
     fun sendImeText(text: String, replaceAll: Boolean) {
         viewModelScope.launch {
-            when (val result = repository.sendImeText(text, replaceAll)) {
-                is CommandResult.Success -> Unit
-                is CommandResult.UnsupportedText -> _messages.tryEmit(result.reason)
-                is CommandResult.Unsupported -> _messages.tryEmit("Text input is not supported over ${result.protocolName}.")
-                is CommandResult.NotConnected -> _messages.tryEmit(result.reason)
-                is CommandResult.Error -> _messages.tryEmit(result.message)
+            val hasNonAscii = text.any { it.code > 0x7F }
+            val category = if (hasNonAscii) CommandRouteCategory.UNICODE_IME_TEXT else CommandRouteCategory.ASCII_TEXT
+            val decision = decideRoute(category)
+            val result = when (decision) {
+                is RouteDecision.UseWifi -> repository.sendImeText(text, replaceAll)
+                is RouteDecision.UseBluetoothHid -> repository.sendBluetoothText(text)
+                is RouteDecision.Unavailable -> CommandResult.UnsupportedText(decision.reason)
             }
+            emitIfFailed(result)
         }
     }
 
     fun clearImeField() {
-        sendImeText(text = "", replaceAll = true)
+        val state = uiState.value
+        val decision = decideRoute(CommandRouteCategory.TV_CONTROL_COMMAND, command = RemoteCommand.DEL)
+        when (decision) {
+            is RouteDecision.UseWifi -> if (state.imeState.isActive) {
+                viewModelScope.launch { emitIfFailed(repository.sendImeText(text = "", replaceAll = true)) }
+            } else {
+                sendCommand(RemoteCommand.DEL, KeyAction.TAP)
+            }
+            is RouteDecision.UseBluetoothHid -> sendCommand(RemoteCommand.DEL, KeyAction.TAP)
+            is RouteDecision.Unavailable -> _messages.tryEmit(decision.reason)
+        }
+    }
+
+    // --- Capability-routed Bluetooth HID Mouse & Keyboard reports (never duplicated over Wi-Fi) ---
+    fun sendMouseMove(dx: Int, dy: Int, wheel: Int = 0) {
+        if (decideRoute(CommandRouteCategory.MOUSE_REPORT) !is RouteDecision.UseBluetoothHid) return
+        viewModelScope.launch {
+            repository.sendBluetoothMouseMove(dx, dy, wheel)
+        }
+    }
+
+    fun sendMouseClick(button: Int = HidMouseButton.LEFT) {
+        val decision = decideRoute(CommandRouteCategory.MOUSE_REPORT)
+        if (decision is RouteDecision.Unavailable) {
+            _messages.tryEmit(decision.reason)
+            return
+        }
+        viewModelScope.launch {
+            emitIfFailed(repository.sendBluetoothMouseClick(button))
+        }
+    }
+
+    fun setMouseButtonHeld(button: Int, held: Boolean) {
+        if (!held) {
+            // Always allow releasing a held button even if state just transitioned.
+            viewModelScope.launch { repository.setBluetoothMouseButtonHeld(button, false) }
+            return
+        }
+        if (decideRoute(CommandRouteCategory.MOUSE_REPORT) !is RouteDecision.UseBluetoothHid) return
+        viewModelScope.launch {
+            repository.setBluetoothMouseButtonHeld(button, true)
+        }
+    }
+
+    fun sendMouseScroll(wheelDelta: Int) {
+        if (decideRoute(CommandRouteCategory.MOUSE_REPORT) !is RouteDecision.UseBluetoothHid) return
+        viewModelScope.launch {
+            repository.sendBluetoothMouseScroll(wheelDelta)
+        }
+    }
+
+    fun sendBluetoothKeyboardKey(usage: Int, modifiers: Int = HidKeyModifier.NONE) {
+        val decision = decideRoute(CommandRouteCategory.PHYSICAL_KEY_REPORT)
+        if (decision is RouteDecision.Unavailable) {
+            _messages.tryEmit(decision.reason)
+            return
+        }
+        viewModelScope.launch {
+            emitIfFailed(repository.sendBluetoothKeyboardKey(usage, modifiers, KeyAction.TAP))
+        }
+    }
+
+    fun requestImeFocus() {
+        val decision = decideRoute(CommandRouteCategory.TV_CONTROL_COMMAND)
+        if (decision !is RouteDecision.UseWifi) return
+        viewModelScope.launch {
+            repository.requestImeFocus()
+        }
+    }
+
+    private fun decideRoute(
+        category: CommandRouteCategory,
+        command: RemoteCommand? = null,
+    ): RouteDecision {
+        val state = uiState.value
+        val wifiConn = state.connectionState
+        return DualTransportRouter.decide(
+            category = category,
+            preferredTransport = state.activeTransport,
+            wifiConnected = wifiConn.isConnected,
+            wifiProtocol = (wifiConn as? ConnectionState.Connected)?.protocol,
+            bluetoothReady = state.bluetoothState.isConnected,
+            hasActiveImeFocus = state.imeState.isActive,
+            command = command,
+        )
+    }
+
+    private fun emitIfFailed(result: CommandResult) {
+        when (result) {
+            is CommandResult.Success -> Unit
+            is CommandResult.Unsupported ->
+                _messages.tryEmit("${result.command.label} is not supported over ${result.protocolName}.")
+            is CommandResult.UnsupportedText -> _messages.tryEmit(result.reason)
+            is CommandResult.NotConnected -> _messages.tryEmit(result.reason)
+            is CommandResult.Error -> _messages.tryEmit(result.message)
+        }
     }
 
     fun setTouchpadSensitivity(sensitivity: Float) {
@@ -275,7 +453,16 @@ class RemoteViewModel @Inject constructor(
     }
 
     fun retryConnection() {
-        repository.reconnect()
+        if (uiState.value.activeTransport == RemoteTransport.BLUETOOTH) {
+            viewModelScope.launch {
+                val res = repository.reconnectLastBluetoothHost()
+                if (res.isFailure) {
+                    _messages.tryEmit(res.exceptionOrNull()?.message ?: "Open Settings → Bluetooth Remote to pair.")
+                }
+            }
+        } else {
+            repository.reconnect()
+        }
     }
 
     fun submitPairingCode(code: String) {

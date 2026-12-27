@@ -558,6 +558,11 @@ class TvConnectionManager @Inject constructor(
         }
     }
 
+    suspend fun requestImeFocus(): CommandResult {
+        val conn = activeConnection ?: return CommandResult.NotConnected("Not connected to a TV.")
+        return conn.requestImeFocus()
+    }
+
     suspend fun disconnect(manual: Boolean = true) {
         manuallyDisconnected = manual
         sessionGenCounter.incrementAndGet()

@@ -10,6 +10,7 @@ import com.example.jaasremote.ui.screens.customize.RemoteLayoutEditorScreen
 import com.example.jaasremote.ui.screens.remote.RemoteHostScreen
 import com.example.jaasremote.ui.screens.settings.SettingsScreen
 import com.example.jaasremote.ui.screens.setup.TvSetupScreen
+import com.example.jaasremote.ui.screens.studio.InputStudioSettingsScreen
 
 object JaasRoutes {
     const val ROUTE_REMOTE = "remote"
@@ -18,6 +19,7 @@ object JaasRoutes {
     const val ROUTE_APPS = "apps"
     const val ROUTE_CUSTOMIZE = "customize"
     const val ROUTE_LAYOUT_EDITOR = "layout_editor"
+    const val ROUTE_INPUT_STUDIO = "input_studio"
 }
 
 @Composable
@@ -37,6 +39,7 @@ fun JaasNavGraph() {
                 onOpenApps = { navController.navigate(JaasRoutes.ROUTE_APPS) },
                 onOpenLayoutEditor = { navController.navigate(JaasRoutes.ROUTE_LAYOUT_EDITOR) },
                 onOpenCustomize = { navController.navigate(JaasRoutes.ROUTE_CUSTOMIZE) },
+                onOpenInputStudio = { navController.navigate(JaasRoutes.ROUTE_INPUT_STUDIO) },
             )
         }
         composable(JaasRoutes.ROUTE_SETUP) {
@@ -52,6 +55,7 @@ fun JaasNavGraph() {
                 onBack = { navController.popBackStack() },
                 onOpenSetup = { navController.navigate(JaasRoutes.ROUTE_SETUP) },
                 onOpenCustomize = { navController.navigate(JaasRoutes.ROUTE_CUSTOMIZE) },
+                onOpenInputStudio = { navController.navigate(JaasRoutes.ROUTE_INPUT_STUDIO) },
             )
         }
         composable(JaasRoutes.ROUTE_APPS) {
@@ -68,6 +72,11 @@ fun JaasNavGraph() {
         composable(JaasRoutes.ROUTE_LAYOUT_EDITOR) {
             RemoteLayoutEditorScreen(
                 onDone = { navController.popBackStack() },
+            )
+        }
+        composable(JaasRoutes.ROUTE_INPUT_STUDIO) {
+            InputStudioSettingsScreen(
+                onBack = { navController.popBackStack() },
             )
         }
     }
