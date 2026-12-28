@@ -5,8 +5,9 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_dark"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="10dp">
 
+    <!-- Compact top bar: status dot + Connect tap area + Power -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -17,41 +18,81 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="JAAS Remote"
             android:textColor="#F4F6FA"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
         <TextView
             android:id="@+id/widget_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Disconnected"
+            android:layout_marginEnd="6dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="4dp"
+            android:text="Connect"
             android:textColor="#FBBF24"
-            android:textSize="11sp" />
+            android:textSize="11sp"
+            android:textStyle="bold" />
+        <Button
+            android:id="@+id/btn_power"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_widget_btn"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="⏻"
+            android:textColor="#F87171"
+            android:textSize="14sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- D-Pad Cross -->
+    <!-- Centered D-Pad filling remaining vertical space -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="8dp"
-        android:layout_weight="1"
+        android:layout_weight="2.7"
         android:gravity="center"
         android:orientation="vertical">
 
-        <Button
-            android:id="@+id/btn_up"
-            android:layout_width="64dp"
-            android:layout_height="38dp"
-            android:background="@drawable/bg_widget_btn"
-            android:text="▲"
-            android:textColor="#F4F6FA"
-            android:textSize="14sp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <Button
+                android:id="@+id/btn_up"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="3dp"
+                android:layout_weight="1.1"
+                android:background="@drawable/bg_widget_btn"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="▲"
+                android:textColor="#F4F6FA"
+                android:textSize="15sp" />
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="4dp"
+            android:layout_height="0dp"
+            android:layout_marginTop="5dp"
+            android:layout_weight="1.05"
             android:gravity="center"
             android:orientation="horizontal">
             <Button
@@ -60,16 +101,22 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@drawable/bg_widget_btn"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
                 android:text="◀"
                 android:textColor="#F4F6FA"
-                android:textSize="14sp" />
+                android:textSize="15sp" />
             <Button
                 android:id="@+id/btn_ok"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginHorizontal="6dp"
-                android:layout_weight="1"
+                android:layout_marginHorizontal="5dp"
+                android:layout_weight="1.1"
                 android:background="@drawable/bg_widget_btn"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
                 android:text="OK"
                 android:textColor="#22D3EE"
                 android:textSize="13sp"
@@ -80,47 +127,140 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@drawable/bg_widget_btn"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
                 android:text="▶"
                 android:textColor="#F4F6FA"
-                android:textSize="14sp" />
+                android:textSize="15sp" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btn_down"
-            android:layout_width="64dp"
-            android:layout_height="38dp"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/bg_widget_btn"
-            android:text="▼"
-            android:textColor="#F4F6FA"
-            android:textSize="14sp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="5dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <Button
+                android:id="@+id/btn_down"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="3dp"
+                android:layout_weight="1.1"
+                android:background="@drawable/bg_widget_btn"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="▼"
+                android:textColor="#F4F6FA"
+                android:textSize="15sp" />
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
     </LinearLayout>
 
+    <!-- Action row: Back / Home / Mute -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="0dp"
         android:layout_marginTop="6dp"
+        android:layout_weight="0.82"
         android:orientation="horizontal">
         <Button
             android:id="@+id/btn_back"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_btn"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
             android:text="Back"
             android:textAllCaps="false"
             android:textColor="#F4F6FA"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
         <Button
             android:id="@+id/btn_home"
             android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1"
             android:background="@drawable/bg_widget_btn"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
             android:text="Home"
             android:textAllCaps="false"
             android:textColor="#F4F6FA"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
+        <Button
+            android:id="@+id/btn_mute"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_btn"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="Mute"
+            android:textAllCaps="false"
+            android:textColor="#F4F6FA"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- Volume + Play/Pause row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_weight="0.82"
+        android:orientation="horizontal">
+        <Button
+            android:id="@+id/btn_vol_down"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_btn"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="Vol −"
+            android:textAllCaps="false"
+            android:textColor="#F4F6FA"
+            android:textSize="11sp" />
+        <Button
+            android:id="@+id/btn_play_pause"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_btn"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="⏯"
+            android:textColor="#22D3EE"
+            android:textSize="14sp" />
+        <Button
+            android:id="@+id/btn_vol_up"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_widget_btn"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="Vol +"
+            android:textAllCaps="false"
+            android:textColor="#F4F6FA"
+            android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

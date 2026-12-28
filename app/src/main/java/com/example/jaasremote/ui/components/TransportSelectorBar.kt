@@ -73,7 +73,7 @@ fun TransportSelectorBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RemoteTransport.entries.forEach { transport ->
+            listOf(RemoteTransport.BLUETOOTH, RemoteTransport.WIFI).forEach { transport ->
                 val isSelected = transport == activeTransport
                 val isLive = when (transport) {
                     RemoteTransport.WIFI -> wifiConnected

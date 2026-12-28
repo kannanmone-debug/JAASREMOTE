@@ -543,6 +543,29 @@ class AndroidTvRemoteConnection private constructor(
         }
     }
 
+    override suspend fun sendAppLink(appLink: String): CommandResult = withContext(Dispatchers.IO) {
+        val clean = appLink.trim()
+        if (clean.isEmpty()) {
+            return@withContext CommandResult.Error("App link URI is empty.")
+        }
+        if (!isSessionReady()) {
+            return@withContext CommandResult.NotConnected("Android TV Remote v2 control session not ready.")
+        }
+        val out = remoteOutput ?: return@withContext CommandResult.NotConnected("Output stream unavailable.")
+        val gen = currentSessionGen
+        writeMutex.withLock {
+            try {
+                val payload = AndroidTvRemoteCodec.encodeAppLinkLaunch(clean)
+                ProtoWireCodec.writeDelimitedMessage(out, payload)
+                logger.d(TAG, "TX RemoteAppLinkLaunchRequest gen=$gen write=OK uri=$clean")
+                CommandResult.Success()
+            } catch (e: Exception) {
+                logger.w(TAG, "TX RemoteAppLinkLaunchRequest failed: ${e.message}")
+                CommandResult.Error("Failed to launch TV app via ATV v2.", e)
+            }
+        }
+    }
+
     override suspend fun sendImeText(text: String, replaceAll: Boolean): CommandResult =
         withContext(Dispatchers.IO) {
             if (!isSessionReady()) {

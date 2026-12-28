@@ -145,6 +145,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { repository.setShowFavoriteAppsStrip(enabled) }
     }
 
+    fun setUsePhoneVolumeKeys(enabled: Boolean) {
+        viewModelScope.launch { repository.setUsePhoneVolumeKeys(enabled) }
+    }
+
     fun setProtocolPreference(protocolType: ProtocolType) {
         val device = uiState.value.selectedDevice ?: return
         viewModelScope.launch {

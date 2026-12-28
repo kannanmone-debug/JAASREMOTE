@@ -5,6 +5,9 @@ import com.example.jaasremote.data.network.NetworkMonitor
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
 import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidManager
 import com.example.jaasremote.data.security.ClientCertificateStore
+import com.example.jaasremote.domain.connection.CommandRouteCategory
+import com.example.jaasremote.domain.connection.DualTransportRouter
+import com.example.jaasremote.domain.connection.RouteDecision
 import com.example.jaasremote.domain.connection.TvConnectionManager
 import com.example.jaasremote.domain.model.AppSettings
 import com.example.jaasremote.domain.model.AppThemeMode
@@ -145,6 +148,27 @@ class TvRepository @Inject constructor(
     ): CommandResult = bluetoothHidManager.sendKeyboardKey(usage, modifiers, action)
     fun releaseAllBluetoothInputs() = bluetoothHidManager.releaseAllKeysAndButtons()
 
+    suspend fun sendRoutedVolumeCommand(
+        command: RemoteCommand,
+        preferredTransport: RemoteTransport,
+    ): CommandResult {
+        val wifiConn = connectionState.value
+        val decision = DualTransportRouter.decide(
+            category = CommandRouteCategory.TV_CONTROL_COMMAND,
+            preferredTransport = preferredTransport,
+            wifiConnected = wifiConn.isConnected,
+            wifiProtocol = (wifiConn as? ConnectionState.Connected)?.protocol,
+            bluetoothReady = bluetoothState.value.isConnected,
+            hasActiveImeFocus = imeState.value.isActive,
+            command = command,
+        )
+        return when (decision) {
+            is RouteDecision.UseWifi -> sendCommand(command, KeyAction.TAP)
+            is RouteDecision.UseBluetoothHid -> sendBluetoothCommand(command, KeyAction.TAP)
+            is RouteDecision.Unavailable -> CommandResult.NotConnected(decision.reason)
+        }
+    }
+
     suspend fun setUiStyle(style: UiStyle) = preferencesStore.setUiStyle(style)
     suspend fun setThemeMode(mode: AppThemeMode) = preferencesStore.setThemeMode(mode)
     suspend fun setPreferredTransport(transport: RemoteTransport) = preferencesStore.setPreferredTransport(transport)
@@ -154,4 +178,5 @@ class TvRepository @Inject constructor(
     suspend fun setKeepScreenOn(enabled: Boolean) = preferencesStore.setKeepScreenOn(enabled)
     suspend fun setTouchpadSensitivity(sensitivity: Float) = preferencesStore.setTouchpadSensitivity(sensitivity)
     suspend fun setShowFavoriteAppsStrip(enabled: Boolean) = preferencesStore.setShowFavoriteAppsStrip(enabled)
+    suspend fun setUsePhoneVolumeKeys(enabled: Boolean) = preferencesStore.setUsePhoneVolumeKeys(enabled)
 }

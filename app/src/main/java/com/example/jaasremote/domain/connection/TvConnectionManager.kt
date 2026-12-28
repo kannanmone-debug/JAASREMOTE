@@ -638,6 +638,14 @@ class TvConnectionManager private constructor(
         return conn.requestImeFocus()
     }
 
+    suspend fun sendAppLink(appLink: String): CommandResult {
+        val conn = activeConnection ?: return CommandResult.NotConnected("Connect Wi-Fi to launch TV apps")
+        if (!_snapshot.value.isReadyForCommands || !conn.isSessionReady()) {
+            return CommandResult.NotConnected("Connect Wi-Fi to launch TV apps")
+        }
+        return conn.sendAppLink(appLink)
+    }
+
     suspend fun disconnect(manual: Boolean = true) {
         manuallyDisconnected = manual
         sessionGenCounter.incrementAndGet()

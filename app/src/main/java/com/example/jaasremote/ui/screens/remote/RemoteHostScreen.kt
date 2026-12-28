@@ -44,12 +44,21 @@ fun RemoteHostScreen(
     onOpenLayoutEditor: () -> Unit,
     onOpenCustomize: () -> Unit,
     onOpenInputStudio: () -> Unit = {},
+    openKeyboardRequested: Boolean = false,
+    onOpenKeyboardConsumed: () -> Unit = {},
     viewModel: RemoteViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showSwitcher by remember { mutableStateOf(false) }
     var showPairingDialog by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(openKeyboardRequested) {
+        if (openKeyboardRequested) {
+            viewModel.setMode(RemoteMode.KEYBOARD)
+            onOpenKeyboardConsumed()
+        }
+    }
 
     // Pressing system back from Keyboard/Touchpad/Media/Number Pad returns cleanly to main Remote.
     BackHandler(enabled = uiState.activeMode != RemoteMode.REMOTE) {
@@ -81,7 +90,10 @@ fun RemoteHostScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.cancelActiveMacro()
+        }
     }
 
     // Open pairing dialog automatically when Android TV Remote v2 requests code
@@ -143,6 +155,7 @@ fun RemoteHostScreen(
                         onClearImeField = viewModel::clearImeField,
                         onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
                         onLaunchFavoriteApp = viewModel::launchFavoriteApp,
+                        onLaunchQuickShortcut = viewModel::launchQuickApp,
                         onOpenAppsLibrary = onOpenApps,
                         onCustomButtonAction = viewModel::executeCustomButton,
                         onOpenLayoutEditor = onOpenLayoutEditor,
@@ -174,6 +187,7 @@ fun RemoteHostScreen(
                         onClearImeField = viewModel::clearImeField,
                         onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
                         onLaunchFavoriteApp = viewModel::launchFavoriteApp,
+                        onLaunchQuickShortcut = viewModel::launchQuickApp,
                         onOpenAppsLibrary = onOpenApps,
                         onCustomButtonAction = viewModel::executeCustomButton,
                         onOpenLayoutEditor = onOpenLayoutEditor,

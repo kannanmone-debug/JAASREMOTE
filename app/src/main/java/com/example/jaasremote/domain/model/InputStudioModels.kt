@@ -107,6 +107,78 @@ enum class InputCustomAction(
     LAUNCH_APP("Launch Favourite App", isLaunchApp = true),
 }
 
+/** Supported actions inside a multi-step macro sequence. */
+enum class MacroStepAction(
+    val label: String,
+    val remoteCommand: RemoteCommand? = null,
+    val isText: Boolean = false,
+) {
+    MUTE("Mute", remoteCommand = RemoteCommand.MUTE),
+    PLAY_PAUSE("Play / Pause", remoteCommand = RemoteCommand.PLAY_PAUSE),
+    BACK("Back", remoteCommand = RemoteCommand.BACK),
+    HOME("Home", remoteCommand = RemoteCommand.HOME),
+    OK("OK / Select", remoteCommand = RemoteCommand.OK),
+    DPAD_UP("D-Pad Up", remoteCommand = RemoteCommand.UP),
+    DPAD_DOWN("D-Pad Down", remoteCommand = RemoteCommand.DOWN),
+    DPAD_LEFT("D-Pad Left", remoteCommand = RemoteCommand.LEFT),
+    DPAD_RIGHT("D-Pad Right", remoteCommand = RemoteCommand.RIGHT),
+    VOLUME_UP("Volume Up", remoteCommand = RemoteCommand.VOLUME_UP),
+    VOLUME_DOWN("Volume Down", remoteCommand = RemoteCommand.VOLUME_DOWN),
+    ENTER("Enter", remoteCommand = RemoteCommand.ENTER),
+    SEND_TEXT("Send Text", isText = true),
+}
+
+/** Single step in a 2–5 step sequential macro attached to a custom key. */
+data class MacroStep(
+    val action: MacroStepAction,
+    val text: String = "",
+    val delayAfterMs: Long = DEFAULT_DELAY_MS,
+) {
+    fun sanitized(): MacroStep = copy(
+        text = if (action.isText) text.take(80) else "",
+        delayAfterMs = delayAfterMs.coerceIn(MIN_DELAY_MS, MAX_DELAY_MS),
+    )
+
+    fun summaryLabel(): String = if (action.isText) {
+        val preview = text.trim().ifBlank { "text" }.take(14)
+        "\"$preview\""
+    } else {
+        action.label
+    }
+
+    companion object {
+        const val MIN_STEPS = 2
+        const val MAX_STEPS = 5
+        const val MIN_DELAY_MS = 100L
+        const val MAX_DELAY_MS = 500L
+        const val DEFAULT_DELAY_MS = 200L
+    }
+}
+
+/** Built-in quick example templates when creating a new Macro. */
+data class MacroTemplate(
+    val name: String,
+    val steps: List<MacroStep>,
+)
+
+object MacroTemplates {
+    val MUTE_THEN_PAUSE = MacroTemplate(
+        name = "Mute → Pause",
+        steps = listOf(
+            MacroStep(MacroStepAction.MUTE, delayAfterMs = 200L),
+            MacroStep(MacroStepAction.PLAY_PAUSE, delayAfterMs = 200L),
+        ),
+    )
+    val HOME_THEN_BACK = MacroTemplate(
+        name = "Home → Back",
+        steps = listOf(
+            MacroStep(MacroStepAction.HOME, delayAfterMs = 250L),
+            MacroStep(MacroStepAction.BACK, delayAfterMs = 200L),
+        ),
+    )
+    val ALL: List<MacroTemplate> = listOf(MUTE_THEN_PAUSE, HOME_THEN_BACK)
+}
+
 /** Reorderable custom key/button inside Keyboard & Mouse Studio profiles. */
 data class InputCustomButton(
     val id: String,
@@ -117,7 +189,13 @@ data class InputCustomButton(
     val doubleTapAction: InputCustomAction = InputCustomAction.NONE,
     val targetAppPackage: String? = null,
     val orderIndex: Int = 0,
-)
+    val macroSteps: List<MacroStep> = emptyList(),
+) {
+    val isMacro: Boolean
+        get() = macroSteps.size in MacroStep.MIN_STEPS..MacroStep.MAX_STEPS
+
+    fun macroSummary(): String = macroSteps.joinToString(" → ") { it.summaryLabel() }
+}
 
 /** Saved Keyboard + Mouse Studio profile stored in Room v3 `input_profiles`. */
 data class InputStudioProfile(

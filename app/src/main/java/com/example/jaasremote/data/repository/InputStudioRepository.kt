@@ -8,6 +8,8 @@ import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.InputStudioProfile
 import com.example.jaasremote.domain.model.KeyboardCustomizationConfig
 import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.MacroStep
+import com.example.jaasremote.domain.model.MacroStepAction
 import com.example.jaasremote.domain.model.MouseCustomizationConfig
 import com.example.jaasremote.domain.model.MouseModeType
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +71,14 @@ class InputStudioRepository @Inject constructor(
             mouseConfig = profile.mouseConfig.sanitized(),
             customButtons = profile.customButtons
                 .sortedBy { it.orderIndex }
-                .mapIndexed { idx, btn -> btn.copy(orderIndex = idx) },
+                .mapIndexed { idx, btn ->
+                    btn.copy(
+                        orderIndex = idx,
+                        macroSteps = btn.macroSteps
+                            .take(MacroStep.MAX_STEPS)
+                            .map { it.sanitized() },
+                    )
+                },
             updatedAtMs = System.currentTimeMillis(),
         )
         dao.upsertProfile(sanitized.toEntity())
@@ -256,6 +265,20 @@ class InputStudioRepository @Inject constructor(
                     put("doubleTapAction", b.doubleTapAction.name)
                     b.targetAppPackage?.let { put("targetAppPackage", it) }
                     put("orderIndex", b.orderIndex)
+                    if (b.macroSteps.isNotEmpty()) {
+                        val stepsArr = JSONArray()
+                        b.macroSteps.take(MacroStep.MAX_STEPS).forEach { rawStep ->
+                            val step = rawStep.sanitized()
+                            stepsArr.put(
+                                JSONObject().apply {
+                                    put("action", step.action.name)
+                                    if (step.text.isNotEmpty()) put("text", step.text)
+                                    put("delayAfterMs", step.delayAfterMs)
+                                },
+                            )
+                        }
+                        put("macroSteps", stepsArr)
+                    }
                 },
             )
         }
@@ -267,6 +290,23 @@ class InputStudioRepository @Inject constructor(
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val steps = o.optJSONArray("macroSteps")?.let { stepsArr ->
+                    buildList(stepsArr.length().coerceAtMost(MacroStep.MAX_STEPS)) {
+                        for (s in 0 until stepsArr.length().coerceAtMost(MacroStep.MAX_STEPS)) {
+                            val so = stepsArr.optJSONObject(s) ?: continue
+                            val action = runCatching {
+                                MacroStepAction.valueOf(so.optString("action"))
+                            }.getOrNull() ?: continue
+                            add(
+                                MacroStep(
+                                    action = action,
+                                    text = so.optString("text", ""),
+                                    delayAfterMs = so.optLong("delayAfterMs", MacroStep.DEFAULT_DELAY_MS),
+                                ).sanitized(),
+                            )
+                        }
+                    }
+                }.orEmpty()
                 add(
                     InputCustomButton(
                         id = o.optString("id", "cbtn_$i"),
@@ -280,6 +320,7 @@ class InputStudioRepository @Inject constructor(
                             .getOrDefault(InputCustomAction.NONE),
                         targetAppPackage = o.optString("targetAppPackage").takeIf { it.isNotBlank() },
                         orderIndex = o.optInt("orderIndex", i),
+                        macroSteps = steps,
                     ),
                 )
             }

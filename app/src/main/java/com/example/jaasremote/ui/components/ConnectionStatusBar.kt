@@ -69,7 +69,7 @@ fun ConnectionStatusBar(
     onOpenSetup: () -> Unit,
     onOpenPairing: () -> Unit,
     modifier: Modifier = Modifier,
-    activeTransport: RemoteTransport = RemoteTransport.WIFI,
+    activeTransport: RemoteTransport = RemoteTransport.BLUETOOTH,
     bluetoothState: BluetoothHidState = BluetoothHidState(),
     onOpenBluetoothSettings: () -> Unit = onOpenSetup,
 ) {
@@ -543,7 +543,7 @@ fun CompactRemoteStatusBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Wi-Fi | BT segmented toggle
+            // BT | Wi-Fi segmented toggle
             Row(
                 modifier = Modifier
                     .weight(1.3f)
@@ -552,8 +552,8 @@ fun CompactRemoteStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 listOf(
-                    RemoteTransport.WIFI to "Wi-Fi",
                     RemoteTransport.BLUETOOTH to "BT",
+                    RemoteTransport.WIFI to "Wi-Fi",
                 ).forEach { (transport, shortText) ->
                     val selected = transport == activeTransport
                     val live = if (transport == RemoteTransport.WIFI) wifiLive else btLive

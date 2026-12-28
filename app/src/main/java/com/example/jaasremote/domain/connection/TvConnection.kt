@@ -40,6 +40,10 @@ interface TvConnection {
     suspend fun requestImeFocus(): CommandResult =
         CommandResult.UnsupportedText("${protocol.displayName} does not support IME focus requests.")
 
+    /** Launches an app or deep-link URI over the control channel if supported (ATV v2 field 90). */
+    suspend fun sendAppLink(appLink: String): CommandResult =
+        CommandResult.UnsupportedText("${protocol.displayName} does not support app-link launching.")
+
     /** Sends a keep-alive/health ping and returns measured round-trip latency in ms if supported. */
     suspend fun ping(): Result<Long>
 

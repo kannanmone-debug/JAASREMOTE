@@ -131,4 +131,43 @@ class CompanionDiscoveryManager @Inject constructor(
         multicastLock = null
         _isScanning.value = false
     }
+
+    /**
+     * Triggers a short _jaascompanion._tcp. NSD refresh to pick up DHCP IP changes
+     * after TV reboot or standby without disturbing saved credentials.
+     */
+    suspend fun refreshScanAndFindHost(
+        preferredDeviceName: String?,
+        currentHost: String?,
+        timeoutMs: Long = 2_600L,
+    ): DiscoveredCompanion? {
+        stopScan()
+        startScan()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val found = _companions.value
+            val byName = preferredDeviceName
+                ?.takeIf { it.isNotBlank() }
+                ?.let { target ->
+                    found.firstOrNull {
+                        it.deviceName.equals(target, ignoreCase = true) ||
+                            it.serviceName.contains(target.replace(" ", "-"), ignoreCase = true)
+                    }
+                }
+            if (byName != null) {
+                return byName
+            }
+            if (found.size == 1 && found.first().host != currentHost) {
+                return found.first()
+            }
+            if (found.isNotEmpty() && currentHost != null && found.any { it.host == currentHost }) {
+                return found.first { it.host == currentHost }
+            }
+            kotlinx.coroutines.delay(150L)
+        }
+        return _companions.value.firstOrNull { candidate ->
+            preferredDeviceName.isNullOrBlank() ||
+                candidate.deviceName.equals(preferredDeviceName, ignoreCase = true)
+        } ?: _companions.value.singleOrNull()
+    }
 }

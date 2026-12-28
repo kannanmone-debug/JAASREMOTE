@@ -79,6 +79,10 @@ import com.example.jaasremote.domain.model.InputCustomAction
 import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.InputStudioProfile
 import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.MacroStep
+import com.example.jaasremote.domain.model.MacroStepAction
+import com.example.jaasremote.domain.model.MacroTemplate
+import com.example.jaasremote.domain.model.MacroTemplates
 import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.parseAccentColor
@@ -105,6 +109,7 @@ fun InputStudioSettingsScreen(
     var renameTarget by remember { mutableStateOf<InputStudioProfile?>(null) }
     var editButtonTarget by remember { mutableStateOf<InputCustomButton?>(null) }
     var showNewButtonDialog by remember { mutableStateOf(false) }
+    var showNewMacroDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg ->
@@ -238,6 +243,7 @@ fun InputStudioSettingsScreen(
                         3 -> CustomKeysTab(
                             buttons = sortedCustomButtons,
                             onAdd = { showNewButtonDialog = true },
+                            onAddMacro = { showNewMacroDialog = true },
                             onEdit = { editButtonTarget = it },
                             onRemove = viewModel::removeCustomButton,
                             onMoveUp = { viewModel.moveCustomButton(it.id, -1) },
@@ -276,17 +282,30 @@ fun InputStudioSettingsScreen(
         )
     }
 
-    if (showNewButtonDialog || editButtonTarget != null) {
+    if (showNewButtonDialog || showNewMacroDialog || editButtonTarget != null) {
+        val defaultInitial = if (showNewMacroDialog) {
+            InputCustomButton(
+                id = "",
+                label = MacroTemplates.MUTE_THEN_PAUSE.name,
+                iconName = "Bolt",
+                macroSteps = MacroTemplates.MUTE_THEN_PAUSE.steps,
+            )
+        } else {
+            InputCustomButton(id = "", label = "New Button")
+        }
         CustomButtonEditorDialog(
-            initial = editButtonTarget ?: InputCustomButton(id = "", label = "New Button"),
+            initial = editButtonTarget ?: defaultInitial,
             apps = uiState.favoriteApps,
+            startAsMacro = showNewMacroDialog || editButtonTarget?.isMacro == true,
             onSave = { btn ->
                 showNewButtonDialog = false
+                showNewMacroDialog = false
                 editButtonTarget = null
                 viewModel.addOrUpdateCustomButton(btn)
             },
             onDismiss = {
                 showNewButtonDialog = false
+                showNewMacroDialog = false
                 editButtonTarget = null
             },
         )
@@ -563,20 +582,34 @@ private fun MouseTab(
 private fun CustomKeysTab(
     buttons: List<InputCustomButton>,
     onAdd: () -> Unit,
+    onAddMacro: () -> Unit,
     onEdit: (InputCustomButton) -> Unit,
     onRemove: (String) -> Unit,
     onMoveUp: (InputCustomButton) -> Unit,
     onMoveDown: (InputCustomButton) -> Unit,
 ) {
     val colors = JaasTheme.colors
-    Button(
-        onClick = onAdd,
-        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("studio_add_custom_btn"),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Add Custom Key / Button")
+        Button(
+            onClick = onAdd,
+            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("studio_add_custom_btn"),
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Add Key", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        OutlinedButton(
+            onClick = onAddMacro,
+            modifier = Modifier.weight(1f).height(48.dp).testTag("studio_add_macro_btn"),
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Add Macro", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 
     buttons.forEachIndexed { idx, btn ->
@@ -591,14 +624,34 @@ private fun CustomKeysTab(
                 .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(btn.label, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        btn.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (btn.isMacro) {
+                        BadgePill("${btn.macroSteps.size} steps", accent = true)
+                    }
+                }
                 Text(
-                    "Tap: ${btn.tapAction.label}" +
-                        (if (btn.longPressAction != InputCustomAction.NONE) " · Hold: ${btn.longPressAction.label}" else "") +
-                        (if (btn.doubleTapAction != InputCustomAction.NONE) " · 2x: ${btn.doubleTapAction.label}" else ""),
+                    text = if (btn.isMacro) {
+                        "Macro: ${btn.macroSummary()}"
+                    } else {
+                        "Tap: ${btn.tapAction.label}" +
+                            (if (btn.longPressAction != InputCustomAction.NONE) " · Hold: ${btn.longPressAction.label}" else "") +
+                            (if (btn.doubleTapAction != InputCustomAction.NONE) " · 2x: ${btn.doubleTapAction.label}" else "")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = { onMoveUp(btn) }, enabled = idx > 0, modifier = Modifier.size(48.dp)) {
@@ -770,18 +823,35 @@ private fun NamePromptDialog(
 private fun CustomButtonEditorDialog(
     initial: InputCustomButton,
     apps: List<TvAppItem>,
+    startAsMacro: Boolean = initial.isMacro,
     onSave: (InputCustomButton) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = JaasTheme.colors
     var label by remember(initial) { mutableStateOf(initial.label) }
+    var isMacroMode by remember(initial, startAsMacro) { mutableStateOf(startAsMacro || initial.isMacro) }
     var tapAction by remember(initial) { mutableStateOf(initial.tapAction) }
     var longAction by remember(initial) { mutableStateOf(initial.longPressAction) }
     var doubleAction by remember(initial) { mutableStateOf(initial.doubleTapAction) }
     var appPkg by remember(initial) { mutableStateOf(initial.targetAppPackage) }
+    var macroSteps by remember(initial) {
+        mutableStateOf(
+            if (initial.isMacro) initial.macroSteps else MacroTemplates.MUTE_THEN_PAUSE.steps,
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.id.isBlank()) "Add Custom Button" else "Edit Custom Button") },
+        title = {
+            Text(
+                when {
+                    initial.id.isBlank() && isMacroMode -> "New Macro"
+                    initial.id.isBlank() -> "Add Custom Key"
+                    isMacroMode -> "Edit Macro"
+                    else -> "Edit Custom Key"
+                },
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -792,34 +862,257 @@ private fun CustomButtonEditorDialog(
                     onValueChange = { label = it },
                     singleLine = true,
                     label = { Text("Label") },
+                    modifier = Modifier.fillMaxWidth().testTag("custom_key_label_input"),
                 )
-                ActionPickerDropdown("Single Tap", tapAction) { tapAction = it }
-                ActionPickerDropdown("Long Press", longAction) { longAction = it }
-                ActionPickerDropdown("Double Tap", doubleAction) { doubleAction = it }
-                if (tapAction.isLaunchApp || longAction.isLaunchApp || doubleAction.isLaunchApp) {
-                    AppPickerDropdown(apps, appPkg) { appPkg = it }
+
+                // Single Key vs Macro (2–5 steps) toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(false to "Single Key", true to "Macro (2–5)").forEach { (macro, text) ->
+                        val active = isMacroMode == macro
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) colors.accent else colors.surfaceElevated)
+                                .border(1.dp, if (active) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
+                                .clickable { isMacroMode = macro }
+                                .padding(horizontal = 8.dp)
+                                .testTag(if (macro) "custom_mode_macro" else "custom_mode_single"),
+                        ) {
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) Color.White else colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                if (!isMacroMode) {
+                    ActionPickerDropdown("Single Tap", tapAction) { tapAction = it }
+                    ActionPickerDropdown("Long Press", longAction) { longAction = it }
+                    ActionPickerDropdown("Double Tap", doubleAction) { doubleAction = it }
+                    if (tapAction.isLaunchApp || longAction.isLaunchApp || doubleAction.isLaunchApp) {
+                        AppPickerDropdown(apps, appPkg) { appPkg = it }
+                    }
+                } else {
+                    Text(
+                        text = "Quick Templates",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MacroTemplates.ALL.forEachIndexed { idx, template: MacroTemplate ->
+                            OutlinedButton(
+                                onClick = {
+                                    macroSteps = template.steps
+                                    if (label.isBlank() || label == "New Button" || MacroTemplates.ALL.any { it.name == label }) {
+                                        label = template.name
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("macro_template_$idx"),
+                            ) {
+                                Text(
+                                    text = template.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.divider)
+
+                    macroSteps.forEachIndexed { index, step ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surfaceElevated)
+                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Step ${index + 1}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accent,
+                                )
+                                Row {
+                                    IconButton(
+                                        onClick = {
+                                            if (index > 0) {
+                                                val copy = macroSteps.toMutableList()
+                                                val item = copy.removeAt(index)
+                                                copy.add(index - 1, item)
+                                                macroSteps = copy
+                                            }
+                                        },
+                                        enabled = index > 0,
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move step up", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (index < macroSteps.lastIndex) {
+                                                val copy = macroSteps.toMutableList()
+                                                val item = copy.removeAt(index)
+                                                copy.add(index + 1, item)
+                                                macroSteps = copy
+                                            }
+                                        },
+                                        enabled = index < macroSteps.lastIndex,
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move step down", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (macroSteps.size > MacroStep.MIN_STEPS) {
+                                                macroSteps = macroSteps.toMutableList().also { it.removeAt(index) }
+                                            }
+                                        },
+                                        enabled = macroSteps.size > MacroStep.MIN_STEPS,
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove step", tint = colors.error, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+
+                            MacroActionPickerDropdown(
+                                selected = step.action,
+                                onSelect = { newAction ->
+                                    macroSteps = macroSteps.toMutableList().also {
+                                        it[index] = step.copy(
+                                            action = newAction,
+                                            text = if (newAction.isText) step.text else "",
+                                        )
+                                    }
+                                },
+                            )
+
+                            if (step.action.isText) {
+                                OutlinedTextField(
+                                    value = step.text,
+                                    onValueChange = { txt ->
+                                        macroSteps = macroSteps.toMutableList().also {
+                                            it[index] = step.copy(text = txt.take(80))
+                                        }
+                                    },
+                                    singleLine = true,
+                                    label = { Text("Text to send") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (index < macroSteps.lastIndex) {
+                                LabeledSlider(
+                                    label = "Delay after step",
+                                    valueText = "${step.delayAfterMs} ms",
+                                    value = step.delayAfterMs.toFloat(),
+                                    range = MacroStep.MIN_DELAY_MS.toFloat()..MacroStep.MAX_DELAY_MS.toFloat(),
+                                ) { raw ->
+                                    val snapped = ((raw / 50f).roundToInt() * 50L)
+                                        .coerceIn(MacroStep.MIN_DELAY_MS, MacroStep.MAX_DELAY_MS)
+                                    macroSteps = macroSteps.toMutableList().also {
+                                        it[index] = step.copy(delayAfterMs = snapped)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            if (macroSteps.size < MacroStep.MAX_STEPS) {
+                                macroSteps = macroSteps + MacroStep(
+                                    action = MacroStepAction.OK,
+                                    delayAfterMs = MacroStep.DEFAULT_DELAY_MS,
+                                )
+                            }
+                        },
+                        enabled = macroSteps.size < MacroStep.MAX_STEPS,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("macro_add_step_btn"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add Step (${macroSteps.size}/${MacroStep.MAX_STEPS})")
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
+                enabled = !isMacroMode || macroSteps.size in MacroStep.MIN_STEPS..MacroStep.MAX_STEPS,
                 onClick = {
+                    val savedSteps = if (isMacroMode) {
+                        macroSteps.take(MacroStep.MAX_STEPS).map { it.sanitized() }
+                    } else {
+                        emptyList()
+                    }
                     onSave(
                         initial.copy(
-                            label = label.trim().ifBlank { "Custom" },
+                            label = label.trim().ifBlank { if (isMacroMode) "Macro" else "Custom" },
                             tapAction = tapAction,
                             longPressAction = longAction,
                             doubleTapAction = doubleAction,
                             targetAppPackage = appPkg,
+                            macroSteps = savedSteps,
                         ),
                     )
                 },
+                modifier = Modifier.testTag("custom_key_save_btn"),
             ) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+@Composable
+private fun MacroActionPickerDropdown(
+    selected: MacroStepAction,
+    onSelect: (MacroStepAction) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)) {
+            Text("Action: ${selected.label}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            MacroStepAction.entries.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(action.label) },
+                    onClick = {
+                        expanded = false
+                        onSelect(action)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable

@@ -43,6 +43,7 @@ class CompanionClient private constructor(
 
     constructor(logger: RemoteLogger) : this(null, logger, false)
     class UnauthorizedException(message: String) : Exception(message)
+    class CertMismatchException(message: String) : CertificateException(message)
 
     data class StatusResult(
         val deviceId: String,
@@ -216,7 +217,7 @@ class CompanionClient private constructor(
                 val fp = CompanionProtocolCodec.sha256Hex(leaf.encoded)
                 onServerCertFingerprint(fp)
                 if (pinnedFingerprintHex != null && !fp.equals(pinnedFingerprintHex, ignoreCase = true)) {
-                    throw CertificateException("TV Companion certificate changed; re-pair required.")
+                    throw CertMismatchException("TV Companion certificate changed; re-pair required.")
                 }
             }
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()

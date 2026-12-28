@@ -19,6 +19,7 @@ import com.example.jaasremote.domain.connection.DualTransportRouter
 import com.example.jaasremote.domain.connection.RouteDecision
 import com.example.jaasremote.domain.diagnostics.AndroidRemoteLogger
 import com.example.jaasremote.domain.model.ActiveProtocol
+import com.example.jaasremote.domain.model.AppSettings
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.BluetoothHostInfo
 import com.example.jaasremote.domain.model.CommandResult
@@ -397,6 +398,18 @@ class BluetoothHidAndStudioTest {
         assertTrue(studioRepo.deleteProfile(copy.id).isSuccess)
         assertTrue(studioRepo.deleteProfile(custom.id).isSuccess)
         assertEquals(8, studioRepo.profilesFlow.first().size)
+    }
+
+    @Test
+    fun `default transport is Bluetooth and user switch to Wi-Fi persists`() = runBlocking {
+        assertEquals(RemoteTransport.BLUETOOTH, AppSettings().preferredTransport)
+        assertEquals(RemoteTransport.BLUETOOTH, prefs.settingsFlow.first().preferredTransport)
+
+        prefs.setPreferredTransport(RemoteTransport.WIFI)
+        assertEquals(RemoteTransport.WIFI, prefs.settingsFlow.first().preferredTransport)
+
+        prefs.setPreferredTransport(RemoteTransport.BLUETOOTH)
+        assertEquals(RemoteTransport.BLUETOOTH, prefs.settingsFlow.first().preferredTransport)
     }
 
     private class FakeBluetoothHidBackend(

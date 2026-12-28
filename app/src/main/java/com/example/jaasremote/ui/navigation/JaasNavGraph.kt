@@ -1,6 +1,9 @@
 package com.example.jaasremote.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -23,8 +26,31 @@ object JaasRoutes {
 }
 
 @Composable
-fun JaasNavGraph() {
+fun JaasNavGraph(
+    openTarget: String? = null,
+    onOpenTargetConsumed: () -> Unit = {},
+    onRouteChanged: (String?) -> Unit = {},
+) {
     val navController = rememberNavController()
+
+    LaunchedEffect(openTarget) {
+        if (openTarget == "apps") {
+            navController.navigate(JaasRoutes.ROUTE_APPS) { launchSingleTop = true }
+            onOpenTargetConsumed()
+        } else if (openTarget == "keyboard") {
+            navController.popBackStack(JaasRoutes.ROUTE_REMOTE, inclusive = false)
+        }
+    }
+
+    DisposableEffect(navController, onRouteChanged) {
+        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            onRouteChanged(destination.route)
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose {
+            navController.removeOnDestinationChangedListener(listener)
+        }
+    }
 
     // Always launch directly into the Remote screen so UI renders instantaneously
     // before any network/reconnect operation runs.
@@ -34,6 +60,8 @@ fun JaasNavGraph() {
     ) {
         composable(JaasRoutes.ROUTE_REMOTE) {
             RemoteHostScreen(
+                openKeyboardRequested = openTarget == "keyboard",
+                onOpenKeyboardConsumed = onOpenTargetConsumed,
                 onOpenSetup = { navController.navigate(JaasRoutes.ROUTE_SETUP) },
                 onOpenSettings = { navController.navigate(JaasRoutes.ROUTE_SETTINGS) },
                 onOpenApps = { navController.navigate(JaasRoutes.ROUTE_APPS) },

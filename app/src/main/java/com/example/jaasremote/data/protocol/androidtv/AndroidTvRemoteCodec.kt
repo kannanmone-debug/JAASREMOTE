@@ -196,6 +196,17 @@ object AndroidTvRemoteCodec {
         }
     }.toByteArray()
 
+    /**
+     * Encodes `RemoteAppLinkLaunchRequest` (field 90 -> field 1 `app_link` string URI).
+     * Allows launching YouTube, Netflix, Prime Video, Hotstar, TV Settings, etc. over
+     * Wi-Fi ATV v2 even when Bluetooth is the active transport for keys or Companion is offline.
+     */
+    fun encodeAppLinkLaunch(appLink: String): ByteArray = ProtoWireCodec.Writer().apply {
+        writeMessageField(90) {
+            writeStringField(1, appLink)
+        }
+    }.toByteArray()
+
     fun mapDirection(action: KeyAction): Int = when (action) {
         KeyAction.TAP -> DIRECTION_SHORT
         KeyAction.LONG_PRESS_START -> DIRECTION_START_LONG

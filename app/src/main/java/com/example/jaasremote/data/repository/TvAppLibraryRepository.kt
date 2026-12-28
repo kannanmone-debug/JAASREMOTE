@@ -8,10 +8,15 @@ import com.example.jaasremote.data.companion.CompanionProtocolCodec
 import com.example.jaasremote.data.db.AppShortcutDao
 import com.example.jaasremote.data.db.AppShortcutEntity
 import com.example.jaasremote.data.db.TvAppCacheEntity
+import com.example.jaasremote.domain.connection.TvConnectionManager
+import com.example.jaasremote.domain.model.ActiveProtocol
 import com.example.jaasremote.domain.model.AppShortcutCustomizationExtension
+import com.example.jaasremote.domain.model.CommandResult
 import com.example.jaasremote.domain.model.CompanionConnectionStatus
+import com.example.jaasremote.domain.model.CompanionCredential
 import com.example.jaasremote.domain.model.CompanionState
 import com.example.jaasremote.domain.model.DiscoveredCompanion
+import com.example.jaasremote.domain.model.QuickTvAppShortcut
 import com.example.jaasremote.domain.model.TvAppItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -235,15 +240,30 @@ class TvAppLibraryRepository @Inject constructor(
             )
         }
 
-        val response = companionClient.fetchApps(cred, forceRefresh)
+        var response = companionClient.fetchApps(cred, forceRefresh)
+        if (response.isFailure && !isAuthOrCertError(response.exceptionOrNull())) {
+            val rediscovered = discoveryManager.refreshScanAndFindHost(
+                preferredDeviceName = cred.deviceName,
+                currentHost = cred.host,
+            )
+            if (rediscovered != null && (rediscovered.host != cred.host || rediscovered.port != cred.port)) {
+                cred = cred.copy(host = rediscovered.host, port = rediscovered.port)
+                credentialStore.saveCredential(cred)
+                response = companionClient.fetchApps(cred, forceRefresh)
+            }
+        }
         if (response.isFailure) {
             val ex = response.exceptionOrNull()
-            val isUnauth = ex is CompanionClient.UnauthorizedException
+            val needsRepair = isAuthOrCertError(ex)
             _companionState.update {
                 it.copy(
-                    status = if (isUnauth) CompanionConnectionStatus.UNAUTHORIZED else CompanionConnectionStatus.DISCONNECTED,
+                    status = if (needsRepair) CompanionConnectionStatus.UNAUTHORIZED else CompanionConnectionStatus.DISCONNECTED,
                     isAuthenticated = false,
-                    errorMessage = ex?.message ?: "Companion not reachable.",
+                    errorMessage = if (needsRepair) {
+                        ex?.message ?: "TV Companion requires re-pairing."
+                    } else {
+                        "TV Companion temporarily unreachable. Saved pairing preserved."
+                    },
                 )
             }
             return@withContext Result.failure(ex ?: IllegalStateException("Companion not reachable."))
@@ -334,18 +354,35 @@ class TvAppLibraryRepository @Inject constructor(
         if (!app.isInstalled) {
             return@withContext Result.failure(IllegalStateException("${app.effectiveLabel} is no longer installed on the TV."))
         }
-        val cred = credentialStore.loadCredential(tvDeviceId)
+        var cred = credentialStore.loadCredential(tvDeviceId)
             ?: return@withContext Result.failure(IllegalStateException("TV Companion is not paired yet."))
-        val res = companionClient.launchApp(
+        var res = companionClient.launchApp(
             credential = cred,
             packageName = app.packageName,
             launchActivity = app.launchActivity.takeIf { it.isNotBlank() },
         )
+        if (res.isFailure && !isAuthOrCertError(res.exceptionOrNull())) {
+            val rediscovered = discoveryManager.refreshScanAndFindHost(
+                preferredDeviceName = cred.deviceName,
+                currentHost = cred.host,
+            )
+            if (rediscovered != null && (rediscovered.host != cred.host || rediscovered.port != cred.port)) {
+                cred = cred.copy(host = rediscovered.host, port = rediscovered.port)
+                credentialStore.saveCredential(cred)
+                res = companionClient.launchApp(
+                    credential = cred,
+                    packageName = app.packageName,
+                    launchActivity = app.launchActivity.takeIf { it.isNotBlank() },
+                )
+            }
+        }
         if (res.isSuccess) {
             credentialStore.updateLastConnected(tvDeviceId, System.currentTimeMillis())
             _companionState.update {
                 it.copy(
                     status = CompanionConnectionStatus.CONNECTED,
+                    host = cred.host,
+                    port = cred.port,
                     isAuthenticated = true,
                     lastConnectedAtMs = System.currentTimeMillis(),
                 )
@@ -353,17 +390,114 @@ class TvAppLibraryRepository @Inject constructor(
             Result.success(Unit)
         } else {
             val ex = res.exceptionOrNull()
-            if (ex is CompanionClient.UnauthorizedException) {
+            if (isAuthOrCertError(ex)) {
                 _companionState.update {
                     it.copy(
                         status = CompanionConnectionStatus.UNAUTHORIZED,
                         isAuthenticated = false,
-                        errorMessage = ex.message,
+                        errorMessage = ex?.message,
+                    )
+                }
+            } else {
+                _companionState.update {
+                    it.copy(
+                        status = CompanionConnectionStatus.DISCONNECTED,
+                        isAuthenticated = false,
                     )
                 }
             }
             Result.failure(ex ?: IllegalStateException("Launch failed."))
         }
+    }
+
+    /**
+     * Launches a quick TV app shortcut cleanly via:
+     *  1. Authenticated TV Companion (with silent _jaascompanion._tcp. NSD rediscovery on timeout/DHCP change),
+     *  2. Android TV Remote v2 deep-link launch (`RemoteAppLinkLaunchRequest`) when Wi-Fi ATV v2 is connected
+     *     (works even when Bluetooth is the preferred transport for keys),
+     *  3. Returns concise hint `"Connect Wi-Fi to launch TV apps"` only if neither path is reachable.
+     */
+    suspend fun launchQuickApp(
+        tvDeviceId: String?,
+        packageName: String,
+        label: String,
+        deepLinkUri: String? = null,
+        launchActivity: String? = null,
+        connectionManager: TvConnectionManager,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cred = tvDeviceId?.let { credentialStore.loadCredential(it) }
+        if (cred != null) {
+            var activeCred: CompanionCredential = cred
+            var compRes = companionClient.launchApp(
+                credential = activeCred,
+                packageName = packageName,
+                launchActivity = launchActivity?.takeIf { it.isNotBlank() },
+            )
+            if (compRes.isFailure && !isAuthOrCertError(compRes.exceptionOrNull())) {
+                val rediscovered = discoveryManager.refreshScanAndFindHost(
+                    preferredDeviceName = activeCred.deviceName,
+                    currentHost = activeCred.host,
+                )
+                if (rediscovered != null && (rediscovered.host != activeCred.host || rediscovered.port != activeCred.port)) {
+                    activeCred = activeCred.copy(host = rediscovered.host, port = rediscovered.port)
+                    credentialStore.saveCredential(activeCred)
+                    compRes = companionClient.launchApp(
+                        credential = activeCred,
+                        packageName = packageName,
+                        launchActivity = launchActivity?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+            if (compRes.isSuccess) {
+                tvDeviceId?.let { credentialStore.updateLastConnected(it, System.currentTimeMillis()) }
+                _companionState.update {
+                    it.copy(
+                        status = CompanionConnectionStatus.CONNECTED,
+                        host = activeCred.host,
+                        port = activeCred.port,
+                        isAuthenticated = true,
+                        lastConnectedAtMs = System.currentTimeMillis(),
+                    )
+                }
+                return@withContext Result.success(Unit)
+            }
+            val ex = compRes.exceptionOrNull()
+            if (isAuthOrCertError(ex)) {
+                _companionState.update {
+                    it.copy(
+                        status = CompanionConnectionStatus.UNAUTHORIZED,
+                        isAuthenticated = false,
+                        errorMessage = ex?.message,
+                    )
+                }
+            }
+        }
+
+        // Fallback to ATV v2 deep-link launch (works even when Bluetooth is active!)
+        if (connectionManager.connectionState.value.isConnected &&
+            connectionManager.activeProtocol.value == ActiveProtocol.ANDROID_TV_REMOTE_V2
+        ) {
+            val uri = QuickTvAppShortcut.deepLinkForPackage(packageName, deepLinkUri)
+            val linkRes = connectionManager.sendAppLink(uri)
+            if (linkRes is CommandResult.Success) {
+                return@withContext Result.success(Unit)
+            }
+        }
+
+        Result.failure(IllegalStateException(QuickTvAppShortcut.MSG_CONNECT_WIFI_TO_LAUNCH))
+    }
+
+    private fun isAuthOrCertError(ex: Throwable?): Boolean {
+        var cur = ex
+        while (cur != null) {
+            if (cur is CompanionClient.UnauthorizedException ||
+                cur is CompanionClient.CertMismatchException
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
     }
 
     suspend fun toggleFavorite(tvDeviceId: String, packageName: String) {

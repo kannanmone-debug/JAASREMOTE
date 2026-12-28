@@ -8,7 +8,10 @@ import com.example.jaasremote.data.repository.TvAppLibraryRepository
 import com.example.jaasremote.data.repository.TvRepository
 import com.example.jaasremote.domain.connection.CommandRouteCategory
 import com.example.jaasremote.domain.connection.DualTransportRouter
+import com.example.jaasremote.domain.connection.MacroExecutionResult
+import com.example.jaasremote.domain.connection.MacroRunner
 import com.example.jaasremote.domain.connection.RouteDecision
+import com.example.jaasremote.domain.connection.TvConnectionManager
 import com.example.jaasremote.domain.model.AppSettings
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.CommandResult
@@ -24,6 +27,7 @@ import com.example.jaasremote.domain.model.InputStudioProfile
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.KeyboardLayoutType
 import com.example.jaasremote.domain.model.MouseModeType
+import com.example.jaasremote.domain.model.QuickTvAppShortcut
 import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteProfile
@@ -33,6 +37,7 @@ import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -59,6 +64,7 @@ data class RemoteUiState(
     val activeMode: RemoteMode = RemoteMode.REMOTE,
     val imeState: ImeSessionState = ImeSessionState(),
     val favoriteApps: List<TvAppItem> = emptyList(),
+    val allInstalledApps: List<TvAppItem> = emptyList(),
     val launchingAppPackage: String? = null,
     val profiles: List<RemoteProfile> = RemoteProfile.builtInDefaults(),
     val activeProfile: RemoteProfile = RemoteProfile.builtInDefaults().first(),
@@ -76,6 +82,7 @@ class RemoteViewModel @Inject constructor(
     private val appLibraryRepository: TvAppLibraryRepository,
     private val customizationRepository: CustomizationRepository,
     private val inputStudioRepository: InputStudioRepository,
+    private val connectionManager: TvConnectionManager,
 ) : ViewModel() {
 
     private val _pairingError = MutableStateFlow<String?>(null)
@@ -85,6 +92,7 @@ class RemoteViewModel @Inject constructor(
     val messages: SharedFlow<String> = _messages.asSharedFlow()
     private var autoOpenedKeyboard = false
     private var lastHandledFieldShowId = 0L
+    private var activeMacroJob: Job? = null
 
     private val allTvAppsFlow = repository.selectedDevice
         .map { it?.id }
@@ -151,6 +159,8 @@ class RemoteViewModel @Inject constructor(
         state.copy(bluetoothState = btState)
     }.combine(inputStudioRepository.activeProfileFlow) { state, inputProfile ->
         state.copy(activeInputProfile = inputProfile)
+    }.combine(allTvAppsFlow) { state, allApps ->
+        state.copy(allInstalledApps = allApps.filter { it.isInstalled })
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -201,6 +211,17 @@ class RemoteViewModel @Inject constructor(
                 }
             }
         }
+        // Cancel any running multi-step macro if both Wi-Fi and Bluetooth drop
+        viewModelScope.launch {
+            combine(
+                repository.connectionState,
+                repository.bluetoothState,
+            ) { wifi, bt -> wifi.isConnected || bt.isConnected }
+                .distinctUntilChanged()
+                .collect { anyConnected ->
+                    if (!anyConnected) cancelActiveMacro()
+                }
+        }
     }
 
     fun onAppResumed() {
@@ -209,7 +230,13 @@ class RemoteViewModel @Inject constructor(
     }
 
     fun onAppPaused() {
+        cancelActiveMacro()
         repository.releaseAllBluetoothInputs()
+    }
+
+    fun cancelActiveMacro() {
+        activeMacroJob?.cancel()
+        activeMacroJob = null
     }
 
     fun releaseAllBluetoothInputs() {
@@ -251,6 +278,10 @@ class RemoteViewModel @Inject constructor(
     }
 
     fun executeInputCustomButton(button: InputCustomButton, gesture: CustomButtonGesture) {
+        if (gesture == CustomButtonGesture.TAP && button.isMacro) {
+            executeMacro(button)
+            return
+        }
         val action = when (gesture) {
             CustomButtonGesture.TAP -> button.tapAction
             CustomButtonGesture.LONG_PRESS -> button.longPressAction
@@ -261,6 +292,40 @@ class RemoteViewModel @Inject constructor(
             action.isLaunchApp -> launchAppByPackage(button.targetAppPackage, button.label)
             action.isMouseClick != null -> sendMouseClick(action.isMouseClick)
             action.remoteCommand != null -> sendCommand(action.remoteCommand, KeyAction.TAP)
+        }
+    }
+
+    private fun executeMacro(button: InputCustomButton) {
+        cancelActiveMacro()
+        activeMacroJob = viewModelScope.launch {
+            val result = MacroRunner.execute(
+                steps = button.macroSteps,
+                isStillConnected = {
+                    uiState.value.connectionState.isConnected || uiState.value.bluetoothState.isConnected
+                },
+                onCommand = { command ->
+                    when (val decision = decideRoute(CommandRouteCategory.TV_CONTROL_COMMAND, command = command)) {
+                        is RouteDecision.UseWifi -> repository.sendCommand(command, KeyAction.TAP)
+                        is RouteDecision.UseBluetoothHid -> repository.sendBluetoothCommand(command, KeyAction.TAP)
+                        is RouteDecision.Unavailable -> CommandResult.NotConnected(decision.reason)
+                    }
+                },
+                onSendText = { text ->
+                    val hasNonAscii = text.any { it.code > 0x7F }
+                    val category = if (hasNonAscii) CommandRouteCategory.UNICODE_IME_TEXT else CommandRouteCategory.ASCII_TEXT
+                    when (val decision = decideRoute(category)) {
+                        is RouteDecision.UseWifi -> repository.sendImeText(text, replaceAll = false)
+                        is RouteDecision.UseBluetoothHid -> repository.sendBluetoothText(text)
+                        is RouteDecision.Unavailable -> CommandResult.UnsupportedText(decision.reason)
+                    }
+                },
+            )
+            when (result) {
+                is MacroExecutionResult.Completed -> Unit
+                is MacroExecutionResult.Cancelled -> _messages.tryEmit(result.reason)
+                is MacroExecutionResult.Failed -> _messages.tryEmit(result.message)
+                is MacroExecutionResult.Invalid -> _messages.tryEmit(result.message)
+            }
         }
     }
 
@@ -275,49 +340,69 @@ class RemoteViewModel @Inject constructor(
     }
 
     private fun launchAppByPackage(targetPkg: String?, label: String) {
-        val decision = decideRoute(CommandRouteCategory.APP_LAUNCH_OR_COMPANION)
-        if (decision is RouteDecision.Unavailable) {
-            _messages.tryEmit(decision.reason)
-            return
-        }
         if (targetPkg.isNullOrBlank()) {
             _messages.tryEmit("No app assigned to \"$label\".")
             return
         }
-        val deviceId = uiState.value.selectedDevice?.id ?: run {
-            _messages.tryEmit("No TV selected.")
-            return
-        }
+        val deviceId = uiState.value.selectedDevice?.id
         viewModelScope.launch {
             val matched = allTvAppsFlow.first().firstOrNull { it.packageName == targetPkg }
                 ?: uiState.value.favoriteApps.firstOrNull { it.packageName == targetPkg }
-            if (matched == null) {
-                _messages.tryEmit("App is not available in your TV App Library yet.")
-                return@launch
-            }
-            _launchingAppPackage.value = matched.packageName
-            val res = appLibraryRepository.launchApp(deviceId, matched)
+            _launchingAppPackage.value = targetPkg
+            val res = appLibraryRepository.launchQuickApp(
+                tvDeviceId = deviceId,
+                packageName = targetPkg,
+                label = matched?.effectiveLabel ?: label,
+                deepLinkUri = QuickTvAppShortcut.deepLinkForPackage(targetPkg),
+                launchActivity = matched?.launchActivity,
+                connectionManager = connectionManager,
+            )
             _launchingAppPackage.value = null
             if (res.isFailure) {
-                _messages.tryEmit(res.exceptionOrNull()?.message ?: "Could not launch ${matched.effectiveLabel}.")
+                _messages.tryEmit(res.exceptionOrNull()?.message ?: QuickTvAppShortcut.MSG_CONNECT_WIFI_TO_LAUNCH)
+            }
+        }
+    }
+
+    fun launchQuickApp(shortcut: QuickTvAppShortcut) {
+        if (shortcut.isAllApps) return
+        if (_launchingAppPackage.value != null) return
+        val deviceId = uiState.value.selectedDevice?.id
+        viewModelScope.launch {
+            val matched = uiState.value.allInstalledApps.firstOrNull { it.packageName == shortcut.packageName }
+                ?: uiState.value.favoriteApps.firstOrNull { it.packageName == shortcut.packageName }
+            _launchingAppPackage.value = shortcut.packageName
+            val res = appLibraryRepository.launchQuickApp(
+                tvDeviceId = deviceId,
+                packageName = matched?.packageName ?: shortcut.packageName,
+                label = matched?.effectiveLabel ?: shortcut.label,
+                deepLinkUri = shortcut.deepLinkUri,
+                launchActivity = matched?.launchActivity,
+                connectionManager = connectionManager,
+            )
+            _launchingAppPackage.value = null
+            if (res.isFailure) {
+                _messages.tryEmit(res.exceptionOrNull()?.message ?: QuickTvAppShortcut.MSG_CONNECT_WIFI_TO_LAUNCH)
             }
         }
     }
 
     fun launchFavoriteApp(app: TvAppItem) {
-        val decision = decideRoute(CommandRouteCategory.APP_LAUNCH_OR_COMPANION)
-        if (decision is RouteDecision.Unavailable) {
-            _messages.tryEmit(decision.reason)
-            return
-        }
-        val deviceId = uiState.value.selectedDevice?.id ?: return
+        val deviceId = uiState.value.selectedDevice?.id
         if (_launchingAppPackage.value != null) return
         viewModelScope.launch {
             _launchingAppPackage.value = app.packageName
-            val res = appLibraryRepository.launchApp(deviceId, app)
+            val res = appLibraryRepository.launchQuickApp(
+                tvDeviceId = deviceId,
+                packageName = app.packageName,
+                label = app.effectiveLabel,
+                deepLinkUri = QuickTvAppShortcut.deepLinkForPackage(app.packageName),
+                launchActivity = app.launchActivity,
+                connectionManager = connectionManager,
+            )
             _launchingAppPackage.value = null
             if (res.isFailure) {
-                _messages.tryEmit(res.exceptionOrNull()?.message ?: "Could not launch ${app.effectiveLabel}.")
+                _messages.tryEmit(res.exceptionOrNull()?.message ?: QuickTvAppShortcut.MSG_CONNECT_WIFI_TO_LAUNCH)
             }
         }
     }

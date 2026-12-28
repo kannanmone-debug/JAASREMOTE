@@ -63,8 +63,9 @@ data class AppSettings(
     val showFavoriteAppsStrip: Boolean = true,
     val activeProfileId: String = RemoteProfile.ID_STANDARD,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val preferredTransport: RemoteTransport = RemoteTransport.WIFI,
+    val preferredTransport: RemoteTransport = RemoteTransport.BLUETOOTH,
     val lastBtHostAddress: String? = null,
     val lastBtHostName: String? = null,
     val btHidAvailable: Boolean? = null,
+    val usePhoneVolumeKeys: Boolean = true,
 )

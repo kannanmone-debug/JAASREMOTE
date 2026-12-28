@@ -90,6 +90,7 @@
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_auto_reconnect">Auto-reconnect</string>
     <string name="settings_vibration">Vibration</string>
+    <string name="settings_use_phone_volume_keys">Use Phone Volume Keys</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
     <string name="settings_selected_tv">Selected TV</string>
     <string name="settings_ip_address">IP address</string>

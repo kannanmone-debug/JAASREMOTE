@@ -82,6 +82,7 @@ import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.ui.components.CompactRemoteStatusBar
 import com.example.jaasremote.ui.components.CustomButtonsStrip
+import com.example.jaasremote.domain.model.QuickTvAppShortcut
 import com.example.jaasremote.ui.components.FavoriteAppsStrip
 import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
@@ -122,6 +123,7 @@ fun ClassicRemoteScreen(
     onClearImeField: () -> Unit,
     onTouchpadSensitivityChange: (Float) -> Unit,
     onLaunchFavoriteApp: (TvAppItem) -> Unit,
+    onLaunchQuickShortcut: ((QuickTvAppShortcut) -> Unit)? = null,
     onOpenAppsLibrary: () -> Unit,
     onCustomButtonAction: (CustomButtonDefinition, Boolean) -> Unit,
     onOpenLayoutEditor: () -> Unit,
@@ -425,15 +427,14 @@ fun ClassicRemoteScreen(
                                     }
 
                                     RemoteSectionSlot.FAVORITES.key -> {
-                                        val hasFavorites by remember(uiState.favoriteApps) {
-                                            derivedStateOf { uiState.favoriteApps.isNotEmpty() }
-                                        }
-                                        if (uiState.settings.showFavoriteAppsStrip && cfg.isVisible(BuiltInButtonId.FAVORITES_STRIP) && hasFavorites) {
+                                        if (uiState.settings.showFavoriteAppsStrip && cfg.isVisible(BuiltInButtonId.FAVORITES_STRIP)) {
                                             FavoriteAppsStrip(
                                                 favorites = uiState.favoriteApps,
+                                                installedApps = uiState.allInstalledApps,
                                                 launchingPackage = uiState.launchingAppPackage,
                                                 surfaceStyle = surfaceStyle,
                                                 onLaunchApp = onLaunchFavoriteApp,
+                                                onLaunchQuickShortcut = onLaunchQuickShortcut,
                                                 onOpenAppsLibrary = onOpenAppsLibrary,
                                             )
                                         }

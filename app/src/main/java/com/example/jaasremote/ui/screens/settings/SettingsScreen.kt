@@ -437,12 +437,19 @@ fun SettingsScreen(
             // 4. Controls (collapsed by default)
             AccordionSectionCard(
                 title = "Controls",
-                subtitle = "Vibration • Screen • Apps",
+                subtitle = "Volume • Vibration • Screen • Apps",
                 icon = Icons.Rounded.Tune,
                 expanded = controlsExpanded,
                 onToggle = { controlsExpanded = !controlsExpanded },
                 testTag = "accordion_controls",
             ) {
+                SettingToggleRow(
+                    title = stringResource(R.string.settings_use_phone_volume_keys),
+                    checked = uiState.settings.usePhoneVolumeKeys,
+                    onCheckedChange = viewModel::setUsePhoneVolumeKeys,
+                    testTag = "toggle_use_phone_volume_keys",
+                )
+                HorizontalDivider(color = colors.divider)
                 SettingToggleRow(
                     title = stringResource(R.string.settings_vibration),
                     checked = uiState.settings.vibrationEnabled,

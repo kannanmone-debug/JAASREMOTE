@@ -889,7 +889,7 @@ private fun CustomMouseButtonsGrid(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = btn.tapAction.label,
+                                    text = if (btn.isMacro) "${btn.macroSteps.size}-step Macro" else btn.tapAction.label,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = colors.textSecondary,
                                     maxLines = 1,

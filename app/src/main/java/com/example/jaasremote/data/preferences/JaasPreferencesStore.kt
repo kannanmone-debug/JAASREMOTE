@@ -50,6 +50,7 @@ class JaasPreferencesStore @Inject constructor(
         val LAST_BT_HOST_NAME = stringPreferencesKey("last_bt_host_name")
         val BT_HID_AVAILABLE = stringPreferencesKey("bt_hid_available")
         val ACTIVE_INPUT_PROFILE_ID = stringPreferencesKey("active_input_profile_id")
+        val USE_PHONE_VOLUME_KEYS = booleanPreferencesKey("use_phone_volume_keys")
     }
 
     val devicesFlow: Flow<List<TvDevice>> = context.jaasDataStore.data.map { prefs ->
@@ -79,7 +80,7 @@ class JaasPreferencesStore @Inject constructor(
             } ?: AppThemeMode.SYSTEM,
             preferredTransport = prefs[Keys.PREFERRED_TRANSPORT]?.let { raw ->
                 runCatching { RemoteTransport.valueOf(raw) }.getOrNull()
-            } ?: RemoteTransport.WIFI,
+            } ?: RemoteTransport.BLUETOOTH,
             lastBtHostAddress = prefs[Keys.LAST_BT_HOST_ADDRESS]?.takeIf { it.isNotBlank() },
             lastBtHostName = prefs[Keys.LAST_BT_HOST_NAME]?.takeIf { it.isNotBlank() },
             btHidAvailable = when (prefs[Keys.BT_HID_AVAILABLE]) {
@@ -87,6 +88,7 @@ class JaasPreferencesStore @Inject constructor(
                 "false" -> false
                 else -> null
             },
+            usePhoneVolumeKeys = prefs[Keys.USE_PHONE_VOLUME_KEYS] ?: true,
         )
     }
 
@@ -257,6 +259,10 @@ class JaasPreferencesStore @Inject constructor(
 
     suspend fun setActiveInputProfileId(profileId: String) {
         context.jaasDataStore.edit { it[Keys.ACTIVE_INPUT_PROFILE_ID] = profileId }
+    }
+
+    suspend fun setUsePhoneVolumeKeys(enabled: Boolean) {
+        context.jaasDataStore.edit { it[Keys.USE_PHONE_VOLUME_KEYS] = enabled }
     }
 
     private fun decodeDevices(json: String): List<TvDevice> {

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import com.example.jaasremote.domain.model.WidgetType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,23 @@ abstract class BaseJaasWidgetProvider(
                 appWidgetIds.forEach { id ->
                     JaasWidgetHelper.updateSingleWidget(context, appWidgetManager, id, widgetType, javaClass)
                 }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                JaasWidgetHelper.updateSingleWidget(context, appWidgetManager, appWidgetId, widgetType, javaClass)
             } finally {
                 pending.finish()
             }
@@ -53,6 +71,32 @@ abstract class BaseJaasWidgetProvider(
                     }
                 }
             }
+            JaasWidgetHelper.ACTION_CONNECT -> {
+                if (!isActiveWidgetInstance(context, intent)) return
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        JaasWidgetHelper.handleConnectBroadcast(context, intent)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            JaasWidgetHelper.ACTION_TRIGGER_MACRO -> {
+                if (!isActiveWidgetInstance(context, intent)) return
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        JaasWidgetHelper.handleMacroBroadcast(context, intent)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            JaasWidgetHelper.ACTION_OPEN_ROUTE -> {
+                val target = intent.getStringExtra(JaasWidgetHelper.EXTRA_OPEN_TARGET)
+                JaasWidgetHelper.openMainAppForReconnect(context, target)
+            }
             else -> super.onReceive(context, intent)
         }
     }
@@ -73,7 +117,10 @@ abstract class BaseJaasWidgetProvider(
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val repo = JaasWidgetHelper.entryPoint(context).customizationRepository()
-                appWidgetIds.forEach { repo.deleteWidgetConfig(it) }
+                appWidgetIds.forEach { id ->
+                    repo.deleteWidgetConfig(id)
+                    WidgetLayoutPrefs.remove(context, id)
+                }
             } finally {
                 pending.finish()
             }

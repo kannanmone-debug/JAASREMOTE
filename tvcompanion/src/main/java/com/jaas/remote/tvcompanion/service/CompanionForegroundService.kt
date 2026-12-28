@@ -8,12 +8,18 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.jaas.remote.tvcompanion.CompanionMainActivity
 import com.jaas.remote.tvcompanion.R
 import com.jaas.remote.tvcompanion.apps.TvAppDiscoveryProvider
@@ -24,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,8 +53,14 @@ data class CompanionUiSnapshot(
 )
 
 /**
- * Explicitly user-controlled foreground service that exposes the authenticated
- * JAAS Remote TV Companion API on local Wi-Fi and advertises via NSD/mDNS.
+ * Persistent foreground service exposing the authenticated JAAS Remote TV Companion API
+ * on local Wi-Fi (port 6490) and advertising via `_jaascompanion._tcp.` NSD/mDNS.
+ *
+ * - Returns `START_STICKY` so the OS keeps it running across memory pressure.
+ * - Tracks explicit enabled state in device-protected preferences for boot auto-start.
+ * - Monitors Wi-Fi via `ConnectivityManager.NetworkCallback` to cleanly re-register NSD and
+ *   keep port 6490 healthy after standby or Wi-Fi reconnect WITHOUT clearing paired tokens or
+ *   regenerating the TLS certificate.
  */
 class CompanionForegroundService : Service() {
 
@@ -58,18 +71,25 @@ class CompanionForegroundService : Service() {
     private var nsdManager: NsdManager? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var activeBoundPort: Int = CompanionProtocol.DEFAULT_PORT
+    @Volatile private var activeDeviceName: String = "Android TV"
+    @Volatile private var isStartingServer: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
         securityStore = CompanionSecurityStore(applicationContext)
         appDiscovery = TvAppDiscoveryProvider(applicationContext)
         createNotificationChannel()
+        registerWifiCallback()
         activeInstance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                setAutoStartEnabled(applicationContext, false)
                 stopCompanionAndSelf()
                 return START_NOT_STICKY
             }
@@ -101,12 +121,15 @@ class CompanionForegroundService : Service() {
             }
         }
 
+        // Mark explicitly enabled so TV reboot / package replace restarts automatically
+        setAutoStartEnabled(applicationContext, true)
         startAsForeground()
         startServerIfNeeded()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        unregisterWifiCallback()
         stopServerAndNsd()
         scope.cancel()
         if (activeInstance === this) activeInstance = null
@@ -117,7 +140,7 @@ class CompanionForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startAsForeground() {
-        val notification = buildNotification(CompanionProtocol.DEFAULT_PORT)
+        val notification = buildNotification(activeBoundPort)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -130,66 +153,80 @@ class CompanionForegroundService : Service() {
     }
 
     private fun startServerIfNeeded() {
-        if (tlsServer?.isRunning == true) return
+        if (tlsServer?.isRunning == true || isStartingServer) return
+        isStartingServer = true
         scope.launch {
-            val identity = securityStore.getOrCreateTlsIdentity()
-            val deviceId = securityStore.getDeviceId()
-            val deviceName = securityStore.getDeviceName()
-            val modelName = Build.MODEL.orEmpty().ifBlank { "Android TV" }
+            try {
+                // Always reuse persisted TLS identity & paired tokens (never wipe/regenerate)
+                val identity = securityStore.getOrCreateTlsIdentity()
+                val deviceId = securityStore.getDeviceId()
+                val deviceName = securityStore.getDeviceName()
+                activeDeviceName = deviceName
+                val modelName = Build.MODEL.orEmpty().ifBlank { "Android TV" }
 
-            val handler = CompanionRequestHandler(
-                deviceId = deviceId,
-                deviceName = deviceName,
-                modelName = modelName,
-                certFingerprintHex = identity.fingerprintHex,
-                authManager = securityStore.authManager,
-                catalogSource = appDiscovery,
-                onPairedClientsChanged = { updated ->
-                    securityStore.persistPairedClients(updated)
-                    val nextCode = securityStore.authManager.getActivePairingCode()
-                    _snapshot.update {
-                        it.copy(
-                            pairedClients = updated,
-                            pairingCode = nextCode.code,
-                            pairingLocked = nextCode.isLocked,
-                            statusMessage = "Phone paired successfully.",
-                        )
-                    }
-                },
-                isServiceRunning = { tlsServer?.isRunning == true },
-            )
-
-            val server = CompanionTlsServer(
-                privateKey = identity.privateKey,
-                certificate = identity.certificate,
-                handler = handler,
-                port = CompanionProtocol.DEFAULT_PORT,
-            )
-            val result = server.start()
-            if (result.isSuccess) {
-                val boundPort = result.getOrThrow()
-                tlsServer = server
-                registerNsd(boundPort, deviceName)
-                val apps = appDiscovery.getInstalledApps(forceRefresh = true)
-                val codeState = securityStore.authManager.getActivePairingCode()
-                _snapshot.value = CompanionUiSnapshot(
-                    isRunning = true,
-                    ipAddress = findLocalIpv4Address(),
-                    port = boundPort,
+                val handler = CompanionRequestHandler(
+                    deviceId = deviceId,
                     deviceName = deviceName,
-                    pairingCode = codeState.code,
-                    pairingLocked = codeState.isLocked,
-                    pairedClients = securityStore.authManager.getPairedClients(),
-                    discoveredAppCount = apps.size,
-                    statusMessage = "Listening on local Wi-Fi.",
-                    lastError = null,
+                    modelName = modelName,
+                    certFingerprintHex = identity.fingerprintHex,
+                    authManager = securityStore.authManager,
+                    catalogSource = appDiscovery,
+                    onPairedClientsChanged = { updated ->
+                        securityStore.persistPairedClients(updated)
+                        val nextCode = securityStore.authManager.getActivePairingCode()
+                        _snapshot.update {
+                            it.copy(
+                                pairedClients = updated,
+                                pairingCode = nextCode.code,
+                                pairingLocked = nextCode.isLocked,
+                                statusMessage = "Phone paired successfully.",
+                            )
+                        }
+                    },
+                    isServiceRunning = { tlsServer?.isRunning == true },
                 )
-            } else {
-                val msg = result.exceptionOrNull()?.message ?: "Could not start local TLS listener."
+
+                var lastError: Throwable? = null
+                for (attempt in 0..2) {
+                    val server = CompanionTlsServer(
+                        privateKey = identity.privateKey,
+                        certificate = identity.certificate,
+                        handler = handler,
+                        port = CompanionProtocol.DEFAULT_PORT,
+                    )
+                    val result = server.start()
+                    if (result.isSuccess) {
+                        val boundPort = result.getOrThrow()
+                        activeBoundPort = boundPort
+                        tlsServer = server
+                        registerNsd(boundPort, deviceName)
+                        val apps = appDiscovery.getInstalledApps(forceRefresh = true)
+                        val codeState = securityStore.authManager.getActivePairingCode()
+                        _snapshot.value = CompanionUiSnapshot(
+                            isRunning = true,
+                            ipAddress = findLocalIpv4Address(),
+                            port = boundPort,
+                            deviceName = deviceName,
+                            pairingCode = codeState.code,
+                            pairingLocked = codeState.isLocked,
+                            pairedClients = securityStore.authManager.getPairedClients(),
+                            discoveredAppCount = apps.size,
+                            statusMessage = "Listening on local Wi-Fi.",
+                            lastError = null,
+                        )
+                        return@launch
+                    } else {
+                        lastError = result.exceptionOrNull()
+                        if (attempt < 2) delay(1_500L)
+                    }
+                }
+
+                val msg = lastError?.message ?: "Could not start local TLS listener."
                 _snapshot.update {
                     it.copy(isRunning = false, lastError = msg)
                 }
-                stopCompanionAndSelf()
+            } finally {
+                isStartingServer = false
             }
         }
     }
@@ -201,6 +238,63 @@ class CompanionForegroundService : Service() {
                 discoveredAppCount = apps.size,
                 statusMessage = "Discovered ${apps.size} launchable TV apps.",
             )
+        }
+    }
+
+    private fun registerWifiCallback() {
+        if (wifiCallback != null) return
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            connectivityManager = cm
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    onWifiChanged()
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    onWifiChanged()
+                }
+
+                override fun onLost(network: Network) {
+                    _snapshot.update { it.copy(ipAddress = "Unavailable", statusMessage = "Waiting for Wi-Fi…") }
+                }
+            }
+            wifiCallback = callback
+            cm.registerNetworkCallback(request, callback)
+        }
+    }
+
+    private fun unregisterWifiCallback() {
+        runCatching {
+            wifiCallback?.let { cb ->
+                connectivityManager?.unregisterNetworkCallback(cb)
+            }
+        }
+        wifiCallback = null
+        connectivityManager = null
+    }
+
+    /** Keeps port 6490 healthy & re-registers `_jaascompanion._tcp.` NSD without touching creds/certs. */
+    private fun onWifiChanged() {
+        scope.launch {
+            delay(600L)
+            if (tlsServer?.isRunning != true) {
+                startServerIfNeeded()
+                return@launch
+            }
+            val currentIp = findLocalIpv4Address()
+            registerNsd(activeBoundPort, activeDeviceName)
+            _snapshot.update {
+                it.copy(
+                    isRunning = true,
+                    ipAddress = currentIp,
+                    port = activeBoundPort,
+                    statusMessage = "Listening on local Wi-Fi.",
+                )
+            }
         }
     }
 
@@ -253,6 +347,7 @@ class CompanionForegroundService : Service() {
     }
 
     private fun stopCompanionAndSelf() {
+        unregisterWifiCallback()
         stopServerAndNsd()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -298,6 +393,8 @@ class CompanionForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "jaas_companion_service"
         private const val NOTIFICATION_ID = 6490
+        private const val PREFS_NAME = "jaas_companion_boot_prefs"
+        private const val KEY_AUTO_START_ENABLED = "auto_start_enabled"
 
         const val ACTION_START = "com.jaas.remote.tvcompanion.START"
         const val ACTION_STOP = "com.jaas.remote.tvcompanion.STOP"
@@ -309,6 +406,30 @@ class CompanionForegroundService : Service() {
         val snapshot: StateFlow<CompanionUiSnapshot> = _snapshot.asStateFlow()
 
         @Volatile private var activeInstance: CompanionForegroundService? = null
+
+        private fun bootPrefsContext(context: Context): Context =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                context.applicationContext.createDeviceProtectedStorageContext()
+            } else {
+                context.applicationContext
+            }
+
+        fun isAutoStartEnabled(context: Context): Boolean =
+            runCatching {
+                bootPrefsContext(context)
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_AUTO_START_ENABLED, false)
+            }.getOrDefault(false)
+
+        fun setAutoStartEnabled(context: Context, enabled: Boolean) {
+            runCatching {
+                bootPrefsContext(context)
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_AUTO_START_ENABLED, enabled)
+                    .apply()
+            }
+        }
 
         fun findLocalIpv4Address(): String = runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching "Unavailable"
@@ -324,14 +445,11 @@ class CompanionForegroundService : Service() {
         }.getOrDefault("Unavailable")
 
         fun start(context: Context) {
+            setAutoStartEnabled(context, true)
             val intent = Intent(context, CompanionForegroundService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            ContextCompat.startForegroundService(context, intent)
         }
 
         fun sendAction(context: Context, action: String) {
