@@ -780,6 +780,43 @@ fun FreeformRemoteCanvas(
                             )
                         }
 
+                        is RemoteGridEngine.DragDropPlan.SideBySide -> {
+                            // Subtle preview outlines for any neighbor that slides horizontally on the same row
+                            val origById = safeItems.associateBy { it.id }
+                            plan.resolvedItems.forEach { next ->
+                                if (next.isHidden || next.id == activeDragItem.id) return@forEach
+                                val orig = origById[next.id] ?: return@forEach
+                                if (orig.col != next.col || orig.row != next.row) {
+                                    val nx = next.col * subColUnitPx
+                                    val ny = previewRowTopPx(next.row)
+                                    val nw = (next.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
+                                    val nh = previewBandHeightPx(next.row, next.rowSpan)
+                                    Box(
+                                        modifier = Modifier
+                                            .zIndex(6f)
+                                            .offset { IntOffset(nx.roundToInt(), ny.roundToInt()) }
+                                            .size(width = with(density) { nw.toDp() }, height = with(density) { nh.toDp() })
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(themeAccent.copy(alpha = 0.08f))
+                                            .border(1.5.dp, themeAccent.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                    )
+                                }
+                            }
+                            val tx = plan.col * subColUnitPx
+                            val ty = previewRowTopPx(plan.row)
+                            val tw = (plan.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
+                            val th = previewBandHeightPx(plan.row, plan.rowSpan)
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(7f)
+                                    .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                                    .size(width = with(density) { tw.toDp() }, height = with(density) { th.toDp() })
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(themeAccent.copy(alpha = 0.22f))
+                                    .border(2.dp, themeAccent, RoundedCornerShape(16.dp)),
+                            )
+                        }
+
                         RemoteGridEngine.DragDropPlan.NoChange -> Unit
                     }
                 }
@@ -1016,6 +1053,9 @@ fun FreeformRemoteCanvas(
                                             proposedCount = finalPlan.proposedCount,
                                             proposedColsEach = finalPlan.proposedColsEach,
                                         )
+                                    } else if (finalPlan is RemoteGridEngine.DragDropPlan.SideBySide) {
+                                        pendingAutoFit = null
+                                        onItemsChange(finalPlan.resolvedItems)
                                     } else if (tRow >= 0 && tCol >= 0) {
                                         pendingAutoFit = null
                                         onItemsChange(

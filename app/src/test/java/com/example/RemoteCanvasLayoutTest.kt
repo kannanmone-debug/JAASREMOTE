@@ -1084,4 +1084,107 @@ class RemoteCanvasLayoutTest {
         assertEquals(2, RemoteGridEngine.alignItem(dpadOnly, "dpad", RemoteGridHorizontalAlign.CENTER).first().col) // (12 - 8) / 2
         assertEquals(4, RemoteGridEngine.alignItem(dpadOnly, "dpad", RemoteGridHorizontalAlign.RIGHT).first().col) // 12 - 8
     }
+
+    @Test
+    fun `dpad and vertical vol place cleanly side by side on row 2 in both directions without vertical kick`() {
+        // Case 1: VOL at (row=2, col=0, 3x2), D-Pad starts below at (row=4, col=0, 8x3)
+        val volFirstLayout = listOf(
+            RemoteCanvasItem("power", "Power", "CMD:POWER", "power", row = 0, col = 0, colSpan = 4),
+            RemoteCanvasItem("vol", "VOL", RemoteGridEngine.NAV_VOL_ROCKER_VERT, "vol", row = 2, col = 0, colSpan = 3, rowSpan = 2),
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 4, col = 0, colSpan = 8, rowSpan = 3, heightDp = 188f),
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(volFirstLayout))
+
+        // Exact drop: D-Pad (8x3) -> (row=2, col=3) right beside VOL (0..2)
+        val exactPlan = RemoteGridEngine.planDragDrop(volFirstLayout, "dpad", targetRow = 2, targetCol = 3, pointerCenterCol = 7.0f)
+        assertTrue("Expected FreeDrop(2, 3, 8), got $exactPlan", exactPlan is RemoteGridEngine.DragDropPlan.FreeDrop && exactPlan.row == 2 && exactPlan.col == 3)
+        val exactDrop = RemoteGridEngine.moveOrInsert(volFirstLayout, "dpad", targetRow = 2, targetCol = 3, pointerCenterCol = 7.0f)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(exactDrop))
+        assertEquals(2, exactDrop.first { it.id == "vol" }.row)
+        assertEquals(0, exactDrop.first { it.id == "vol" }.col)
+        assertEquals(2, exactDrop.first { it.id == "dpad" }.row)
+        assertEquals(3, exactDrop.first { it.id == "dpad" }.col)
+
+        // Slight overlap drop onto right side of VOL: D-Pad (8x3) -> (row=2, col=2, center=6.0)
+        // Must snap cleanly to (row=2, col=3) beside VOL without kicking VOL to another row!
+        val overlapPlan = RemoteGridEngine.planDragDrop(volFirstLayout, "dpad", targetRow = 2, targetCol = 2, pointerCenterCol = 6.0f)
+        assertTrue("Expected FreeDrop(2, 3, 8) snapping beside VOL, got $overlapPlan", overlapPlan is RemoteGridEngine.DragDropPlan.FreeDrop && overlapPlan.row == 2 && overlapPlan.col == 3)
+        val overlapDrop = RemoteGridEngine.moveOrInsert(volFirstLayout, "dpad", targetRow = 2, targetCol = 2, pointerCenterCol = 6.0f)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(overlapDrop))
+        assertEquals(2, overlapDrop.first { it.id == "vol" }.row)
+        assertEquals(0, overlapDrop.first { it.id == "vol" }.col)
+        assertEquals(2, overlapDrop.first { it.id == "dpad" }.row)
+        assertEquals(3, overlapDrop.first { it.id == "dpad" }.col)
+
+        // Case 2: D-Pad at (row=2, col=3, 8x3), VOL starts at (row=0, col=0, 3x2) -> drag VOL to (row=2, col=0)
+        val dpadFirstLayout = listOf(
+            RemoteCanvasItem("vol", "VOL", RemoteGridEngine.NAV_VOL_ROCKER_VERT, "vol", row = 0, col = 0, colSpan = 3, rowSpan = 2),
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 2, col = 3, colSpan = 8, rowSpan = 3, heightDp = 188f),
+        )
+        val volDropExact = RemoteGridEngine.moveOrInsert(dpadFirstLayout, "vol", targetRow = 2, targetCol = 0, pointerCenterCol = 1.5f)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(volDropExact))
+        assertEquals(2, volDropExact.first { it.id == "vol" }.row)
+        assertEquals(0, volDropExact.first { it.id == "vol" }.col)
+        assertEquals(2, volDropExact.first { it.id == "dpad" }.row)
+        assertEquals(3, volDropExact.first { it.id == "dpad" }.col)
+
+        // Case 3: Centered D-Pad at (row=2, col=2, 8x3), VOL starts at (row=0, col=0, 3x2) -> drag VOL to (row=2, col=0)
+        // Must shift D-Pad 1 col right to col=3 (SideBySide) so BOTH stay on row=2!
+        val centeredDpadLayout = listOf(
+            RemoteCanvasItem("vol", "VOL", RemoteGridEngine.NAV_VOL_ROCKER_VERT, "vol", row = 0, col = 0, colSpan = 3, rowSpan = 2),
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 2, col = 2, colSpan = 8, rowSpan = 3, heightDp = 188f),
+        )
+        val sidePlan = RemoteGridEngine.planDragDrop(centeredDpadLayout, "vol", targetRow = 2, targetCol = 0, pointerCenterCol = 1.5f)
+        assertTrue("Expected SideBySide plan shifting centered D-Pad right, got $sidePlan", sidePlan is RemoteGridEngine.DragDropPlan.SideBySide && sidePlan.row == 2 && sidePlan.col == 0)
+        val sideDrop = RemoteGridEngine.moveOrInsert(centeredDpadLayout, "vol", targetRow = 2, targetCol = 0, pointerCenterCol = 1.5f)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(sideDrop))
+        assertEquals(2, sideDrop.first { it.id == "vol" }.row)
+        assertEquals(0, sideDrop.first { it.id == "vol" }.col)
+        assertEquals(2, sideDrop.first { it.id == "dpad" }.row)
+        assertEquals(3, sideDrop.first { it.id == "dpad" }.col)
+    }
+
+    @Test
+    fun `regular 1x1 and 2x1 chips stay on exact same row beside each other and beside dpad when sum fits in 12`() {
+        val base = listOf(
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 8, rowSpan = 3, heightDp = 188f),
+            RemoteCanvasItem("chipA", "BT", RemoteGridEngine.BAR_TRANSPORT_BT, "bt", row = 2, col = 8, colSpan = 2, rowSpan = 1),
+            RemoteCanvasItem("chipB", "Wi-Fi", RemoteGridEngine.BAR_TRANSPORT_WIFI, "wifi", row = 5, col = 0, colSpan = 2, rowSpan = 1),
+            RemoteCanvasItem("chipC", "Back", "CMD:BACK", "back", row = 6, col = 0, colSpan = 2, rowSpan = 1),
+            RemoteCanvasItem("chipD", "Home", "CMD:HOME", "home", row = 6, col = 3, colSpan = 2, rowSpan = 1),
+            RemoteCanvasItem("chipE", "Mic", RemoteGridEngine.NAV_VOICE, "mic", row = 7, col = 0, colSpan = 2, rowSpan = 1),
+        )
+
+        // Drag chipB (2x1) beside D-Pad (8) and chipA (2) at (row=2, col=9) overlapping chipA by 1 col:
+        // Total width = 8 + 2 + 2 = 12 -> must snap cleanly to col=10 on row=2 without pushing anything vertically!
+        val withChipB = RemoteGridEngine.moveOrInsert(base, "chipB", targetRow = 2, targetCol = 9, pointerCenterCol = 10.0f)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(withChipB))
+        assertEquals(2, withChipB.first { it.id == "dpad" }.row)
+        assertEquals(0, withChipB.first { it.id == "dpad" }.col)
+        assertEquals(2, withChipB.first { it.id == "chipA" }.row)
+        assertEquals(8, withChipB.first { it.id == "chipA" }.col)
+        assertEquals(2, withChipB.first { it.id == "chipB" }.row)
+        assertEquals(10, withChipB.first { it.id == "chipB" }.col)
+
+        // Drag chipB (2x1) to (row=2, col=8) when chipA sits at (row=2, col=9): must push chipA horizontally to col=10
+        val shiftedOnDpadRow = RemoteGridEngine.moveOrInsert(
+            base.map { if (it.id == "chipA") it.copy(col = 9) else it },
+            itemId = "chipB",
+            targetRow = 2,
+            targetCol = 8,
+            pointerCenterCol = 8.5f,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(shiftedOnDpadRow))
+        assertEquals(2, shiftedOnDpadRow.first { it.id == "dpad" }.row)
+        assertEquals(2, shiftedOnDpadRow.first { it.id == "chipA" }.row)
+        assertEquals(2, shiftedOnDpadRow.first { it.id == "chipB" }.row)
+
+        // Drag chipE (2x1) onto row 6 beside chipC (0..1) and chipD (3..4) at col=5 -> all 3 stay on row=6!
+        val chipsTogether = RemoteGridEngine.moveOrInsert(withChipB, "chipE", targetRow = 6, targetCol = 5, pointerCenterCol = 6.0f)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(chipsTogether))
+        assertEquals(6, chipsTogether.first { it.id == "chipC" }.row)
+        assertEquals(6, chipsTogether.first { it.id == "chipD" }.row)
+        assertEquals(6, chipsTogether.first { it.id == "chipE" }.row)
+        assertEquals(5, chipsTogether.first { it.id == "chipE" }.col)
+    }
 }
