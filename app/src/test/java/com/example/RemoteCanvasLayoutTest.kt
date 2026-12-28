@@ -31,6 +31,7 @@ import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCanvasLabelMode
 import com.example.jaasremote.domain.model.RemoteCanvasShape
 import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.RemoteGridHorizontalAlign
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.ThemeCategory
@@ -889,5 +890,198 @@ class RemoteCanvasLayoutTest {
 
         store.setEditorPanelDockPosition(EditorPanelDockPosition.BOTTOM)
         assertEquals(EditorPanelDockPosition.BOTTOM, store.settingsFlow.first().editorPanelDockPosition)
+    }
+
+    @Test
+    fun `horizontal alignment math and empty side gaps are preserved across moves nudges and quad corner`() {
+        // Verify Center = (12 - colSpan) / 2, Left = 0, Right = 12 - colSpan across multiple widths
+        listOf(2, 3, 4, 6, 8, 9).forEach { span ->
+            val single = listOf(
+                RemoteCanvasItem("btn", "Btn", "CMD:HOME", "home", row = 0, col = 0, colSpan = span),
+            )
+            val centered = RemoteGridEngine.alignItem(single, "btn", RemoteGridHorizontalAlign.CENTER)
+            assertEquals((12 - span) / 2, centered.first().col)
+
+            val rightAligned = RemoteGridEngine.alignItem(centered, "btn", RemoteGridHorizontalAlign.RIGHT)
+            assertEquals(12 - span, rightAligned.first().col)
+
+            val leftAligned = RemoteGridEngine.alignItem(rightAligned, "btn", RemoteGridHorizontalAlign.LEFT)
+            assertEquals(0, leftAligned.first().col)
+        }
+
+        // Occupied target refuses overwrite (preserves non-overlap)
+        val occupiedRow = listOf(
+            RemoteCanvasItem("left_blocker", "L", "CMD:BACK", "back", row = 0, col = 0, colSpan = 4),
+            RemoteCanvasItem("right_btn", "R", "CMD:HOME", "home", row = 0, col = 8, colSpan = 4),
+        )
+        val blockedLeft = RemoteGridEngine.alignItem(occupiedRow, "right_btn", RemoteGridHorizontalAlign.LEFT)
+        assertEquals(8, blockedLeft.first { it.id == "right_btn" }.col)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(blockedLeft))
+
+        // Center-aligned (col=4) & Right-aligned (col=8) buttons survive drag-drop and QUAD_CORNER adjustment without packing left
+        val dpadAndCustomBottom = listOf(
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 0, col = 0, colSpan = 12, rowSpan = 3, heightDp = 188f),
+            RemoteCanvasItem("center_btn", "Keyboard", RemoteGridEngine.NAV_KEYBOARD, "keyboard", row = 3, col = 0, colSpan = 4),
+            RemoteCanvasItem("right_btn", "Apps", RemoteGridEngine.NAV_APPS, "apps", row = 4, col = 0, colSpan = 4),
+        )
+        val droppedCenter = RemoteGridEngine.moveOrInsert(dpadAndCustomBottom, "center_btn", targetRow = 3, targetCol = 4, pointerCenterCol = 6.0f)
+        val droppedRight = RemoteGridEngine.moveOrInsert(droppedCenter, "right_btn", targetRow = 4, targetCol = 8, pointerCenterCol = 10.0f)
+        assertEquals(4, droppedRight.first { it.id == "center_btn" }.col)
+        assertEquals(8, droppedRight.first { it.id == "right_btn" }.col)
+
+        val quadAdjusted = RemoteGridEngine.adjustBottomControlsForDPadStyle(
+            items = droppedRight,
+            dPadStyle = DPadStyle.QUAD_CORNER,
+            cornerButtons = QuadCornerButton.defaults(),
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(quadAdjusted))
+        assertEquals(4, quadAdjusted.first { it.id == "center_btn" }.col)
+        assertEquals(8, quadAdjusted.first { it.id == "right_btn" }.col)
+
+        // 1-subcolumn horizontal nudge glides cleanly across empty gap without jumping
+        var nudged = RemoteGridEngine.nudge(quadAdjusted, "center_btn", dRow = 0, dCol = 1)
+        assertEquals(5, nudged.first { it.id == "center_btn" }.col)
+        nudged = RemoteGridEngine.nudge(nudged, "center_btn", dRow = 0, dCol = -1)
+        assertEquals(4, nudged.first { it.id == "center_btn" }.col)
+    }
+
+    @Test
+    fun `dpad shrinks to 9 or 8 cols and shares exact same rows beside vertical vol rocker cleanly`() {
+        val classic = RemoteGridEngine.itemsForModel(RemoteScreenModel.CLASSIC_TV)
+        val dpad = classic.first { it.action == RemoteGridEngine.NAV_DPAD }
+        val vol = classic.first { it.action == RemoteGridEngine.NAV_VOL_ROCKER }
+
+        // Shrink D-Pad from 12 to 9 subcolumns (cols 0..8)
+        var grid = RemoteGridEngine.resizeItem(classic, dpad.id, newColSpan = 9, newRowSpan = dpad.rowSpan)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(grid))
+        val shrunkDpad = grid.first { it.id == dpad.id }
+        assertEquals(9, shrunkDpad.colSpan)
+        assertEquals(0, shrunkDpad.col)
+
+        // Convert Vol rocker to Vertical (3 cols x 2 rows) and place right beside D-Pad at (row = dpad.row, col = 9)
+        grid = RemoteGridEngine.setItemOrientation(grid, vol.id, RemoteButtonOrientation.VERTICAL)
+        val verticalVol = grid.first { it.id == vol.id }
+        assertEquals(3, verticalVol.colSpan)
+        assertTrue(verticalVol.rowSpan >= 2)
+
+        val sideBySide = RemoteGridEngine.moveOrInsert(
+            items = grid,
+            itemId = vol.id,
+            targetRow = shrunkDpad.row,
+            targetCol = 9,
+            pointerCenterCol = 10.5f,
+        )
+        assertFalse("D-Pad (9 cols) beside vertical VOL (3 cols) must have zero overlaps", RemoteGridEngine.hasAnyOverlap(sideBySide))
+        val placedDpad = sideBySide.first { it.id == dpad.id }
+        val placedVol = sideBySide.first { it.id == vol.id }
+        assertEquals(placedDpad.row, placedVol.row)
+        assertEquals(0, placedDpad.col)
+        assertEquals(9, placedDpad.colSpan)
+        assertEquals(9, placedVol.col)
+        assertEquals(3, placedVol.colSpan)
+
+        // Dragging an overlapping 3-col rocker slightly over the D-Pad right edge snaps cleanly into cols 9..11
+        val snappedSide = RemoteGridEngine.moveOrInsert(
+            items = grid,
+            itemId = vol.id,
+            targetRow = shrunkDpad.row,
+            targetCol = 8, // overlaps D-Pad by 1 col while pointer is on the right side
+            pointerCenterCol = 10.0f,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(snappedSide))
+        assertEquals(shrunkDpad.row, snappedSide.first { it.id == vol.id }.row)
+        assertEquals(9, snappedSide.first { it.id == vol.id }.col)
+
+        // Nudge Vol left over D-Pad swaps D-Pad (right) and Vol (left) cleanly without overlap
+        val swappedLeft = RemoteGridEngine.nudge(sideBySide, vol.id, dRow = 0, dCol = -1)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(swappedLeft))
+        assertEquals(0, swappedLeft.first { it.id == vol.id }.col)
+        assertEquals(3, swappedLeft.first { it.id == dpad.id }.col)
+
+        // Also verify D-Pad shrinks cleanly to 8 subcolumns
+        val eightColDpad = RemoteGridEngine.resizeItem(sideBySide, dpad.id, newColSpan = 8, newRowSpan = dpad.rowSpan)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(eightColDpad))
+        assertEquals(8, eightColDpad.first { it.id == dpad.id }.colSpan)
+    }
+
+    @Test
+    fun `dpad beside swipe drags freely past lower rows and up to top with zero overlaps`() {
+        val layout = listOf(
+            RemoteCanvasItem("power", "Power", "CMD:POWER", "power", row = 0, col = 0, colSpan = 4),
+            RemoteCanvasItem("source", "Source", "CMD:INPUT", "input", row = 0, col = 8, colSpan = 4),
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 8, rowSpan = 4, heightDp = 188f),
+            RemoteCanvasItem("swipe", "Swipe", RemoteGridEngine.NAV_TRACKPAD, "touch", row = 2, col = 8, colSpan = 4, rowSpan = 3),
+            RemoteCanvasItem("touchpad", "Touchpad", RemoteGridEngine.NAV_TOUCHPAD, "touch", row = 6, col = 0, colSpan = 6),
+            RemoteCanvasItem("youtube", "YouTube", "APP:youtube", "youtube", row = 6, col = 6, colSpan = 6),
+            RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 7, col = 0, colSpan = 4),
+            RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 7, col = 4, colSpan = 4),
+            RemoteCanvasItem("mic", "Mic", RemoteGridEngine.NAV_VOICE, "mic", row = 7, col = 8, colSpan = 4),
+            RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 8, col = 0, colSpan = 4),
+            RemoteCanvasItem("play", "Play", "CMD:PLAY_PAUSE", "play", row = 8, col = 4, colSpan = 4),
+            RemoteCanvasItem("vol", "VOL", RemoteGridEngine.NAV_VOL_ROCKER, "vol", row = 8, col = 8, colSpan = 4),
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(layout))
+
+        // Drag D-Pad down onto row 6 (Touchpad | YouTube band)
+        val planDown6 = RemoteGridEngine.planDragDrop(layout, "dpad", targetRow = 6, targetCol = 0, pointerCenterCol = 4.0f)
+        assertTrue("Expected non-NoChange plan when dragging D-Pad down to row 6, got $planDown6", planDown6 !is RemoteGridEngine.DragDropPlan.NoChange)
+        val movedDown6 = RemoteGridEngine.moveOrInsert(layout, "dpad", targetRow = 6, targetCol = 0, pointerCenterCol = 4.0f)
+        assertFalse("Zero overlaps after dragging D-Pad down to row 6", RemoteGridEngine.hasAnyOverlap(movedDown6))
+        assertTrue("All items must stay row >= 0", movedDown6.all { it.row >= 0 })
+        assertTrue("D-Pad must move down past row 2", movedDown6.first { it.id == "dpad" }.row > 2)
+
+        // Drag D-Pad straight past Mute | Play | VOL (row 9)
+        val planPastBottom = RemoteGridEngine.planDragDrop(layout, "dpad", targetRow = 9, targetCol = 0, pointerCenterCol = 4.0f)
+        assertTrue("Expected non-NoChange plan when dragging D-Pad past bottom row, got $planPastBottom", planPastBottom !is RemoteGridEngine.DragDropPlan.NoChange)
+        val movedPastBottom = RemoteGridEngine.moveOrInsert(layout, "dpad", targetRow = 9, targetCol = 0, pointerCenterCol = 4.0f)
+        assertFalse("Zero overlaps after dragging D-Pad past bottom row", RemoteGridEngine.hasAnyOverlap(movedPastBottom))
+        assertTrue("All items must stay row >= 0", movedPastBottom.all { it.row >= 0 })
+        assertTrue("D-Pad must land below Mute/Play/VOL", movedPastBottom.first { it.id == "dpad" }.row >= 6)
+
+        // Drag D-Pad up to row 0
+        val planUp0 = RemoteGridEngine.planDragDrop(layout, "dpad", targetRow = 0, targetCol = 0, pointerCenterCol = 4.0f)
+        assertTrue("Expected non-NoChange plan when dragging D-Pad up to row 0, got $planUp0", planUp0 !is RemoteGridEngine.DragDropPlan.NoChange)
+        val movedUp0 = RemoteGridEngine.moveOrInsert(layout, "dpad", targetRow = 0, targetCol = 0, pointerCenterCol = 4.0f)
+        assertFalse("Zero overlaps after dragging D-Pad up to row 0", RemoteGridEngine.hasAnyOverlap(movedUp0))
+        assertTrue("All items must stay row >= 0", movedUp0.all { it.row >= 0 })
+        assertEquals(0, movedUp0.first { it.id == "dpad" }.row)
+    }
+
+    @Test
+    fun `unequal width dpad and swipe swap horizontally both ways and align left center right exactly`() {
+        val layout = listOf(
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 8, rowSpan = 4, heightDp = 188f),
+            RemoteCanvasItem("swipe", "Swipe", RemoteGridEngine.NAV_TRACKPAD, "touch", row = 2, col = 8, colSpan = 4, rowSpan = 3),
+            RemoteCanvasItem("solo", "Apps", RemoteGridEngine.NAV_APPS, "apps", row = 7, col = 0, colSpan = 4),
+        )
+
+        // Drag D-Pad (col=0, span=8) right onto Swipe (col=8, span=4)
+        val planRight = RemoteGridEngine.planDragDrop(layout, "dpad", targetRow = 2, targetCol = 4, pointerCenterCol = 8.5f)
+        assertTrue("Expected non-NoChange plan when swapping D-Pad right with Swipe, got $planRight", planRight !is RemoteGridEngine.DragDropPlan.NoChange)
+        val swappedRight = RemoteGridEngine.moveOrInsert(layout, "dpad", targetRow = 2, targetCol = 4, pointerCenterCol = 8.5f)
+        assertFalse("Zero overlaps after swapping D-Pad right with Swipe", RemoteGridEngine.hasAnyOverlap(swappedRight))
+        assertEquals(4, swappedRight.first { it.id == "dpad" }.col)
+        assertEquals(0, swappedRight.first { it.id == "swipe" }.col)
+
+        // Drag D-Pad (col=4, span=8) back left onto Swipe (col=0, span=4)
+        val planLeft = RemoteGridEngine.planDragDrop(swappedRight, "dpad", targetRow = 2, targetCol = 0, pointerCenterCol = 3.5f)
+        assertTrue("Expected non-NoChange plan when swapping D-Pad left with Swipe, got $planLeft", planLeft !is RemoteGridEngine.DragDropPlan.NoChange)
+        val swappedLeft = RemoteGridEngine.moveOrInsert(swappedRight, "dpad", targetRow = 2, targetCol = 0, pointerCenterCol = 3.5f)
+        assertFalse("Zero overlaps after swapping D-Pad left with Swipe", RemoteGridEngine.hasAnyOverlap(swappedLeft))
+        assertEquals(0, swappedLeft.first { it.id == "dpad" }.col)
+        assertEquals(8, swappedLeft.first { it.id == "swipe" }.col)
+
+        // Verify exact Left / Center / Right alignment math for solo 4-col item and 8-col D-Pad
+        val soloCenter = RemoteGridEngine.alignItem(layout, "solo", RemoteGridHorizontalAlign.CENTER)
+        assertEquals(4, soloCenter.first { it.id == "solo" }.col) // (12 - 4) / 2
+        val soloRight = RemoteGridEngine.alignItem(soloCenter, "solo", RemoteGridHorizontalAlign.RIGHT)
+        assertEquals(8, soloRight.first { it.id == "solo" }.col) // 12 - 4
+        val soloLeft = RemoteGridEngine.alignItem(soloRight, "solo", RemoteGridHorizontalAlign.LEFT)
+        assertEquals(0, soloLeft.first { it.id == "solo" }.col)
+
+        val dpadOnly = listOf(layout.first { it.id == "dpad" })
+        assertEquals(0, RemoteGridEngine.alignItem(dpadOnly, "dpad", RemoteGridHorizontalAlign.LEFT).first().col)
+        assertEquals(2, RemoteGridEngine.alignItem(dpadOnly, "dpad", RemoteGridHorizontalAlign.CENTER).first().col) // (12 - 8) / 2
+        assertEquals(4, RemoteGridEngine.alignItem(dpadOnly, "dpad", RemoteGridHorizontalAlign.RIGHT).first().col) // 12 - 8
     }
 }
