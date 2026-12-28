@@ -287,6 +287,8 @@ fun RemoteHostScreen(
                                 onResetBars = viewModel::resetBarsToDefault,
                                 editorPanelDockPosition = uiState.settings.editorPanelDockPosition,
                                 onEditorPanelDockPositionChange = viewModel::setEditorPanelDockPosition,
+                                canvasLayoutMode = uiState.settings.canvasLayoutMode,
+                                onCanvasLayoutModeChange = viewModel::setCanvasLayoutMode,
                                 onFreeformItemsChange = { updated ->
                                     draftCanvasItems = updated
                                     viewModel.saveCanvasLayout(updated)
@@ -358,6 +360,8 @@ fun RemoteHostScreen(
                                 onResetBars = viewModel::resetBarsToDefault,
                                 editorPanelDockPosition = uiState.settings.editorPanelDockPosition,
                                 onEditorPanelDockPositionChange = viewModel::setEditorPanelDockPosition,
+                                canvasLayoutMode = uiState.settings.canvasLayoutMode,
+                                onCanvasLayoutModeChange = viewModel::setCanvasLayoutMode,
                                 onFreeformItemsChange = { updated ->
                                     draftCanvasItems = updated
                                     viewModel.saveCanvasLayout(updated)

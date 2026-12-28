@@ -17,6 +17,7 @@ import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.DiscoveredDevice
+import com.example.jaasremote.domain.model.CanvasLayoutMode
 import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.HidKeyModifier
@@ -204,5 +205,6 @@ class TvRepository @Inject constructor(
     suspend fun setTransportBarConfig(config: TransportBarConfig) = preferencesStore.setTransportBarConfig(config)
     suspend fun setModeTabBarConfig(config: ModeTabBarConfig) = preferencesStore.setModeTabBarConfig(config)
     suspend fun setEditorPanelDockPosition(position: EditorPanelDockPosition) = preferencesStore.setEditorPanelDockPosition(position)
+    suspend fun setCanvasLayoutMode(mode: CanvasLayoutMode) = preferencesStore.setCanvasLayoutMode(mode)
     suspend fun resetBarsToDefault() = preferencesStore.resetBarsToDefault()
 }

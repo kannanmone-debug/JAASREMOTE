@@ -1,7 +1,12 @@
 package com.jaas.remote.tvcompanion
 
+import android.app.Application
+import android.content.Intent
+import android.provider.Settings
+import androidx.test.core.app.ApplicationProvider
 import com.jaas.remote.tvcompanion.apps.DiscoveredTvApp
 import com.jaas.remote.tvcompanion.apps.TvAppCatalogSource
+import com.jaas.remote.tvcompanion.apps.TvAppDiscoveryProvider
 import com.jaas.remote.tvcompanion.apps.TvAppFilter
 import com.jaas.remote.tvcompanion.protocol.CompanionProtocol
 import com.jaas.remote.tvcompanion.security.PairingAuthManager
@@ -10,10 +15,12 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.net.InetAddress
 
@@ -166,5 +173,58 @@ class TvCompanionUnitTest {
         val okLaunch = JSONObject(handler.handleJson("""{"version":1,"op":"LAUNCH_APP","authToken":"$token","packageName":"org.videolan.vlc","launchActivity":"org.videolan.vlc.Start"}"""))
         assertTrue(okLaunch.getBoolean("ok"))
         assertTrue(okLaunch.getJSONObject("data").getBoolean("launched"))
+    }
+
+    @Test
+    fun tvAppDiscoveryProvider_launchesTvSettingsViaSettingsAction_evenWhenAbsentFromLeanback() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val provider = TvAppDiscoveryProvider(app)
+
+        // Ensure package manager does NOT have com.android.tv.settings in Leanback launcher query
+        assertTrue(provider.getInstalledApps(forceRefresh = true).none { it.packageName == TvAppDiscoveryProvider.PKG_TV_SETTINGS })
+
+        val result = provider.launchApp(TvAppDiscoveryProvider.PKG_TV_SETTINGS)
+        assertTrue("Expected TV Settings launch to succeed via Settings.ACTION_SETTINGS", result.isSuccess)
+        assertEquals(Settings.ACTION_SETTINGS, result.getOrNull())
+
+        val started = shadowOf(app).nextStartedActivity
+        assertNotNull("Expected Settings intent to be started", started)
+        assertEquals(Settings.ACTION_SETTINGS, started.action)
+        val expectedFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        assertEquals(expectedFlags, started.flags and expectedFlags)
+    }
+
+    @Test
+    fun tvAppDiscoveryProvider_supportsSettingsAliases_andFallsBackToMainSettingsComponent() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val provider = TvAppDiscoveryProvider(app)
+
+        assertEquals(Settings.ACTION_WIFI_SETTINGS, provider.launchApp(TvAppDiscoveryProvider.ALIAS_SETTINGS_WIFI).getOrNull())
+        assertEquals(Settings.ACTION_WIFI_SETTINGS, shadowOf(app).nextStartedActivity.action)
+
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, provider.launchApp(TvAppDiscoveryProvider.ALIAS_SETTINGS_BLUETOOTH).getOrNull())
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, shadowOf(app).nextStartedActivity.action)
+
+        assertEquals(Settings.ACTION_DISPLAY_SETTINGS, provider.launchApp(TvAppDiscoveryProvider.ALIAS_SETTINGS_DISPLAY).getOrNull())
+        assertEquals(Settings.ACTION_DISPLAY_SETTINGS, shadowOf(app).nextStartedActivity.action)
+
+        // When Settings.ACTION_SETTINGS throws, fall back to com.android.tv.settings.MainSettings
+        val attempts = mutableListOf<Intent>()
+        val fallbackResult = provider.launchSettingsIntent(
+            packageName = TvAppDiscoveryProvider.PKG_TV_SETTINGS,
+            startActivityFn = { intent ->
+                attempts.add(intent)
+                if (attempts.size == 1) {
+                    throw SecurityException("Action blocked")
+                }
+            },
+        )
+        assertNotNull(fallbackResult)
+        assertTrue(fallbackResult?.isSuccess == true)
+        assertEquals(TvAppDiscoveryProvider.MAIN_SETTINGS_ACTIVITY, fallbackResult?.getOrNull())
+        assertEquals(2, attempts.size)
+        assertEquals(Settings.ACTION_SETTINGS, attempts[0].action)
+        assertEquals(TvAppDiscoveryProvider.PKG_TV_SETTINGS, attempts[1].component?.packageName)
+        assertEquals(TvAppDiscoveryProvider.MAIN_SETTINGS_ACTIVITY, attempts[1].component?.className)
     }
 }

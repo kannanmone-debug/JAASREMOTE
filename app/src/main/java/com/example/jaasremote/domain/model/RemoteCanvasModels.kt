@@ -48,12 +48,39 @@ enum class RemoteButtonOrientation(val label: String) {
     }
 }
 
-/** One-tap horizontal alignment targets inside the 12-subcolumn grid. */
+/** One-tap horizontal alignment targets inside the 12-subcolumn grid or Free Canvas. */
 enum class RemoteGridHorizontalAlign(val label: String) {
     LEFT("Left"),
     CENTER("Center"),
     RIGHT("Right"),
 }
+
+/** Controls whether the remote canvas snaps to the 12-subcolumn grid or uses fixed-dp Free Canvas placement. */
+enum class CanvasLayoutMode(val label: String) {
+    GRID("Grid"),
+    FREE("Free");
+
+    companion object {
+        fun fromStored(raw: String?): CanvasLayoutMode =
+            if (raw.isNullOrBlank()) GRID
+            else runCatching { valueOf(raw) }.getOrDefault(GRID)
+    }
+}
+
+typealias RemoteCanvasMode = CanvasLayoutMode
+
+/** Optional alignment guide coordinates flashed while dragging in Free Canvas mode. */
+data class FreeAlignGuides(
+    val verticalGuideXdp: Float? = null,
+    val horizontalGuideYdp: Float? = null,
+)
+
+/** Result of magnetic snap evaluation (`6.dp` threshold) while dragging in Free Canvas mode. */
+data class FreeSnapResult(
+    val snappedXdp: Float,
+    val snappedYdp: Float,
+    val guides: FreeAlignGuides,
+)
 
 /** Selectable spacing gap presets between remote controls. */
 enum class GridSpacingPreset(val label: String, val shortLabel: String, val dpValue: Float) {
@@ -550,6 +577,11 @@ data class RemoteCanvasItem(
     val opacity: Float = 1.0f,
     val isHidden: Boolean = false,
     val isBuiltIn: Boolean = true,
+    /** Pixel-free dp coordinates used exclusively when [CanvasLayoutMode.FREE] is active. */
+    val freeXdp: Float? = null,
+    val freeYdp: Float? = null,
+    val freeWidthDp: Float? = null,
+    val freeHeightDp: Float? = null,
 )
 
 /**
@@ -561,7 +593,7 @@ object RemoteGridEngine {
     const val MIN_COL_SPAN = 2
     const val MIN_DPAD_COL_SPAN = 6
     const val LEGACY_V2_SCHEMA = 2
-    const val SCHEMA_VERSION = 3
+    const val SCHEMA_VERSION = 4
 
     const val BASE_ROW_DP = 52f
     const val COMPACT_ROW_DP = 44f
@@ -587,6 +619,15 @@ object RemoteGridEngine {
     const val MAX_ICON_DP = 38f
     const val MIN_FONT_SP = 10f
     const val MAX_FONT_SP = 20f
+
+    const val FREE_CANVAS_MIN_HEIGHT_DP = 760f
+    const val FREE_CANVAS_MAX_HEIGHT_DP = 2000f
+    const val FREE_MIN_BUTTON_WIDTH_DP = 44f
+    const val FREE_MIN_BUTTON_HEIGHT_DP = 40f
+    const val FREE_MIN_DPAD_SIZE_DP = 132f
+    const val FREE_MAX_DPAD_SIZE_DP = 360f
+    const val FREE_DEFAULT_CANVAS_WIDTH_DP = 360f
+    const val FREE_SNAP_THRESHOLD_DP = 6f
 
     const val ACTION_CMD_PREFIX = "CMD:"
     const val ACTION_NAV_PREFIX = "NAV:"
@@ -2559,6 +2600,315 @@ object RemoteGridEngine {
         val remaining = items.filterNot { isSplitModeAction(it.action) }
         return compactEmptyRowsBeforeDpad(resolveNonOverlapping(remaining))
     }
+
+    /**
+     * Seeds missing `(freeXdp, freeYdp, freeWidthDp, freeHeightDp)` directly from each item's
+     * current Grid slot so switching `Grid -> Free` produces zero visual jump.
+     * Existing Free coordinates are preserved verbatim.
+     */
+    fun seedFreePositionsFromGrid(
+        items: List<RemoteCanvasItem>,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+        gapDp: Float = GRID_GAP_DP,
+        buttonSizeScale: Float = 1.0f,
+        dpadScale: Float = 1.0f,
+        rowOffsetsDpOverride: List<Float>? = null,
+        rowHeightsDpOverride: List<Float>? = null,
+        forceReseed: Boolean = false,
+    ): List<RemoteCanvasItem> {
+        val safeWidth = canvasWidthDp.coerceAtLeast(180f)
+        val safeGap = gapDp.coerceAtLeast(0f)
+        val rowHeights = rowHeightsDpOverride?.takeIf { it.isNotEmpty() }
+            ?: computeRowHeightsDp(items, safeGap, buttonSizeScale, dpadScale)
+        val totalRows = rowHeights.size.coerceAtLeast(1)
+        val rowOffsets = if (rowOffsetsDpOverride != null && rowOffsetsDpOverride.size >= totalRows) {
+            rowOffsetsDpOverride
+        } else {
+            buildList(totalRows) {
+                var acc = 0f
+                for (r in 0 until totalRows) {
+                    add(acc)
+                    acc += rowHeights[r] + safeGap
+                }
+            }
+        }
+        val subColUnitDp = ((safeWidth + safeGap) / GRID_COLUMNS.toFloat()).coerceAtLeast(1f)
+        return items.map { item ->
+            val hasFree = item.freeXdp != null && item.freeYdp != null &&
+                item.freeWidthDp != null && item.freeHeightDp != null
+            if (hasFree && !forceReseed) {
+                item
+            } else {
+                val startRow = item.row.coerceIn(0, totalRows - 1)
+                val endRow = (item.row + item.rowSpan - 1).coerceIn(startRow, totalRows - 1)
+                val slotX = item.col * subColUnitDp
+                val slotW = (item.colSpan * subColUnitDp - safeGap).coerceAtLeast(
+                    if (isDpadOrPad(item)) FREE_MIN_DPAD_SIZE_DP else FREE_MIN_BUTTON_WIDTH_DP,
+                )
+                val slotY = rowOffsets.getOrElse(startRow) { 0f }
+                val slotH = ((rowOffsets.getOrElse(endRow) { slotY } + rowHeights.getOrElse(endRow) { BASE_ROW_DP }) - slotY)
+                    .coerceAtLeast(MIN_BUTTON_HEIGHT_DP)
+                val desiredH = if (isDpadOrPad(item)) {
+                    (item.heightDp * item.overallScale * dpadScale.coerceIn(0.80f, 1.20f))
+                        .coerceIn(MIN_DPAD_HEIGHT_DP * 0.80f, MAX_DPAD_HEIGHT_DP * 1.20f)
+                } else {
+                    (item.heightDp * item.overallScale * buttonSizeScale.coerceIn(0.80f, 1.30f))
+                        .coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 1.30f)
+                }
+                val isCircleSquare = item.shape == RemoteCanvasShape.CIRCLE
+                val renderW = (if (isCircleSquare) minOf(slotW, desiredH) else slotW)
+                    .coerceIn(
+                        if (isDpadOrPad(item)) FREE_MIN_DPAD_SIZE_DP else FREE_MIN_BUTTON_WIDTH_DP,
+                        safeWidth,
+                    )
+                val renderH = (if (isCircleSquare) minOf(slotW, desiredH) else desiredH)
+                    .coerceIn(MIN_BUTTON_HEIGHT_DP, FREE_MAX_DPAD_SIZE_DP)
+                val centeredX = (slotX + (slotW - renderW) / 2f)
+                    .coerceIn(0f, (safeWidth - renderW).coerceAtLeast(0f))
+                val safeSlotH = maxOf(slotH, renderH)
+                val centeredY = (slotY + (safeSlotH - renderH) / 2f)
+                    .coerceIn(0f, (FREE_CANVAS_MAX_HEIGHT_DP - renderH).coerceAtLeast(0f))
+                item.copy(
+                    freeXdp = centeredX,
+                    freeYdp = centeredY,
+                    freeWidthDp = renderW,
+                    freeHeightDp = renderH,
+                )
+            }
+        }
+    }
+
+    /**
+     * Moves ONLY [itemId] to exact `(newXdp, newYdp)` clamped inside the Free Canvas bounds.
+     * Never bounces, never snaps, and NEVER mutates any other item.
+     */
+    fun moveFreeItem(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        newXdp: Float,
+        newYdp: Float,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+        maxCanvasHeightDp: Float = FREE_CANVAS_MAX_HEIGHT_DP,
+    ): List<RemoteCanvasItem> {
+        val safeCanvasW = canvasWidthDp.coerceAtLeast(FREE_MIN_BUTTON_WIDTH_DP)
+        val safeCanvasH = maxCanvasHeightDp.coerceAtLeast(FREE_CANVAS_MIN_HEIGHT_DP)
+        return items.map { item ->
+            if (item.id != itemId) item
+            else {
+                val itemW = (item.freeWidthDp ?: safeCanvasW * 0.25f).coerceIn(FREE_MIN_BUTTON_WIDTH_DP, safeCanvasW)
+                val itemH = (item.freeHeightDp ?: item.heightDp).coerceIn(MIN_BUTTON_HEIGHT_DP, safeCanvasH)
+                val clampedX = newXdp.coerceIn(0f, (safeCanvasW - itemW).coerceAtLeast(0f))
+                val clampedY = newYdp.coerceIn(0f, (safeCanvasH - itemH).coerceAtLeast(0f))
+                item.copy(
+                    freeXdp = clampedX,
+                    freeYdp = clampedY,
+                    freeWidthDp = itemW,
+                    freeHeightDp = itemH,
+                )
+            }
+        }
+    }
+
+    /**
+     * Resizes ONLY [itemId] to exact `(newWidthDp, newHeightDp)` clamped inside Free Canvas bounds.
+     * Never mutates any neighboring control.
+     */
+    fun resizeFreeItem(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        newWidthDp: Float? = null,
+        newHeightDp: Float? = null,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+        maxCanvasHeightDp: Float = FREE_CANVAS_MAX_HEIGHT_DP,
+    ): List<RemoteCanvasItem> {
+        val safeCanvasW = canvasWidthDp.coerceAtLeast(FREE_MIN_BUTTON_WIDTH_DP)
+        val safeCanvasH = maxCanvasHeightDp.coerceAtLeast(FREE_CANVAS_MIN_HEIGHT_DP)
+        return items.map { item ->
+            if (item.id != itemId) item
+            else {
+                val dpadLike = isDpadOrPad(item)
+                val curX = (item.freeXdp ?: 0f).coerceIn(0f, safeCanvasW)
+                val curY = (item.freeYdp ?: 0f).coerceIn(0f, safeCanvasH)
+                val minW = if (dpadLike) FREE_MIN_DPAD_SIZE_DP else FREE_MIN_BUTTON_WIDTH_DP
+                val maxW = (safeCanvasW - curX).coerceAtLeast(minW).coerceAtMost(safeCanvasW)
+                val minH = if (dpadLike) FREE_MIN_DPAD_SIZE_DP else FREE_MIN_BUTTON_HEIGHT_DP
+                val maxH = if (dpadLike) FREE_MAX_DPAD_SIZE_DP else MAX_BUTTON_HEIGHT_DP * 2f
+                val targetW = (newWidthDp ?: item.freeWidthDp ?: minW).coerceIn(minW, maxW)
+                val targetH = (newHeightDp ?: item.freeHeightDp ?: item.heightDp).coerceIn(minH, maxH)
+                item.copy(
+                    freeXdp = curX.coerceIn(0f, (safeCanvasW - targetW).coerceAtLeast(0f)),
+                    freeYdp = curY.coerceIn(0f, (safeCanvasH - targetH).coerceAtLeast(0f)),
+                    freeWidthDp = targetW,
+                    freeHeightDp = targetH,
+                )
+            }
+        }
+    }
+
+    /** Aligns ONLY [itemId] horizontally within `canvasWidthDp` (`Center = (canvasWidthDp - widthDp) / 2`). */
+    fun alignFreeItem(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        alignment: RemoteGridHorizontalAlign,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+    ): List<RemoteCanvasItem> {
+        val safeCanvasW = canvasWidthDp.coerceAtLeast(FREE_MIN_BUTTON_WIDTH_DP)
+        return items.map { item ->
+            if (item.id != itemId) item
+            else {
+                val itemW = (item.freeWidthDp ?: safeCanvasW * 0.25f).coerceIn(FREE_MIN_BUTTON_WIDTH_DP, safeCanvasW)
+                val nextX = when (alignment) {
+                    RemoteGridHorizontalAlign.LEFT -> 0f
+                    RemoteGridHorizontalAlign.CENTER -> ((safeCanvasW - itemW) / 2f).coerceAtLeast(0f)
+                    RemoteGridHorizontalAlign.RIGHT -> (safeCanvasW - itemW).coerceAtLeast(0f)
+                }
+                item.copy(freeXdp = nextX, freeWidthDp = itemW)
+            }
+        }
+    }
+
+    /** Nudges ONLY [itemId] by `(dxDp, dyDp)` clamped inside Free Canvas bounds. */
+    fun nudgeFreeItem(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        dxDp: Float,
+        dyDp: Float,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+        maxCanvasHeightDp: Float = FREE_CANVAS_MAX_HEIGHT_DP,
+    ): List<RemoteCanvasItem> {
+        val cur = items.firstOrNull { it.id == itemId } ?: return items
+        return moveFreeItem(
+            items = items,
+            itemId = itemId,
+            newXdp = (cur.freeXdp ?: 0f) + dxDp,
+            newYdp = (cur.freeYdp ?: 0f) + dyDp,
+            canvasWidthDp = canvasWidthDp,
+            maxCanvasHeightDp = maxCanvasHeightDp,
+        )
+    }
+
+    /**
+     * Fixed minimum scrollable height (`760.dp`, growing dynamically if items go lower).
+     * Never depends on Customize panel open/closed state or viewport height!
+     */
+    fun computeFreeCanvasHeightDp(
+        items: List<RemoteCanvasItem>,
+        minHeightDp: Float = FREE_CANVAS_MIN_HEIGHT_DP,
+        extraBottomPadDp: Float = 120f,
+    ): Float {
+        val maxBottom = items
+            .filterNot { it.isHidden }
+            .maxOfOrNull { (it.freeYdp ?: 0f) + (it.freeHeightDp ?: it.heightDp) }
+            ?: 0f
+        return maxOf(minHeightDp, maxBottom + extraBottomPadDp).coerceAtMost(FREE_CANVAS_MAX_HEIGHT_DP)
+    }
+
+    /**
+     * Evaluates magnetic alignment snap guides within [thresholdDp] (default `6.dp`) while dragging in
+     * Free Canvas mode against canvas centerline plus left/center/right and top/center/bottom edges
+     * of other visible items. Never modifies any neighbor.
+     */
+    fun snapFreePositionWithGuides(
+        items: List<RemoteCanvasItem>,
+        movingId: String,
+        rawXdp: Float,
+        rawYdp: Float,
+        widthDp: Float,
+        heightDp: Float,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+        thresholdDp: Float = FREE_SNAP_THRESHOLD_DP,
+    ): FreeSnapResult {
+        val maxX = (canvasWidthDp - widthDp).coerceAtLeast(0f)
+        val clampedX = rawXdp.coerceIn(0f, maxX)
+        val clampedY = rawYdp.coerceAtLeast(0f)
+        val canvasCx = canvasWidthDp / 2f
+
+        val movingXOffsets = listOf(0f, widthDp / 2f, widthDp) // left, center, right
+        val movingYOffsets = listOf(0f, heightDp / 2f, heightDp) // top, center, bottom
+
+        var bestVGuide: Float? = null
+        var bestVDist = thresholdDp
+        var snappedX = clampedX
+
+        // Canvas vertical centerline snaps moving item's horizontal center
+        val centerDist = kotlin.math.abs((clampedX + widthDp / 2f) - canvasCx)
+        if (centerDist <= bestVDist) {
+            val candX = (canvasCx - widthDp / 2f).coerceIn(0f, maxX)
+            bestVDist = centerDist
+            bestVGuide = canvasCx
+            snappedX = candX
+        }
+
+        var bestHGuide: Float? = null
+        var bestHDist = thresholdDp
+        var snappedY = clampedY
+
+        items.forEach { other ->
+            if (other.isHidden || other.id == movingId) return@forEach
+            val ox = other.freeXdp ?: return@forEach
+            val oy = other.freeYdp ?: return@forEach
+            val ow = other.freeWidthDp ?: return@forEach
+            val oh = other.freeHeightDp ?: return@forEach
+
+            listOf(ox, ox + ow / 2f, ox + ow).forEach { targetX ->
+                movingXOffsets.forEach { offset ->
+                    val d = kotlin.math.abs((clampedX + offset) - targetX)
+                    if (d <= bestVDist) {
+                        val candX = targetX - offset
+                        if (candX in 0f..maxX) {
+                            bestVDist = d
+                            bestVGuide = targetX
+                            snappedX = candX
+                        }
+                    }
+                }
+            }
+            listOf(oy, oy + oh / 2f, oy + oh).forEach { targetY ->
+                movingYOffsets.forEach { offset ->
+                    val d = kotlin.math.abs((clampedY + offset) - targetY)
+                    if (d <= bestHDist) {
+                        val candY = targetY - offset
+                        if (candY >= 0f) {
+                            bestHDist = d
+                            bestHGuide = targetY
+                            snappedY = candY
+                        }
+                    }
+                }
+            }
+        }
+
+        return FreeSnapResult(
+            snappedXdp = snappedX,
+            snappedYdp = snappedY,
+            guides = FreeAlignGuides(verticalGuideXdp = bestVGuide, horizontalGuideYdp = bestHGuide),
+        )
+    }
+
+    /** Finds optional alignment hairlines when dragging in Free Canvas mode. */
+    fun findFreeAlignGuides(
+        items: List<RemoteCanvasItem>,
+        movingId: String,
+        xDp: Float,
+        yDp: Float,
+        widthDp: Float,
+        heightDp: Float,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+        thresholdDp: Float = FREE_SNAP_THRESHOLD_DP,
+    ): FreeAlignGuides = snapFreePositionWithGuides(
+        items = items,
+        movingId = movingId,
+        rawXdp = xDp,
+        rawYdp = yDp,
+        widthDp = widthDp,
+        heightDp = heightDp,
+        canvasWidthDp = canvasWidthDp,
+        thresholdDp = thresholdDp,
+    ).guides
+
+    /** Clears all saved Free Canvas coordinates so items cleanly return to default Grid mode. */
+    fun clearFreePositions(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> =
+        items.map { it.copy(freeXdp = null, freeYdp = null, freeWidthDp = null, freeHeightDp = null) }
 }
 
 /**
@@ -2567,7 +2917,10 @@ object RemoteGridEngine {
  * Legacy v1 bare array / schema < 2 payloads reset cleanly to emptyList().
  */
 object RemoteCanvasCodec {
-    fun encode(items: List<RemoteCanvasItem>): String {
+    fun encode(
+        items: List<RemoteCanvasItem>,
+        canvasMode: CanvasLayoutMode = CanvasLayoutMode.GRID,
+    ): String {
         val safeItems = RemoteGridEngine.resolveNonOverlapping(items)
         val arr = JSONArray()
         safeItems.forEach { item ->
@@ -2596,13 +2949,28 @@ object RemoteCanvasCodec {
                     put("opacity", item.opacity.toDouble())
                     put("hidden", item.isHidden)
                     put("builtIn", item.isBuiltIn)
+                    item.freeXdp?.let { put("fx", it.toDouble()) }
+                    item.freeYdp?.let { put("fy", it.toDouble()) }
+                    item.freeWidthDp?.let { put("fw", it.toDouble()) }
+                    item.freeHeightDp?.let { put("fh", it.toDouble()) }
                 },
             )
         }
         return JSONObject().apply {
             put("schema", RemoteGridEngine.SCHEMA_VERSION)
+            put("canvasMode", canvasMode.name)
             put("items", arr)
         }.toString()
+    }
+
+    fun decodeMode(json: String): CanvasLayoutMode {
+        if (json.isBlank()) return CanvasLayoutMode.GRID
+        return runCatching {
+            val trimmed = json.trim()
+            if (!trimmed.startsWith("{")) return@runCatching CanvasLayoutMode.GRID
+            val root = JSONObject(trimmed)
+            CanvasLayoutMode.fromStored(root.optString("canvasMode"))
+        }.getOrDefault(CanvasLayoutMode.GRID)
     }
 
     fun decode(json: String): List<RemoteCanvasItem> {
@@ -2653,6 +3021,10 @@ object RemoteCanvasCodec {
                             opacity = obj.optDouble("opacity", 1.0).toFloat(),
                             isHidden = obj.optBoolean("hidden", false),
                             isBuiltIn = obj.optBoolean("builtIn", true),
+                            freeXdp = if (obj.has("fx") && !obj.isNull("fx")) obj.optDouble("fx").toFloat() else null,
+                            freeYdp = if (obj.has("fy") && !obj.isNull("fy")) obj.optDouble("fy").toFloat() else null,
+                            freeWidthDp = if (obj.has("fw") && !obj.isNull("fw")) obj.optDouble("fw").toFloat() else null,
+                            freeHeightDp = if (obj.has("fh") && !obj.isNull("fh")) obj.optDouble("fh").toFloat() else null,
                         ),
                     )
                 }

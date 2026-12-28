@@ -762,6 +762,12 @@ class RemoteViewModel @Inject constructor(
         }
     }
 
+    fun setCanvasLayoutMode(mode: com.example.jaasremote.domain.model.CanvasLayoutMode) {
+        viewModelScope.launch {
+            repository.setCanvasLayoutMode(mode)
+        }
+    }
+
     fun resetBarsToDefault() {
         viewModelScope.launch {
             repository.resetBarsToDefault()
@@ -774,6 +780,7 @@ class RemoteViewModel @Inject constructor(
             repository.setDPadStyle(DPadStyle.CLASSIC_CIRCLE)
             repository.setQuadCornerButtons(QuadCornerButton.defaults())
             repository.setGridSpacing(GridSpacingPreset.NORMAL)
+            repository.setCanvasLayoutMode(com.example.jaasremote.domain.model.CanvasLayoutMode.GRID)
             repository.resetBarsToDefault()
             repository.clearRemoteCanvasLayout()
         }

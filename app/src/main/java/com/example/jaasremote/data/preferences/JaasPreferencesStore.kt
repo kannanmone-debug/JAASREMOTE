@@ -20,6 +20,7 @@ import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuadCornerCodec
+import com.example.jaasremote.domain.model.CanvasLayoutMode
 import com.example.jaasremote.domain.model.RemoteCanvasCodec
 import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteGridEngine
@@ -80,6 +81,7 @@ class JaasPreferencesStore @Inject constructor(
         val TRANSPORT_BAR_CONFIG_JSON = stringPreferencesKey("transport_bar_config_json")
         val MODE_TAB_BAR_CONFIG_JSON = stringPreferencesKey("mode_tab_bar_config_json")
         val EDITOR_PANEL_DOCK_POSITION = stringPreferencesKey("editor_panel_dock_position")
+        val CANVAS_LAYOUT_MODE = stringPreferencesKey("canvas_layout_mode")
     }
 
     val devicesFlow: Flow<List<TvDevice>> = context.jaasDataStore.data.map { prefs ->
@@ -138,6 +140,7 @@ class JaasPreferencesStore @Inject constructor(
             transportBarConfig = TransportBarCodec.decode(prefs[Keys.TRANSPORT_BAR_CONFIG_JSON]),
             modeTabBarConfig = ModeTabBarCodec.decode(prefs[Keys.MODE_TAB_BAR_CONFIG_JSON]),
             editorPanelDockPosition = EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]),
+            canvasLayoutMode = CanvasLayoutMode.fromStored(prefs[Keys.CANVAS_LAYOUT_MODE]),
         )
     }
 
@@ -316,16 +319,22 @@ class JaasPreferencesStore @Inject constructor(
 
     suspend fun saveRemoteCanvasLayout(items: List<RemoteCanvasItem>) {
         context.jaasDataStore.edit {
+            val mode = CanvasLayoutMode.fromStored(it[Keys.CANVAS_LAYOUT_MODE])
             it[Keys.REMOTE_LAYOUT_SCHEMA_VERSION] = RemoteGridEngine.SCHEMA_VERSION
-            it[Keys.REMOTE_CANVAS_LAYOUT_JSON] = RemoteCanvasCodec.encode(items)
+            it[Keys.REMOTE_CANVAS_LAYOUT_JSON] = RemoteCanvasCodec.encode(items, mode)
         }
     }
 
     suspend fun clearRemoteCanvasLayout() {
         context.jaasDataStore.edit {
             it.remove(Keys.REMOTE_CANVAS_LAYOUT_JSON)
+            it[Keys.CANVAS_LAYOUT_MODE] = CanvasLayoutMode.GRID.name
             it[Keys.REMOTE_LAYOUT_SCHEMA_VERSION] = RemoteGridEngine.SCHEMA_VERSION
         }
+    }
+
+    suspend fun setCanvasLayoutMode(mode: CanvasLayoutMode) {
+        context.jaasDataStore.edit { it[Keys.CANVAS_LAYOUT_MODE] = mode.name }
     }
 
     suspend fun setRemoteScreenModel(model: RemoteScreenModel) {

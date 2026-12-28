@@ -79,4 +79,5 @@ data class AppSettings(
     val transportBarConfig: TransportBarConfig = TransportBarConfig(),
     val modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
     val editorPanelDockPosition: EditorPanelDockPosition = EditorPanelDockPosition.BOTTOM,
+    val canvasLayoutMode: CanvasLayoutMode = CanvasLayoutMode.GRID,
 )

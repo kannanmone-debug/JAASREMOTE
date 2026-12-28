@@ -17,7 +17,9 @@ import com.example.jaasremote.domain.model.CompanionConnectionStatus
 import com.example.jaasremote.domain.model.CompanionCredential
 import com.example.jaasremote.domain.model.CompanionState
 import com.example.jaasremote.domain.model.DiscoveredCompanion
+import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
+import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.TvAppItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -514,14 +516,21 @@ class TvAppLibraryRepository @Inject constructor(
             }
         }
 
-        // Fallback to ATV v2 deep-link launch (works even when Bluetooth is active!)
+        // Fallback to ATV v2 (works even when Bluetooth is active!)
         if (connectionManager.connectionState.value.isConnected &&
             connectionManager.activeProtocol.value == ActiveProtocol.ANDROID_TV_REMOTE_V2
         ) {
-            val uri = QuickTvAppShortcut.deepLinkForPackage(packageName, deepLinkUri)
-            val linkRes = connectionManager.sendAppLink(uri)
-            if (linkRes is CommandResult.Success) {
-                return@withContext Result.success(Unit)
+            if (packageName == QuickTvAppShortcut.TV_SETTINGS.packageName) {
+                val keyRes = connectionManager.sendCommand(RemoteCommand.SETTINGS, KeyAction.TAP)
+                if (keyRes is CommandResult.Success) {
+                    return@withContext Result.success(Unit)
+                }
+            } else {
+                val uri = QuickTvAppShortcut.deepLinkForPackage(packageName, deepLinkUri)
+                val linkRes = connectionManager.sendAppLink(uri)
+                if (linkRes is CommandResult.Success) {
+                    return@withContext Result.success(Unit)
+                }
             }
         }
 

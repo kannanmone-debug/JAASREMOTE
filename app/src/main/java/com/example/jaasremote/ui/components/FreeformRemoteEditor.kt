@@ -79,6 +79,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,6 +96,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -116,7 +118,9 @@ import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.CanvasLayoutMode
 import com.example.jaasremote.domain.model.EditorPanelDockPosition
+import com.example.jaasremote.domain.model.FreeAlignGuides
 import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.KeyAction
@@ -375,6 +379,8 @@ fun FreeformRemoteCanvas(
     onSplitBarAction: (String) -> Unit = {},
     editorPanelDockPosition: EditorPanelDockPosition = EditorPanelDockPosition.BOTTOM,
     onEditorPanelDockPositionChange: (EditorPanelDockPosition) -> Unit = {},
+    canvasLayoutMode: CanvasLayoutMode = CanvasLayoutMode.GRID,
+    onCanvasLayoutModeChange: (CanvasLayoutMode) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -550,6 +556,37 @@ fun FreeformRemoteCanvas(
     val middleTransportOffsetDp = middleSlotsLayout.third.first
     val middleModeOffsetDp = middleSlotsLayout.third.second
 
+    val isFreeCanvas = canvasLayoutMode == CanvasLayoutMode.FREE
+    var lastCanvasWidthDp by remember { mutableFloatStateOf(RemoteGridEngine.FREE_DEFAULT_CANVAS_WIDTH_DP) }
+    val freeSeededVisibleItems = remember(
+        visibleItems,
+        isFreeCanvas,
+        lastCanvasWidthDp,
+        gapVal,
+        customization.buttonSizeScale,
+        customization.dpadScale,
+        rowOffsetsDp,
+        rowHeightsDp,
+    ) {
+        if (!isFreeCanvas) visibleItems
+        else RemoteGridEngine.seedFreePositionsFromGrid(
+            items = visibleItems,
+            canvasWidthDp = lastCanvasWidthDp,
+            gapDp = gapVal,
+            buttonSizeScale = customization.buttonSizeScale,
+            dpadScale = customization.dpadScale,
+            rowOffsetsDpOverride = rowOffsetsDp,
+            rowHeightsDpOverride = rowHeightsDp,
+        )
+    }
+    // Fixed minimum scrollable height (760.dp, growing dynamically if items go lower):
+    // opening/closing the Customize panel NEVER changes canvas height or squishes items!
+    val canvasHeightDp = remember(isFreeCanvas, freeSeededVisibleItems, gridHeightDp) {
+        if (isFreeCanvas) RemoteGridEngine.computeFreeCanvasHeightDp(freeSeededVisibleItems).dp
+        else gridHeightDp
+    }
+    val renderItems = if (isFreeCanvas) freeSeededVisibleItems else visibleItems
+
     val themeAccent = colors.accent
     val canvasScrollState = rememberScrollState()
     var viewportHeightPx by remember { mutableIntStateOf(0) }
@@ -567,14 +604,21 @@ fun FreeformRemoteCanvas(
         editorPanelDockPosition,
         rowOffsetsDp,
         rowHeightsDp,
+        isFreeCanvas,
     ) {
         if (!isEditMode || selectedId == null || inspectorHeightPx <= 0 || viewportHeightPx <= 0) return@LaunchedEffect
-        val item = safeItems.firstOrNull { it.id == selectedId && !it.isHidden } ?: return@LaunchedEffect
-        val startR = item.row.coerceIn(0, rowOffsetsDp.size - 1)
-        val endR = (item.row + item.rowSpan - 1).coerceIn(startR, rowOffsetsDp.size - 1)
+        val item = renderItems.firstOrNull { it.id == selectedId && !it.isHidden } ?: return@LaunchedEffect
         val topClearancePx = if (isDockedTop) with(density) { (inspectorHeightPx.toDp() + 16.dp).toPx() } else 0f
-        val itemTopDp = rowOffsetsDp.getOrElse(startR) { 0f }
-        val itemBottomDp = rowOffsetsDp.getOrElse(endR) { 0f } + rowHeightsDp.getOrElse(endR) { RemoteGridEngine.BASE_ROW_DP }
+        val (itemTopDp, itemBottomDp) = if (isFreeCanvas) {
+            val fy = item.freeYdp ?: 0f
+            val fh = item.freeHeightDp ?: item.heightDp
+            fy to (fy + fh)
+        } else {
+            val startR = item.row.coerceIn(0, rowOffsetsDp.size - 1)
+            val endR = (item.row + item.rowSpan - 1).coerceIn(startR, rowOffsetsDp.size - 1)
+            rowOffsetsDp.getOrElse(startR) { 0f } to
+                (rowOffsetsDp.getOrElse(endR) { 0f } + rowHeightsDp.getOrElse(endR) { RemoteGridEngine.BASE_ROW_DP })
+        }
         val itemTopPx = topClearancePx + with(density) { itemTopDp.dp.toPx() }
         val itemBottomPx = topClearancePx + with(density) { itemBottomDp.dp.toPx() }
         val marginPx = with(density) { 20.dp.toPx() }
@@ -611,7 +655,7 @@ fun FreeformRemoteCanvas(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(gridHeightDp)
+                    .height(canvasHeightDp)
                     .then(
                         if (isEditMode) {
                             Modifier.clickable(
@@ -630,6 +674,12 @@ fun FreeformRemoteCanvas(
                     )
                     .testTag("freeform_remote_canvas"),
             ) {
+                val totalWidthDp = maxWidth.value.coerceAtLeast(180f)
+                SideEffect {
+                    if (kotlin.math.abs(lastCanvasWidthDp - totalWidthDp) > 0.5f) {
+                        lastCanvasWidthDp = totalWidthDp
+                    }
+                }
                 val totalWidthPx = with(density) { maxWidth.toPx() }
                 val gapPx = with(density) { gapDp.toPx() }
                 val subColUnitPx = ((totalWidthPx + gapPx) / RemoteGridEngine.GRID_COLUMNS.toFloat())
@@ -648,9 +698,43 @@ fun FreeformRemoteCanvas(
                 var previewPlan by remember {
                     mutableStateOf<RemoteGridEngine.DragDropPlan>(RemoteGridEngine.DragDropPlan.NoChange)
                 }
+                var activeAlignGuides by remember { mutableStateOf(FreeAlignGuides()) }
 
-                // Subtle 12-subcolumn grid guides when editing + snap guides enabled
-                if (isEditMode && snapEnabled) {
+                // Dashed 1.dp magnetic alignment guides when dragging in Free Canvas mode
+                if (isEditMode && isFreeCanvas && draggingId != null) {
+                    val vGuideDp = activeAlignGuides.verticalGuideXdp
+                    val hGuideDp = activeAlignGuides.horizontalGuideYdp
+                    if (vGuideDp != null || hGuideDp != null) {
+                        val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+                        Canvas(modifier = Modifier.fillMaxSize().zIndex(9f)) {
+                            val guideColor = themeAccent.copy(alpha = 0.80f)
+                            val strokePx = 1.dp.toPx()
+                            vGuideDp?.let { gx ->
+                                val xPx = gx.dp.toPx()
+                                drawLine(
+                                    color = guideColor,
+                                    start = Offset(xPx, 0f),
+                                    end = Offset(xPx, size.height),
+                                    strokeWidth = strokePx,
+                                    pathEffect = dashEffect,
+                                )
+                            }
+                            hGuideDp?.let { gy ->
+                                val yPx = gy.dp.toPx()
+                                drawLine(
+                                    color = guideColor,
+                                    start = Offset(0f, yPx),
+                                    end = Offset(size.width, yPx),
+                                    strokeWidth = strokePx,
+                                    pathEffect = dashEffect,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Subtle 12-subcolumn grid guides when editing in GRID mode + snap guides enabled
+                if (isEditMode && !isFreeCanvas && snapEnabled) {
                     val slotColor = themeAccent.copy(alpha = 0.08f)
                     val borderColor = themeAccent.copy(alpha = 0.20f)
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -701,7 +785,7 @@ fun FreeformRemoteCanvas(
                     }
                     return (bottomY - topY).coerceAtLeast(baseRowFallbackPx)
                 }
-                if (isEditMode && activeDragItem != null) {
+                if (isEditMode && !isFreeCanvas && activeDragItem != null) {
                     when (val plan = previewPlan) {
                         is RemoteGridEngine.DragDropPlan.FreeDrop -> {
                             val tx = plan.col * subColUnitPx
@@ -869,8 +953,21 @@ fun FreeformRemoteCanvas(
 
                 val latestSafeItems by rememberUpdatedState(safeItems)
                 val latestOnItemsChange by rememberUpdatedState(onItemsChange)
+                val latestFreeSeededAll by rememberUpdatedState(
+                    if (isFreeCanvas) {
+                        RemoteGridEngine.seedFreePositionsFromGrid(
+                            items = safeItems,
+                            canvasWidthDp = totalWidthDp,
+                            gapDp = gapVal,
+                            buttonSizeScale = customization.buttonSizeScale,
+                            dpadScale = customization.dpadScale,
+                            rowOffsetsDpOverride = rowOffsetsDp,
+                            rowHeightsDpOverride = rowHeightsDp,
+                        )
+                    } else safeItems,
+                )
 
-                visibleItems.filterNot { it.isHidden }.forEach { item ->
+                renderItems.filterNot { it.isHidden }.forEach { item ->
                     val isSelected = isEditMode && selectedId == item.id
                     val isDragging = draggingId == item.id
 
@@ -903,24 +1000,53 @@ fun FreeformRemoteCanvas(
                     val isCircleSquare = item.shape == RemoteCanvasShape.CIRCLE
                     val isOvalNarrow = item.shape == RemoteCanvasShape.OVAL &&
                         abs(rawWPx - finalHPx) < with(density) { 10.dp.toPx() }
-                    val renderWPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else rawWPx
-                    val renderHPx = when {
+                    val gridRenderWPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else rawWPx
+                    val gridRenderHPx = when {
                         isCircleSquare -> minOf(rawWPx, finalHPx)
                         isOvalNarrow -> (finalHPx * 0.78f).coerceAtLeast(with(density) { 34.dp.toPx() })
                         else -> finalHPx
                     }
 
-                    val baseXPx = (slotXPx + (slotWPx - renderWPx) / 2f)
-                        .coerceIn(0f, (totalWidthPx - renderWPx).coerceAtLeast(0f))
-                    val safeSlotHPx = maxOf(slotHPx, renderHPx)
-                    val baseYPx = (slotYPx + (safeSlotHPx - renderHPx) / 2f).coerceAtLeast(0f)
+                    val gridBaseXPx = (slotXPx + (slotWPx - gridRenderWPx) / 2f)
+                        .coerceIn(0f, (totalWidthPx - gridRenderWPx).coerceAtLeast(0f))
+                    val safeSlotHPx = maxOf(slotHPx, gridRenderHPx)
+                    val gridBaseYPx = (slotYPx + (safeSlotHPx - gridRenderHPx) / 2f).coerceAtLeast(0f)
 
-                    var liveDx by remember(item.id, item.row, item.col) { mutableFloatStateOf(0f) }
-                    var liveDy by remember(item.id, item.row, item.col) { mutableFloatStateOf(0f) }
-                    var livePinchScale by remember(item.id, item.overallScale) { mutableFloatStateOf(1f) }
+                    val freeWDp = (item.freeWidthDp ?: with(density) { gridRenderWPx.toDp().value })
+                        .coerceIn(
+                            if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                            else RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
+                            totalWidthDp,
+                        )
+                    val freeHDp = (item.freeHeightDp ?: with(density) { gridRenderHPx.toDp().value })
+                        .coerceIn(
+                            if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                            else RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP,
+                            if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP
+                            else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f,
+                        )
+                    val freeXDp = (item.freeXdp ?: with(density) { gridBaseXPx.toDp().value })
+                        .coerceIn(0f, (totalWidthDp - freeWDp).coerceAtLeast(0f))
+                    val freeYDp = (item.freeYdp ?: with(density) { gridBaseYPx.toDp().value })
+                        .coerceIn(0f, (RemoteGridEngine.FREE_CANVAS_MAX_HEIGHT_DP - freeHDp).coerceAtLeast(0f))
+
+                    val renderWPx = if (isFreeCanvas) with(density) { freeWDp.dp.toPx() } else gridRenderWPx
+                    val renderHPx = if (isFreeCanvas) with(density) { freeHDp.dp.toPx() } else gridRenderHPx
+                    val baseXPx = if (isFreeCanvas) with(density) { freeXDp.dp.toPx() } else gridBaseXPx
+                    val baseYPx = if (isFreeCanvas) with(density) { freeYDp.dp.toPx() } else gridBaseYPx
+
+                    var liveDx by remember(item.id, item.row, item.col, item.freeXdp, item.freeYdp, isFreeCanvas) {
+                        mutableFloatStateOf(0f)
+                    }
+                    var liveDy by remember(item.id, item.row, item.col, item.freeXdp, item.freeYdp, isFreeCanvas) {
+                        mutableFloatStateOf(0f)
+                    }
+                    var livePinchScale by remember(item.id, item.overallScale, item.freeWidthDp, item.freeHeightDp) {
+                        mutableFloatStateOf(1f)
+                    }
 
                     val pinchMod = if (isEditMode) {
-                        Modifier.pointerInput(item.id, item.overallScale, safeItems) {
+                        Modifier.pointerInput(item.id, item.overallScale, safeItems, isFreeCanvas, totalWidthDp) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 var cumulativeZoom = 1f
@@ -948,16 +1074,32 @@ fun FreeformRemoteCanvas(
                                         event.changes.forEach { it.consume() }
                                     } else if (pressedCount == 0) {
                                         if (pinching) {
-                                            val newScale = (item.overallScale * cumulativeZoom)
-                                                .coerceIn(RemoteGridEngine.MIN_OVERALL_SCALE, RemoteGridEngine.MAX_OVERALL_SCALE)
                                             livePinchScale = 1f
-                                            onItemsChange(
-                                                RemoteGridEngine.updateItemDimensions(
-                                                    items = safeItems,
-                                                    itemId = item.id,
-                                                    overallScale = newScale,
-                                                ),
-                                            )
+                                            if (isFreeCanvas) {
+                                                val seededAll = latestFreeSeededAll
+                                                val cur = seededAll.firstOrNull { it.id == item.id } ?: item
+                                                val nextW = (cur.freeWidthDp ?: freeWDp) * cumulativeZoom
+                                                val nextH = (cur.freeHeightDp ?: freeHDp) * cumulativeZoom
+                                                latestOnItemsChange(
+                                                    RemoteGridEngine.resizeFreeItem(
+                                                        items = seededAll,
+                                                        itemId = item.id,
+                                                        newWidthDp = nextW,
+                                                        newHeightDp = nextH,
+                                                        canvasWidthDp = totalWidthDp,
+                                                    ),
+                                                )
+                                            } else {
+                                                val newScale = (item.overallScale * cumulativeZoom)
+                                                    .coerceIn(RemoteGridEngine.MIN_OVERALL_SCALE, RemoteGridEngine.MAX_OVERALL_SCALE)
+                                                latestOnItemsChange(
+                                                    RemoteGridEngine.updateItemDimensions(
+                                                        items = latestSafeItems,
+                                                        itemId = item.id,
+                                                        overallScale = newScale,
+                                                    ),
+                                                )
+                                            }
                                         }
                                         break
                                     }
@@ -968,7 +1110,91 @@ fun FreeformRemoteCanvas(
                         Modifier
                     }
 
-                    val dragMod = if (isEditMode) {
+                    val dragMod = if (isEditMode && isFreeCanvas) {
+                        Modifier.pointerInput(
+                            item.id,
+                            freeXDp,
+                            freeYDp,
+                            freeWDp,
+                            freeHDp,
+                            totalWidthDp,
+                            density,
+                        ) {
+                            val maxXPx = (totalWidthPx - renderWPx).coerceAtLeast(0f)
+                            val maxYDp = (RemoteGridEngine.FREE_CANVAS_MAX_HEIGHT_DP - freeHDp).coerceAtLeast(0f)
+                            val maxYPx = with(density) { maxYDp.dp.toPx() }
+                            var rawLiveDx = 0f
+                            var rawLiveDy = 0f
+                            var snappedXDp = freeXDp
+                            var snappedYDp = freeYDp
+                            detectDragGestures(
+                                onDragStart = {
+                                    activeTab = null
+                                    selectedCornerSlot = null
+                                    focusedBarTarget = null
+                                    onSelectedBarTargetChange(null)
+                                    selectedId = item.id
+                                    draggingId = item.id
+                                    pendingAutoFit = null
+                                    activeAlignGuides = FreeAlignGuides()
+                                    rawLiveDx = 0f
+                                    rawLiveDy = 0f
+                                    snappedXDp = freeXDp
+                                    snappedYDp = freeYDp
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    rawLiveDx += dragAmount.x
+                                    rawLiveDy += dragAmount.y
+                                    val rawXPx = (baseXPx + rawLiveDx).coerceIn(0f, maxXPx)
+                                    val rawYPx = (baseYPx + rawLiveDy).coerceIn(0f, maxYPx)
+                                    val rawXDp = with(density) { rawXPx.toDp().value }
+                                    val rawYDp = with(density) { rawYPx.toDp().value }
+                                    val snap = RemoteGridEngine.snapFreePositionWithGuides(
+                                        items = latestFreeSeededAll,
+                                        movingId = item.id,
+                                        rawXdp = rawXDp,
+                                        rawYdp = rawYDp,
+                                        widthDp = freeWDp,
+                                        heightDp = freeHDp,
+                                        canvasWidthDp = totalWidthDp,
+                                    )
+                                    snappedXDp = snap.snappedXdp
+                                    snappedYDp = snap.snappedYdp.coerceIn(0f, maxYDp)
+                                    liveDx = with(density) { snappedXDp.dp.toPx() } - baseXPx
+                                    liveDy = with(density) { snappedYDp.dp.toPx() } - baseYPx
+                                    activeAlignGuides = snap.guides
+                                },
+                                onDragEnd = {
+                                    val finalXDp = snappedXDp
+                                    val finalYDp = snappedYDp
+                                    draggingId = null
+                                    activeAlignGuides = FreeAlignGuides()
+                                    liveDx = 0f
+                                    liveDy = 0f
+                                    rawLiveDx = 0f
+                                    rawLiveDy = 0f
+                                    latestOnItemsChange(
+                                        RemoteGridEngine.moveFreeItem(
+                                            items = latestFreeSeededAll,
+                                            itemId = item.id,
+                                            newXdp = finalXDp,
+                                            newYdp = finalYDp,
+                                            canvasWidthDp = totalWidthDp,
+                                        ),
+                                    )
+                                },
+                                onDragCancel = {
+                                    draggingId = null
+                                    activeAlignGuides = FreeAlignGuides()
+                                    liveDx = 0f
+                                    liveDy = 0f
+                                    rawLiveDx = 0f
+                                    rawLiveDy = 0f
+                                },
+                            )
+                        }
+                    } else if (isEditMode) {
                         Modifier.pointerInput(
                             item.id,
                             subColUnitPx,
@@ -1222,34 +1448,61 @@ fun FreeformRemoteCanvas(
                                         .offset(x = 12.dp)
                                         .zIndex(12f)
                                         .size(width = 24.dp, height = 38.dp)
-                                        .pointerInput(item.id, subColUnitPx) {
+                                        .pointerInput(item.id, subColUnitPx, isFreeCanvas, totalWidthDp, density) {
                                             var startWidthPx = 0f
+                                            var startWidthDp = freeWDp
+                                            var startHeightDp = freeHDp
+                                            var startXDp = freeXDp
                                             var accumDx = 0f
                                             detectDragGestures(
                                                 onDragStart = {
-                                                    val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
-                                                    startWidthPx = cur.colSpan * subColUnitPx - gapPx
                                                     accumDx = 0f
-                                                    activeResizeLabel = "${cur.colSpan}/12 cols"
+                                                    if (isFreeCanvas) {
+                                                        val cur = latestFreeSeededAll.firstOrNull { it.id == item.id } ?: item
+                                                        startWidthDp = cur.freeWidthDp ?: freeWDp
+                                                        startHeightDp = cur.freeHeightDp ?: freeHDp
+                                                        startXDp = cur.freeXdp ?: freeXDp
+                                                        activeResizeLabel = "${startWidthDp.roundToInt()} × ${startHeightDp.roundToInt()} dp"
+                                                    } else {
+                                                        val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
+                                                        startWidthPx = cur.colSpan * subColUnitPx - gapPx
+                                                        activeResizeLabel = "${cur.colSpan}/12 cols"
+                                                    }
                                                 },
                                                 onDrag = { change, drag ->
                                                     change.consume()
                                                     accumDx += drag.x
-                                                    val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
-                                                    val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
-                                                        .roundToInt()
-                                                        .coerceIn(minCol, RemoteGridEngine.GRID_COLUMNS)
-                                                    val curList = latestSafeItems
-                                                    val cur = curList.firstOrNull { it.id == item.id } ?: item
-                                                    activeResizeLabel = "$nextColSpan/12 cols"
-                                                    if (nextColSpan != cur.colSpan) {
+                                                    if (isFreeCanvas) {
+                                                        val deltaDp = with(density) { accumDx.toDp().value }
+                                                        val minW = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
+                                                        val maxW = (totalWidthDp - startXDp).coerceAtLeast(minW)
+                                                        val nextW = (startWidthDp + deltaDp).coerceIn(minW, maxW)
+                                                        activeResizeLabel = "${nextW.roundToInt()} × ${startHeightDp.roundToInt()} dp"
                                                         latestOnItemsChange(
-                                                            RemoteGridEngine.resizeItemFromHandle(
-                                                                items = curList,
+                                                            RemoteGridEngine.resizeFreeItem(
+                                                                items = latestFreeSeededAll,
                                                                 itemId = item.id,
-                                                                newColSpan = nextColSpan,
+                                                                newWidthDp = nextW,
+                                                                canvasWidthDp = totalWidthDp,
                                                             ),
                                                         )
+                                                    } else {
+                                                        val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
+                                                        val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
+                                                            .roundToInt()
+                                                            .coerceIn(minCol, RemoteGridEngine.GRID_COLUMNS)
+                                                        val curList = latestSafeItems
+                                                        val cur = curList.firstOrNull { it.id == item.id } ?: item
+                                                        activeResizeLabel = "$nextColSpan/12 cols"
+                                                        if (nextColSpan != cur.colSpan) {
+                                                            latestOnItemsChange(
+                                                                RemoteGridEngine.resizeItemFromHandle(
+                                                                    items = curList,
+                                                                    itemId = item.id,
+                                                                    newColSpan = nextColSpan,
+                                                                ),
+                                                            )
+                                                        }
                                                     }
                                                 },
                                                 onDragEnd = { activeResizeLabel = null },
@@ -1275,31 +1528,54 @@ fun FreeformRemoteCanvas(
                                         .offset(y = 12.dp)
                                         .zIndex(12f)
                                         .size(width = 38.dp, height = 24.dp)
-                                        .pointerInput(item.id, density) {
-                                            var startHDp = item.heightDp
+                                        .pointerInput(item.id, density, isFreeCanvas, totalWidthDp) {
+                                            var startHDp = if (isFreeCanvas) freeHDp else item.heightDp
+                                            var startWDp = freeWDp
                                             var accumDy = 0f
                                             detectDragGestures(
                                                 onDragStart = {
-                                                    val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
-                                                    startHDp = cur.heightDp
                                                     accumDy = 0f
-                                                    activeResizeLabel = "${startHDp.roundToInt()}dp"
+                                                    if (isFreeCanvas) {
+                                                        val cur = latestFreeSeededAll.firstOrNull { it.id == item.id } ?: item
+                                                        startHDp = cur.freeHeightDp ?: freeHDp
+                                                        startWDp = cur.freeWidthDp ?: freeWDp
+                                                        activeResizeLabel = "${startWDp.roundToInt()} × ${startHDp.roundToInt()} dp"
+                                                    } else {
+                                                        val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
+                                                        startHDp = cur.heightDp
+                                                        activeResizeLabel = "${startHDp.roundToInt()}dp"
+                                                    }
                                                 },
                                                 onDrag = { change, drag ->
                                                     change.consume()
                                                     accumDy += drag.y
                                                     val deltaDp = with(density) { accumDy.toDp().value }
-                                                    val nextHDp = ((startHDp + deltaDp) / 2f).roundToInt() * 2f
-                                                    val clampedH = nextHDp.coerceIn(minHDp, maxHDp)
-                                                    val curList = latestSafeItems
-                                                    activeResizeLabel = "${clampedH.roundToInt()}dp"
-                                                    latestOnItemsChange(
-                                                        RemoteGridEngine.resizeItemFromHandle(
-                                                            items = curList,
-                                                            itemId = item.id,
-                                                            newHeightDp = clampedH,
-                                                        ),
-                                                    )
+                                                    if (isFreeCanvas) {
+                                                        val minFreeH = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
+                                                        val maxFreeH = if (dpadLike) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f
+                                                        val clampedH = (startHDp + deltaDp).coerceIn(minFreeH, maxFreeH)
+                                                        activeResizeLabel = "${startWDp.roundToInt()} × ${clampedH.roundToInt()} dp"
+                                                        latestOnItemsChange(
+                                                            RemoteGridEngine.resizeFreeItem(
+                                                                items = latestFreeSeededAll,
+                                                                itemId = item.id,
+                                                                newHeightDp = clampedH,
+                                                                canvasWidthDp = totalWidthDp,
+                                                            ),
+                                                        )
+                                                    } else {
+                                                        val nextHDp = ((startHDp + deltaDp) / 2f).roundToInt() * 2f
+                                                        val clampedH = nextHDp.coerceIn(minHDp, maxHDp)
+                                                        val curList = latestSafeItems
+                                                        activeResizeLabel = "${clampedH.roundToInt()}dp"
+                                                        latestOnItemsChange(
+                                                            RemoteGridEngine.resizeItemFromHandle(
+                                                                items = curList,
+                                                                itemId = item.id,
+                                                                newHeightDp = clampedH,
+                                                            ),
+                                                        )
+                                                    }
                                                 },
                                                 onDragEnd = { activeResizeLabel = null },
                                                 onDragCancel = { activeResizeLabel = null },
@@ -1324,41 +1600,71 @@ fun FreeformRemoteCanvas(
                                         .offset(x = 13.dp - cornerInsetDp, y = 13.dp - cornerInsetDp)
                                         .zIndex(13f)
                                         .size(26.dp)
-                                        .pointerInput(item.id, subColUnitPx, density) {
+                                        .pointerInput(item.id, subColUnitPx, density, isFreeCanvas, totalWidthDp) {
                                             var startWidthPx = 0f
-                                            var startHDp = item.heightDp
+                                            var startWidthDp = freeWDp
+                                            var startHDp = if (isFreeCanvas) freeHDp else item.heightDp
+                                            var startXDp = freeXDp
                                             var accumDx = 0f
                                             var accumDy = 0f
                                             detectDragGestures(
                                                 onDragStart = {
-                                                    val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
-                                                    startWidthPx = cur.colSpan * subColUnitPx - gapPx
-                                                    startHDp = cur.heightDp
                                                     accumDx = 0f
                                                     accumDy = 0f
-                                                    activeResizeLabel = "${cur.colSpan}/12 · ${startHDp.roundToInt()}dp"
+                                                    if (isFreeCanvas) {
+                                                        val cur = latestFreeSeededAll.firstOrNull { it.id == item.id } ?: item
+                                                        startWidthDp = cur.freeWidthDp ?: freeWDp
+                                                        startHDp = cur.freeHeightDp ?: freeHDp
+                                                        startXDp = cur.freeXdp ?: freeXDp
+                                                        activeResizeLabel = "${startWidthDp.roundToInt()} × ${startHDp.roundToInt()} dp"
+                                                    } else {
+                                                        val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
+                                                        startWidthPx = cur.colSpan * subColUnitPx - gapPx
+                                                        startHDp = cur.heightDp
+                                                        activeResizeLabel = "${cur.colSpan}/12 · ${startHDp.roundToInt()}dp"
+                                                    }
                                                 },
                                                 onDrag = { change, drag ->
                                                     change.consume()
                                                     accumDx += drag.x
                                                     accumDy += drag.y
-                                                    val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
-                                                    val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
-                                                        .roundToInt()
-                                                        .coerceIn(minCol, RemoteGridEngine.GRID_COLUMNS)
                                                     val deltaDp = with(density) { accumDy.toDp().value }
-                                                    val clampedH = (((startHDp + deltaDp) / 2f).roundToInt() * 2f)
-                                                        .coerceIn(minHDp, maxHDp)
-                                                    val curList = latestSafeItems
-                                                    activeResizeLabel = "$nextColSpan/12 · ${clampedH.roundToInt()}dp"
-                                                    latestOnItemsChange(
-                                                        RemoteGridEngine.resizeItemFromHandle(
-                                                            items = curList,
-                                                            itemId = item.id,
-                                                            newColSpan = nextColSpan,
-                                                            newHeightDp = clampedH,
-                                                        ),
-                                                    )
+                                                    if (isFreeCanvas) {
+                                                        val deltaWDp = with(density) { accumDx.toDp().value }
+                                                        val minW = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
+                                                        val minFreeH = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
+                                                        val maxW = (totalWidthDp - startXDp).coerceAtLeast(minW)
+                                                        val maxFreeH = if (dpadLike) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f
+                                                        val nextW = (startWidthDp + deltaWDp).coerceIn(minW, maxW)
+                                                        val nextH = (startHDp + deltaDp).coerceIn(minFreeH, maxFreeH)
+                                                        activeResizeLabel = "${nextW.roundToInt()} × ${nextH.roundToInt()} dp"
+                                                        latestOnItemsChange(
+                                                            RemoteGridEngine.resizeFreeItem(
+                                                                items = latestFreeSeededAll,
+                                                                itemId = item.id,
+                                                                newWidthDp = nextW,
+                                                                newHeightDp = nextH,
+                                                                canvasWidthDp = totalWidthDp,
+                                                            ),
+                                                        )
+                                                    } else {
+                                                        val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
+                                                        val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
+                                                            .roundToInt()
+                                                            .coerceIn(minCol, RemoteGridEngine.GRID_COLUMNS)
+                                                        val clampedH = (((startHDp + deltaDp) / 2f).roundToInt() * 2f)
+                                                            .coerceIn(minHDp, maxHDp)
+                                                        val curList = latestSafeItems
+                                                        activeResizeLabel = "$nextColSpan/12 · ${clampedH.roundToInt()}dp"
+                                                        latestOnItemsChange(
+                                                            RemoteGridEngine.resizeItemFromHandle(
+                                                                items = curList,
+                                                                itemId = item.id,
+                                                                newColSpan = nextColSpan,
+                                                                newHeightDp = clampedH,
+                                                            ),
+                                                        )
+                                                    }
                                                 },
                                                 onDragEnd = { activeResizeLabel = null },
                                                 onDragCancel = { activeResizeLabel = null },
@@ -1672,26 +1978,94 @@ fun FreeformRemoteCanvas(
                     ) {
                         when (activeTab) {
                             EditBottomTab.MOVE -> {
+                                // Grid | Free Canvas mode toggle always accessible inside Move tab
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Canvas",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textSecondary,
+                                    )
+                                    CompactOptionChip(
+                                        label = "Grid",
+                                        selected = !isFreeCanvas,
+                                        accent = themeAccent,
+                                        onClick = {
+                                            if (isFreeCanvas) {
+                                                onCanvasLayoutModeChange(CanvasLayoutMode.GRID)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("layout_mode_grid_chip"),
+                                    )
+                                    CompactOptionChip(
+                                        label = "Free",
+                                        selected = isFreeCanvas,
+                                        accent = themeAccent,
+                                        onClick = {
+                                            if (!isFreeCanvas) {
+                                                val seeded = RemoteGridEngine.seedFreePositionsFromGrid(
+                                                    items = safeItems,
+                                                    canvasWidthDp = lastCanvasWidthDp,
+                                                    gapDp = gapVal,
+                                                    buttonSizeScale = customization.buttonSizeScale,
+                                                    dpadScale = customization.dpadScale,
+                                                    rowOffsetsDpOverride = rowOffsetsDp,
+                                                    rowHeightsDpOverride = rowHeightsDp,
+                                                )
+                                                onItemsChange(seeded)
+                                                onCanvasLayoutModeChange(CanvasLayoutMode.FREE)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("layout_mode_free_chip"),
+                                    )
+                                }
+
                                 if (selectedItem == null) {
                                     Text(
-                                        text = "Tap, drag, or pinch-zoom any button",
+                                        text = if (isFreeCanvas) {
+                                            "Free Canvas: drag freely anywhere with 6dp snap guides."
+                                        } else {
+                                            "Tap, drag, or pinch-zoom any button"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary,
                                     )
                                 } else {
+                                    val activeSelectedItem = if (isFreeCanvas) {
+                                        freeSeededVisibleItems.firstOrNull { it.id == selectedItem.id } ?: selectedItem
+                                    } else selectedItem
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(
-                                            text = selectedItem.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = colors.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = activeSelectedItem.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = colors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (isFreeCanvas) {
+                                                val fx = (activeSelectedItem.freeXdp ?: 0f).roundToInt()
+                                                val fy = (activeSelectedItem.freeYdp ?: 0f).roundToInt()
+                                                val fw = (activeSelectedItem.freeWidthDp ?: 0f).roundToInt()
+                                                val fh = (activeSelectedItem.freeHeightDp ?: 0f).roundToInt()
+                                                Text(
+                                                    text = "X ${fx}dp · Y ${fy}dp · ${fw}×${fh}dp",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.textSecondary,
+                                                )
+                                            }
+                                        }
                                         IconButton(onClick = { swapModeForId = selectedItem.id }) {
                                             Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap action", tint = themeAccent, modifier = Modifier.size(20.dp))
                                         }
@@ -1708,9 +2082,24 @@ fun FreeformRemoteCanvas(
                                             Icon(Icons.Rounded.Delete, contentDescription = "Delete button", tint = colors.error, modifier = Modifier.size(20.dp))
                                         }
                                     }
+                                    val seededAllForMove = if (isFreeCanvas) {
+                                        RemoteGridEngine.seedFreePositionsFromGrid(
+                                            items = safeItems,
+                                            canvasWidthDp = lastCanvasWidthDp,
+                                            gapDp = gapVal,
+                                            buttonSizeScale = customization.buttonSizeScale,
+                                            dpadScale = customization.dpadScale,
+                                            rowOffsetsDpOverride = rowOffsetsDp,
+                                            rowHeightsDpOverride = rowHeightsDp,
+                                        )
+                                    } else safeItems
                                     val leftCol = 0
                                     val centerCol = (RemoteGridEngine.GRID_COLUMNS - selectedItem.colSpan) / 2
                                     val rightCol = RemoteGridEngine.GRID_COLUMNS - selectedItem.colSpan
+                                    val freeWForAlign = activeSelectedItem.freeWidthDp ?: 0f
+                                    val freeXForAlign = activeSelectedItem.freeXdp ?: 0f
+                                    val freeCenterX = ((lastCanvasWidthDp - freeWForAlign) / 2f).coerceAtLeast(0f)
+                                    val freeRightX = (lastCanvasWidthDp - freeWForAlign).coerceAtLeast(0f)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1718,15 +2107,25 @@ fun FreeformRemoteCanvas(
                                     ) {
                                         CompactOptionChip(
                                             label = "Left",
-                                            selected = selectedItem.col == leftCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
+                                            selected = if (isFreeCanvas) abs(freeXForAlign) <= 1f
+                                            else selectedItem.col == leftCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
                                             accent = themeAccent,
                                             onClick = {
                                                 onItemsChange(
-                                                    RemoteGridEngine.alignItem(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        alignment = RemoteGridHorizontalAlign.LEFT,
-                                                    ),
+                                                    if (isFreeCanvas) {
+                                                        RemoteGridEngine.alignFreeItem(
+                                                            items = seededAllForMove,
+                                                            itemId = selectedItem.id,
+                                                            alignment = RemoteGridHorizontalAlign.LEFT,
+                                                            canvasWidthDp = lastCanvasWidthDp,
+                                                        )
+                                                    } else {
+                                                        RemoteGridEngine.alignItem(
+                                                            items = safeItems,
+                                                            itemId = selectedItem.id,
+                                                            alignment = RemoteGridHorizontalAlign.LEFT,
+                                                        )
+                                                    },
                                                 )
                                             },
                                             modifier = Modifier
@@ -1735,15 +2134,25 @@ fun FreeformRemoteCanvas(
                                         )
                                         CompactOptionChip(
                                             label = "Center",
-                                            selected = selectedItem.col == centerCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
+                                            selected = if (isFreeCanvas) abs(freeXForAlign - freeCenterX) <= 1f
+                                            else selectedItem.col == centerCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
                                             accent = themeAccent,
                                             onClick = {
                                                 onItemsChange(
-                                                    RemoteGridEngine.alignItem(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        alignment = RemoteGridHorizontalAlign.CENTER,
-                                                    ),
+                                                    if (isFreeCanvas) {
+                                                        RemoteGridEngine.alignFreeItem(
+                                                            items = seededAllForMove,
+                                                            itemId = selectedItem.id,
+                                                            alignment = RemoteGridHorizontalAlign.CENTER,
+                                                            canvasWidthDp = lastCanvasWidthDp,
+                                                        )
+                                                    } else {
+                                                        RemoteGridEngine.alignItem(
+                                                            items = safeItems,
+                                                            itemId = selectedItem.id,
+                                                            alignment = RemoteGridHorizontalAlign.CENTER,
+                                                        )
+                                                    },
                                                 )
                                             },
                                             modifier = Modifier
@@ -1752,15 +2161,25 @@ fun FreeformRemoteCanvas(
                                         )
                                         CompactOptionChip(
                                             label = "Right",
-                                            selected = selectedItem.col == rightCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
+                                            selected = if (isFreeCanvas) abs(freeXForAlign - freeRightX) <= 1f
+                                            else selectedItem.col == rightCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
                                             accent = themeAccent,
                                             onClick = {
                                                 onItemsChange(
-                                                    RemoteGridEngine.alignItem(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        alignment = RemoteGridHorizontalAlign.RIGHT,
-                                                    ),
+                                                    if (isFreeCanvas) {
+                                                        RemoteGridEngine.alignFreeItem(
+                                                            items = seededAllForMove,
+                                                            itemId = selectedItem.id,
+                                                            alignment = RemoteGridHorizontalAlign.RIGHT,
+                                                            canvasWidthDp = lastCanvasWidthDp,
+                                                        )
+                                                    } else {
+                                                        RemoteGridEngine.alignItem(
+                                                            items = safeItems,
+                                                            itemId = selectedItem.id,
+                                                            alignment = RemoteGridHorizontalAlign.RIGHT,
+                                                        )
+                                                    },
                                                 )
                                             },
                                             modifier = Modifier
@@ -1778,28 +2197,40 @@ fun FreeformRemoteCanvas(
                                             description = "Left",
                                             modifier = Modifier.testTag("nudge_left_button"),
                                         ) {
-                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, -1))
+                                            onItemsChange(
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, -4f, 0f, lastCanvasWidthDp)
+                                                else RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, -1),
+                                            )
                                         }
                                         NudgeChip(
                                             icon = Icons.Rounded.KeyboardArrowUp,
                                             description = "Up",
                                             modifier = Modifier.testTag("nudge_up_button"),
                                         ) {
-                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, -1, 0))
+                                            onItemsChange(
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, 0f, -4f, lastCanvasWidthDp)
+                                                else RemoteGridEngine.nudge(safeItems, selectedItem.id, -1, 0),
+                                            )
                                         }
                                         NudgeChip(
                                             icon = Icons.Rounded.KeyboardArrowDown,
                                             description = "Down",
                                             modifier = Modifier.testTag("nudge_down_button"),
                                         ) {
-                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, 1, 0))
+                                            onItemsChange(
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, 0f, 4f, lastCanvasWidthDp)
+                                                else RemoteGridEngine.nudge(safeItems, selectedItem.id, 1, 0),
+                                            )
                                         }
                                         NudgeChip(
                                             icon = Icons.Rounded.KeyboardArrowRight,
                                             description = "Right",
                                             modifier = Modifier.testTag("nudge_right_button"),
                                         ) {
-                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, 1))
+                                            onItemsChange(
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, 4f, 0f, lastCanvasWidthDp)
+                                                else RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, 1),
+                                            )
                                         }
                                     }
                                 }

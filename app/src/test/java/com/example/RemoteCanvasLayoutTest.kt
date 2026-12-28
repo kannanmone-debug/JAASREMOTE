@@ -9,6 +9,7 @@ import com.example.jaasremote.data.preferences.CustomBackgroundImageHelper
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
 import com.example.jaasremote.domain.model.BarPlacement
 import com.example.jaasremote.domain.model.BarShapeOption
+import com.example.jaasremote.domain.model.CanvasLayoutMode
 import com.example.jaasremote.domain.model.CustomBackgroundCodec
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
@@ -1186,5 +1187,244 @@ class RemoteCanvasLayoutTest {
         assertEquals(6, chipsTogether.first { it.id == "chipD" }.row)
         assertEquals(6, chipsTogether.first { it.id == "chipE" }.row)
         assertEquals(5, chipsTogether.first { it.id == "chipE" }.col)
+    }
+
+    @Test
+    fun `free canvas seeds from grid cleanly, moves exact dp with zero neighbor mutation, and clamps bounds`() {
+        val gridItems = listOf(
+            RemoteCanvasItem("vol", "VOL", RemoteGridEngine.NAV_VOL_ROCKER_VERT, "vol", row = 0, col = 0, colSpan = 3, rowSpan = 2, heightDp = 110f),
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 0, col = 3, colSpan = 8, rowSpan = 3, heightDp = 190f),
+            RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 3, col = 4, colSpan = 4, rowSpan = 1, heightDp = 52f),
+        )
+        val canvasW = 360f
+        val seeded = RemoteGridEngine.seedFreePositionsFromGrid(gridItems, canvasWidthDp = canvasW, gapDp = 8f)
+        assertTrue(seeded.all { it.freeXdp != null && it.freeYdp != null && it.freeWidthDp != null && it.freeHeightDp != null })
+        assertTrue("VOL seeded left of D-Pad", (seeded[0].freeXdp ?: 999f) < (seeded[1].freeXdp ?: 0f))
+        assertTrue("Home seeded below D-Pad", (seeded[2].freeYdp ?: 0f) > (seeded[1].freeYdp ?: 999f))
+
+        // Exact drop persistence even right on top of another button: ZERO bounce, ZERO neighbor mutation
+        val beforeVol = seeded.first { it.id == "vol" }
+        val beforeHome = seeded.first { it.id == "home" }
+        val dropped = RemoteGridEngine.moveFreeItem(seeded, "dpad", newXdp = 17.5f, newYdp = 42.25f, canvasWidthDp = canvasW)
+        val movedDpad = dropped.first { it.id == "dpad" }
+        assertEquals(17.5f, movedDpad.freeXdp ?: -1f, 0.001f)
+        assertEquals(42.25f, movedDpad.freeYdp ?: -1f, 0.001f)
+        assertEquals(beforeVol, dropped.first { it.id == "vol" })
+        assertEquals(beforeHome, dropped.first { it.id == "home" })
+
+        // Re-seeding preserves already-moved Free coordinates verbatim
+        val reseeded = RemoteGridEngine.seedFreePositionsFromGrid(dropped, canvasWidthDp = canvasW, gapDp = 8f)
+        assertEquals(17.5f, reseeded.first { it.id == "dpad" }.freeXdp ?: -1f, 0.001f)
+        assertEquals(42.25f, reseeded.first { it.id == "dpad" }.freeYdp ?: -1f, 0.001f)
+
+        // Clamping strictly inside [0, canvasW - width] and [0, maxH - height]
+        val clampedLow = RemoteGridEngine.moveFreeItem(dropped, "home", newXdp = -50f, newYdp = -25f, canvasWidthDp = canvasW)
+        assertEquals(0f, clampedLow.first { it.id == "home" }.freeXdp ?: -1f, 0.001f)
+        assertEquals(0f, clampedLow.first { it.id == "home" }.freeYdp ?: -1f, 0.001f)
+
+        val homeW = beforeHome.freeWidthDp ?: 0f
+        val homeH = beforeHome.freeHeightDp ?: 0f
+        val clampedHigh = RemoteGridEngine.moveFreeItem(
+            dropped,
+            "home",
+            newXdp = 999f,
+            newYdp = 9999f,
+            canvasWidthDp = canvasW,
+            maxCanvasHeightDp = 900f,
+        )
+        assertEquals(canvasW - homeW, clampedHigh.first { it.id == "home" }.freeXdp ?: -1f, 0.001f)
+        assertEquals(900f - homeH, clampedHigh.first { it.id == "home" }.freeYdp ?: -1f, 0.001f)
+    }
+
+    @Test
+    fun `free canvas resize, align center math, fixed 760dp min height, align guides, and codec roundtrip work cleanly`() {
+        val base = listOf(
+            RemoteCanvasItem("a", "Back", "CMD:BACK", "back", row = 0, col = 0, colSpan = 4, freeXdp = 10f, freeYdp = 20f, freeWidthDp = 100f, freeHeightDp = 52f),
+            RemoteCanvasItem("b", "Home", "CMD:HOME", "home", row = 0, col = 4, colSpan = 4, freeXdp = 200f, freeYdp = 20f, freeWidthDp = 80f, freeHeightDp = 52f),
+        )
+        val canvasW = 360f
+
+        // Resize updates exact dp width/height without touching neighbor
+        val resized = RemoteGridEngine.resizeFreeItem(base, "a", newWidthDp = 140f, newHeightDp = 76f, canvasWidthDp = canvasW)
+        assertEquals(140f, resized.first { it.id == "a" }.freeWidthDp ?: -1f, 0.001f)
+        assertEquals(76f, resized.first { it.id == "a" }.freeHeightDp ?: -1f, 0.001f)
+        assertEquals(base[1], resized[1])
+
+        // Align Left / Center / Right math: Center = (canvasWidthDp - widthDp) / 2
+        val centered = RemoteGridEngine.alignFreeItem(resized, "a", RemoteGridHorizontalAlign.CENTER, canvasWidthDp = canvasW)
+        assertEquals((canvasW - 140f) / 2f, centered.first { it.id == "a" }.freeXdp ?: -1f, 0.001f)
+        val right = RemoteGridEngine.alignFreeItem(centered, "a", RemoteGridHorizontalAlign.RIGHT, canvasWidthDp = canvasW)
+        assertEquals(canvasW - 140f, right.first { it.id == "a" }.freeXdp ?: -1f, 0.001f)
+        val left = RemoteGridEngine.alignFreeItem(right, "a", RemoteGridHorizontalAlign.LEFT, canvasWidthDp = canvasW)
+        assertEquals(0f, left.first { it.id == "a" }.freeXdp ?: -1f, 0.001f)
+
+        // Fixed minimum scrollable height = 760dp; grows dynamically with 120dp bottom breathing room
+        assertEquals(760f, RemoteGridEngine.computeFreeCanvasHeightDp(centered), 0.001f)
+        val lowItem = RemoteGridEngine.moveFreeItem(centered, "b", newXdp = 120f, newYdp = 820f, canvasWidthDp = canvasW)
+        assertEquals(820f + 52f + 120f, RemoteGridEngine.computeFreeCanvasHeightDp(lowItem), 0.001f)
+
+        // Optional align guide detects exact canvas center + sibling top edge within 6dp
+        val guides = RemoteGridEngine.findFreeAlignGuides(
+            items = centered,
+            movingId = "b",
+            xDp = 141f, // center = 141 + 40 = 181 (within 6dp of 180)
+            yDp = 21f,  // top = 21 (within 6dp of a.top = 20)
+            widthDp = 80f,
+            heightDp = 52f,
+            canvasWidthDp = canvasW,
+        )
+        assertEquals(180f, guides.verticalGuideXdp)
+        assertEquals(20f, guides.horizontalGuideYdp)
+
+        // Schema v4 encodes canvasMode + freeXdp/freeYdp/freeWidthDp/freeHeightDp verbatim
+        val encoded = RemoteCanvasCodec.encode(lowItem, CanvasLayoutMode.FREE)
+        assertEquals(CanvasLayoutMode.FREE, RemoteCanvasCodec.decodeMode(encoded))
+        val decoded = RemoteCanvasCodec.decode(encoded)
+        val decB = decoded.first { it.id == "b" }
+        assertEquals(120f, decB.freeXdp ?: -1f, 0.001f)
+        assertEquals(820f, decB.freeYdp ?: -1f, 0.001f)
+        assertEquals(80f, decB.freeWidthDp ?: -1f, 0.001f)
+        assertEquals(52f, decB.freeHeightDp ?: -1f, 0.001f)
+
+        // Reset clears free coordinates cleanly
+        val cleared = RemoteGridEngine.clearFreePositions(decoded)
+        assertTrue(cleared.all { it.freeXdp == null && it.freeYdp == null && it.freeWidthDp == null && it.freeHeightDp == null })
+    }
+
+    @Test
+    fun `free canvas 6dp magnetic snap, VOL beside D-Pad, 44x40 min resize, align isolation, and v3 to v4 migration`() {
+        val canvasW = 360f
+        val dpad = RemoteCanvasItem(
+            id = "dpad",
+            label = "D-Pad",
+            action = RemoteGridEngine.NAV_DPAD,
+            iconKey = "dpad",
+            row = 0,
+            col = 3,
+            colSpan = 8,
+            rowSpan = 3,
+            freeXdp = 100f,
+            freeYdp = 120f,
+            freeWidthDp = 180f,
+            freeHeightDp = 180f,
+        )
+        val vol = RemoteCanvasItem(
+            id = "vol",
+            label = "VOL",
+            action = RemoteGridEngine.NAV_VOL_ROCKER_VERT,
+            iconKey = "vol",
+            row = 0,
+            col = 0,
+            colSpan = 3,
+            rowSpan = 2,
+            freeXdp = 16f,
+            freeYdp = 120f,
+            freeWidthDp = 64f,
+            freeHeightDp = 168f,
+        )
+        val items = listOf(dpad, vol)
+
+        // 1. Moving D-Pad right next to VOL in Free mode never modifies VOL
+        val placedNextToVol = RemoteGridEngine.moveFreeItem(items, "dpad", newXdp = 88f, newYdp = 120f, canvasWidthDp = canvasW)
+        assertEquals(88f, placedNextToVol.first { it.id == "dpad" }.freeXdp ?: -1f, 0.001f)
+        assertEquals(vol, placedNextToVol.first { it.id == "vol" })
+
+        // 2. Magnetic 6dp snap aligns VOL's top, vertical center, and bottom to D-Pad without mutating D-Pad
+        val snapTop = RemoteGridEngine.snapFreePositionWithGuides(
+            items = items,
+            movingId = "vol",
+            rawXdp = 20f,
+            rawYdp = 115f, // 5dp above D-Pad top 120 (11dp from center 126) -> snaps to 120
+            widthDp = 64f,
+            heightDp = 168f,
+            canvasWidthDp = canvasW,
+        )
+        assertEquals(120f, snapTop.snappedYdp, 0.001f)
+        assertEquals(120f, snapTop.guides.horizontalGuideYdp)
+
+        // D-Pad vertical center = 120 + 90 = 210; VOL height=168 -> center-aligned top = 210 - 84 = 126
+        val snapCenter = RemoteGridEngine.snapFreePositionWithGuides(
+            items = items,
+            movingId = "vol",
+            rawXdp = 20f,
+            rawYdp = 127f, // 1dp from center 126 (5dp from bottom 132, 7dp from top 120) -> snaps to 126
+            widthDp = 64f,
+            heightDp = 168f,
+            canvasWidthDp = canvasW,
+        )
+        assertEquals(126f, snapCenter.snappedYdp, 0.001f)
+        assertEquals(210f, snapCenter.guides.horizontalGuideYdp)
+
+        // D-Pad bottom = 300; VOL bottom-aligned top = 300 - 168 = 132
+        val snapBottom = RemoteGridEngine.snapFreePositionWithGuides(
+            items = items,
+            movingId = "vol",
+            rawXdp = 20f,
+            rawYdp = 137f, // 5dp below bottom-aligned 132 (11dp from center 126) -> snaps to 132
+            widthDp = 64f,
+            heightDp = 168f,
+            canvasWidthDp = canvasW,
+        )
+        assertEquals(132f, snapBottom.snappedYdp, 0.001f)
+        assertEquals(300f, snapBottom.guides.horizontalGuideYdp)
+
+        // Canvas vertical centerline = 180; VOL center-aligned x = 180 - 32 = 148
+        val snapCanvasCenter = RemoteGridEngine.snapFreePositionWithGuides(
+            items = items,
+            movingId = "vol",
+            rawXdp = 151f, // 3dp off canvas center 180 (7dp from D-Pad center 190) -> snaps to 148
+            rawYdp = 350f, // far from D-Pad
+            widthDp = 64f,
+            heightDp = 168f,
+            canvasWidthDp = canvasW,
+        )
+        assertEquals(148f, snapCanvasCenter.snappedXdp, 0.001f)
+        assertEquals(180f, snapCanvasCenter.guides.verticalGuideXdp)
+        assertNull(snapCanvasCenter.guides.horizontalGuideYdp)
+
+        // Outside 6dp threshold: stays at exact raw coordinates with no guides
+        val noSnap = RemoteGridEngine.snapFreePositionWithGuides(
+            items = items,
+            movingId = "vol",
+            rawXdp = 20f,
+            rawYdp = 350f,
+            widthDp = 64f,
+            heightDp = 168f,
+            canvasWidthDp = canvasW,
+        )
+        assertEquals(20f, noSnap.snappedXdp, 0.001f)
+        assertEquals(350f, noSnap.snappedYdp, 0.001f)
+        assertNull(noSnap.guides.verticalGuideXdp)
+        assertNull(noSnap.guides.horizontalGuideYdp)
+
+        // 3. Resize clamps to minWidthDp=44f, minHeightDp=40f, and freeXdp + freeWidthDp <= canvasWidthDp
+        val shrunk = RemoteGridEngine.resizeFreeItem(items, "vol", newWidthDp = 10f, newHeightDp = 10f, canvasWidthDp = canvasW)
+        assertEquals(44f, shrunk.first { it.id == "vol" }.freeWidthDp ?: -1f, 0.001f)
+        assertEquals(40f, shrunk.first { it.id == "vol" }.freeHeightDp ?: -1f, 0.001f)
+        assertEquals(dpad, shrunk.first { it.id == "dpad" })
+
+        val movedNearRight = RemoteGridEngine.moveFreeItem(items, "vol", newXdp = 260f, newYdp = 120f, canvasWidthDp = canvasW)
+        val stretched = RemoteGridEngine.resizeFreeItem(movedNearRight, "vol", newWidthDp = 500f, canvasWidthDp = canvasW)
+        val stretchedVol = stretched.first { it.id == "vol" }
+        assertEquals(canvasW - 260f, stretchedVol.freeWidthDp ?: -1f, 0.001f)
+        assertEquals(canvasW, (stretchedVol.freeXdp ?: 0f) + (stretchedVol.freeWidthDp ?: 0f), 0.001f)
+
+        // 4. Left / Center / Right alignment never modifies any other item
+        for (align in listOf(
+            RemoteGridHorizontalAlign.LEFT,
+            RemoteGridHorizontalAlign.CENTER,
+            RemoteGridHorizontalAlign.RIGHT,
+        )) {
+            val aligned = RemoteGridEngine.alignFreeItem(items, "vol", align, canvasWidthDp = canvasW)
+            assertEquals(dpad, aligned.first { it.id == "dpad" })
+        }
+
+        // 5. Schema v3 payload without canvasMode safely migrates to GRID
+        val v3Json = """{"schema":3,"items":[{"id":"vol","label":"VOL","action":"${RemoteGridEngine.NAV_VOL_ROCKER_VERT}","iconKey":"vol","row":0,"col":0,"colSpan":3,"rowSpan":2,"h":120.0,"wScale":1.0,"oScale":1.0,"orient":"VERTICAL","rot":0,"shape":"PILL","appearance":"GLASS","labelMode":"ICON_AND_LABEL","radius":18.0,"opacity":1.0,"hidden":false,"builtIn":true}]}"""
+        assertEquals(CanvasLayoutMode.GRID, RemoteCanvasCodec.decodeMode(v3Json))
+        val migrated = RemoteCanvasCodec.decode(v3Json)
+        assertEquals(1, migrated.size)
+        assertEquals("vol", migrated.first().id)
+        assertNull(migrated.first().freeXdp)
     }
 }

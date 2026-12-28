@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.provider.Settings
 import com.jaas.remote.tvcompanion.protocol.CompanionProtocol
 import java.io.ByteArrayOutputStream
 
@@ -131,6 +132,11 @@ class TvAppDiscoveryProvider(
         if (!CompanionProtocol.isValidPackageName(packageName)) {
             return Result.failure(IllegalArgumentException(CompanionProtocol.ERR_INVALID_PACKAGE))
         }
+        // Special-case TV Settings & sub-pages: Android TV Settings often lacks a Leanback
+        // launch intent on Mi Box / Android TV devices, so launch via Settings Intent actions first
+        // and fall back to com.android.tv.settings.MainSettings.
+        launchSettingsIntent(packageName)?.let { return it }
+
         val app = getAppDetails(packageName)
             ?: return Result.failure(NoSuchElementException(CompanionProtocol.ERR_APP_NOT_FOUND))
 
@@ -219,7 +225,47 @@ class TvAppDiscoveryProvider(
         return null
     }
 
+    internal fun launchSettingsIntent(
+        packageName: String,
+        startActivityFn: (Intent) -> Unit = { context.startActivity(it) },
+    ): Result<String>? {
+        val settingsAction = settingsActionForPackage(packageName) ?: return null
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        val settingsIntent = Intent(settingsAction).addFlags(flags)
+        return try {
+            startActivityFn(settingsIntent)
+            Result.success(settingsAction)
+        } catch (primaryError: Exception) {
+            val fallbackComponent = ComponentName(PKG_TV_SETTINGS, MAIN_SETTINGS_ACTIVITY)
+            val fallbackIntent = Intent().setComponent(fallbackComponent).addFlags(flags)
+            try {
+                startActivityFn(fallbackIntent)
+                Result.success(fallbackComponent.className)
+            } catch (fallbackError: Exception) {
+                Result.failure(
+                    IllegalStateException(
+                        fallbackError.message ?: primaryError.message ?: CompanionProtocol.ERR_LAUNCH_FAILED,
+                        fallbackError,
+                    ),
+                )
+            }
+        }
+    }
+
     companion object {
         private const val ICON_MAX_PX = 96
+        const val PKG_TV_SETTINGS = "com.android.tv.settings"
+        const val MAIN_SETTINGS_ACTIVITY = "com.android.tv.settings.MainSettings"
+        const val ALIAS_SETTINGS_WIFI = "settings.wifi"
+        const val ALIAS_SETTINGS_BLUETOOTH = "settings.bluetooth"
+        const val ALIAS_SETTINGS_DISPLAY = "settings.display"
+
+        fun settingsActionForPackage(packageName: String): String? = when (packageName) {
+            PKG_TV_SETTINGS -> Settings.ACTION_SETTINGS
+            ALIAS_SETTINGS_WIFI -> Settings.ACTION_WIFI_SETTINGS
+            ALIAS_SETTINGS_BLUETOOTH -> Settings.ACTION_BLUETOOTH_SETTINGS
+            ALIAS_SETTINGS_DISPLAY -> Settings.ACTION_DISPLAY_SETTINGS
+            else -> null
+        }
     }
 }

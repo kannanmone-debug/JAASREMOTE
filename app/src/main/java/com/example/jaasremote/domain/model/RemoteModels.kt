@@ -21,6 +21,7 @@ enum class RemoteCommand(
     MUTE("Mute", 164),
     PLAY_PAUSE("Play / Pause", 85),
     VOICE("Voice", 231),
+    SETTINGS("Settings", 176),
 
     // P2 Advanced Media Controls
     MEDIA_PLAY("Play", 126),

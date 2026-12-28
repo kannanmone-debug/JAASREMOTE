@@ -77,6 +77,7 @@ import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.CanvasLayoutMode
 import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.GridSpacingPreset
@@ -191,6 +192,8 @@ fun LiquidGlassRemoteScreen(
     onResetBars: () -> Unit = {},
     editorPanelDockPosition: EditorPanelDockPosition = uiState.settings.editorPanelDockPosition,
     onEditorPanelDockPositionChange: (EditorPanelDockPosition) -> Unit = {},
+    canvasLayoutMode: CanvasLayoutMode = uiState.settings.canvasLayoutMode,
+    onCanvasLayoutModeChange: (CanvasLayoutMode) -> Unit = {},
     onFreeformItemsChange: (List<RemoteCanvasItem>) -> Unit = {},
     onExecuteCanvasItem: (RemoteCanvasItem) -> Unit = {},
     onExecuteAction: (String, String) -> Unit = { _, _ -> },
@@ -872,6 +875,8 @@ fun LiquidGlassRemoteScreen(
                                     onSplitBarAction = handleSplitBarAction,
                                     editorPanelDockPosition = editorPanelDockPosition,
                                     onEditorPanelDockPositionChange = onEditorPanelDockPositionChange,
+                                    canvasLayoutMode = canvasLayoutMode,
+                                    onCanvasLayoutModeChange = onCanvasLayoutModeChange,
                                 )
                             }
 

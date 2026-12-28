@@ -227,6 +227,7 @@ object BluetoothHidReports {
         RemoteCommand.VOLUME_DOWN -> HidReport(REPORT_ID_CONSUMER, encodeConsumerReport(CONSUMER_VOLUME_DOWN))
         RemoteCommand.MUTE -> HidReport(REPORT_ID_CONSUMER, encodeConsumerReport(CONSUMER_MUTE))
         RemoteCommand.VOICE -> HidReport(REPORT_ID_CONSUMER, encodeConsumerReport(CONSUMER_VOICE_COMMAND))
+        RemoteCommand.SETTINGS -> null
         RemoteCommand.PLAY_PAUSE -> HidReport(REPORT_ID_CONSUMER, encodeConsumerReport(CONSUMER_PLAY_PAUSE))
         RemoteCommand.MEDIA_PLAY -> HidReport(REPORT_ID_CONSUMER, encodeConsumerReport(CONSUMER_PLAY))
         RemoteCommand.MEDIA_PAUSE -> HidReport(REPORT_ID_CONSUMER, encodeConsumerReport(CONSUMER_PAUSE))
