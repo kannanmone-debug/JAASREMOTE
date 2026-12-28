@@ -19,15 +19,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +54,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.jaasremote.domain.model.BarShapeOption
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.RemoteCanvasAppearance
 import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.TransportBarConfig
+import com.example.jaasremote.domain.model.TransportBarSize
 import com.example.ui.theme.JaasTheme
 
 /**
@@ -418,10 +427,31 @@ fun CompactRemoteStatusBar(
     onOpenPairing: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    config: TransportBarConfig = TransportBarConfig(),
+    isEditMode: Boolean = false,
+    isSelected: Boolean = false,
+    onEditTap: (() -> Unit)? = null,
 ) {
+    if (!config.visible && !isEditMode) return
     val colors = JaasTheme.colors
     val view = LocalView.current
-    val shape = RoundedCornerShape(24.dp)
+    val shape = when (config.shape) {
+        BarShapeOption.PILL -> RoundedCornerShape(24.dp)
+        BarShapeOption.ROUNDED -> RoundedCornerShape(14.dp)
+        BarShapeOption.SQUARE -> RoundedCornerShape(6.dp)
+    }
+    val innerSegShape = when (config.shape) {
+        BarShapeOption.PILL -> RoundedCornerShape(19.dp)
+        BarShapeOption.ROUNDED -> RoundedCornerShape(11.dp)
+        BarShapeOption.SQUARE -> RoundedCornerShape(4.dp)
+    }
+    val isCompactDots = config.size == TransportBarSize.COMPACT_DOTS
+    val isSlim = config.size == TransportBarSize.SLIM || isCompactDots
+    val itemVisualHeight = if (isSlim) 34.dp else 44.dp
+    val effectiveStyle = surfaceStyle.copy(
+        isGlass = config.appearance == RemoteCanvasAppearance.LIQUID_GLASS ||
+            (config.appearance == RemoteCanvasAppearance.SOLID && surfaceStyle.isGlass),
+    )
 
     val isBluetooth by remember(activeTransport) {
         derivedStateOf { activeTransport == RemoteTransport.BLUETOOTH }
@@ -530,17 +560,64 @@ fun CompactRemoteStatusBar(
         }
     }
 
-    AdaptiveSurfaceBox(
-        surfaceStyle = surfaceStyle,
-        shape = shape,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("connection_status_bar"),
-    ) {
+    if (!config.visible && isEditMode) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .alpha(0.65f)
+                .clip(shape)
+                .background(colors.buttonSurface.copy(alpha = 0.35f))
+                .border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) colors.accent else colors.buttonBorder,
+                    shape = shape,
+                )
+                .clickable { onEditTap?.invoke() }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("connection_status_bar"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VisibilityOff,
+                contentDescription = "Transport bar hidden",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "BT / Wi-Fi Bar (Hidden) — Tap to show",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+
+    val barContainerMod = modifier
+        .fillMaxWidth()
+        .then(
+            if (isEditMode && onEditTap != null) {
+                Modifier.border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) colors.accent else colors.accent.copy(alpha = 0.35f),
+                    shape = shape,
+                )
+            } else {
+                Modifier
+            },
+        )
+        .testTag("connection_status_bar")
+
+    @Composable
+    fun BarBody() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 3.dp),
+                .padding(horizontal = 4.dp, vertical = if (isSlim) 2.dp else 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -575,21 +652,24 @@ fun CompactRemoteStatusBar(
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
-                            .clip(RoundedCornerShape(19.dp))
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = itemVisualHeight)
+                            .clip(innerSegShape)
                             .background(segBg)
                             .clickable {
-                                if (!selected) {
+                                if (isEditMode && onEditTap != null) {
+                                    onEditTap()
+                                } else if (!selected) {
                                     performSafeHaptic(view, vibrationEnabled, strong = false)
                                     onSelectTransport(transport)
                                 }
                             }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = if (isCompactDots) 6.dp else 8.dp, vertical = if (isSlim) 4.dp else 6.dp)
                             .testTag("transport_tab_${transport.name.lowercase()}"),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(if (isCompactDots) 8.dp else 6.dp)
                                 .clip(CircleShape)
                                 .background(
                                     when {
@@ -599,63 +679,117 @@ fun CompactRemoteStatusBar(
                                     },
                                 ),
                         )
-                        Spacer(Modifier.width(5.dp))
+                        if (isCompactDots) {
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = if (transport == RemoteTransport.WIFI) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth,
+                                contentDescription = shortText,
+                                tint = segFg,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        } else {
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = shortText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = segFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (config.showLatencyBadge) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(if (isSlim) 18.dp else 22.dp)
+                        .background(colors.divider),
+                )
+
+                // Status dot + Connect action pill
+                TextButton(
+                    onClick = {
+                        if (isEditMode && onEditTap != null) onEditTap() else actionClick()
+                    },
+                    contentPadding = PaddingValues(horizontal = if (isSlim) 8.dp else 10.dp, vertical = 2.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = if (isAnyActive && (if (isBluetooth) btLive else wifiLive)) {
+                            colors.success
+                        } else if (connectionState is ConnectionState.PairingRequired) {
+                            colors.warning
+                        } else {
+                            colors.accent
+                        },
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .defaultMinSize(minWidth = 56.dp, minHeight = itemVisualHeight)
+                        .testTag(
+                            when {
+                                isBluetooth -> "status_bluetooth_action_button"
+                                !hasSavedDevice -> "status_setup_button"
+                                connectionState is ConnectionState.PairingRequired -> "status_enter_code_button"
+                                else -> "status_retry_button"
+                            },
+                        ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .alpha(if (pulsing) pulseAlpha else 1f)
+                            .clip(CircleShape)
+                            .background(activeDotColor),
+                    )
+                    if (!isCompactDots) {
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = shortText,
+                            text = actionLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = segFg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
+        }
+    }
 
+    when (config.appearance) {
+        RemoteCanvasAppearance.OUTLINE -> {
             Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(22.dp)
-                    .background(colors.divider),
-            )
-
-            // Status dot + Connect action pill
-            TextButton(
-                onClick = actionClick,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = if (isAnyActive && (if (isBluetooth) btLive else wifiLive)) {
-                        colors.success
-                    } else if (connectionState is ConnectionState.PairingRequired) {
-                        colors.warning
-                    } else {
-                        colors.accent
-                    },
-                ),
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 64.dp, minHeight = 44.dp)
-                    .testTag(
-                        when {
-                            isBluetooth -> "status_bluetooth_action_button"
-                            !hasSavedDevice -> "status_setup_button"
-                            connectionState is ConnectionState.PairingRequired -> "status_enter_code_button"
-                            else -> "status_retry_button"
-                        },
-                    ),
+                modifier = barContainerMod
+                    .clip(shape)
+                    .background(Color.Transparent)
+                    .border(1.2.dp, colors.accent.copy(alpha = 0.65f), shape)
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .alpha(if (pulsing) pulseAlpha else 1f)
-                        .clip(CircleShape)
-                        .background(activeDotColor),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                BarBody()
+            }
+        }
+        RemoteCanvasAppearance.MINIMAL -> {
+            Box(
+                modifier = barContainerMod
+                    .clip(shape)
+                    .background(Color.Transparent)
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
+            ) {
+                BarBody()
+            }
+        }
+        RemoteCanvasAppearance.SOLID,
+        RemoteCanvasAppearance.LIQUID_GLASS -> {
+            AdaptiveSurfaceBox(
+                surfaceStyle = effectiveStyle,
+                shape = shape,
+                borderColorOverride = if (isEditMode && isSelected) colors.accent else null,
+                modifier = barContainerMod.then(
+                    if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier,
+                ),
+            ) {
+                BarBody()
             }
         }
     }

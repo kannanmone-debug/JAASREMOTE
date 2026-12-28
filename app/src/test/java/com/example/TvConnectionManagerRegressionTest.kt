@@ -242,16 +242,19 @@ class TvConnectionManagerRegressionTest {
         fakeAtvV2.failConnect = true
         val observedStates = Collections.synchronizedList(mutableListOf<ConnectionState>())
         val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
-            manager.connectionState.collect { observedStates.add(it) }
+            manager.connectionState.collect {
+                synchronized(observedStates) { observedStates.add(it) }
+            }
         }
         try {
             manager.connect(miBox.copy(isPaired = true), resetBackoff = true, reason = "initial_auto")
             awaitCondition(timeoutMs = 2000L) {
-                observedStates.any { it is ConnectionState.Reconnecting }
+                synchronized(observedStates) { observedStates.any { it is ConnectionState.Reconnecting } }
             }
-            val firstReconnectingIdx = observedStates.indexOfFirst { it is ConnectionState.Reconnecting }
-            val failedBeforeReconnect = observedStates.take(firstReconnectingIdx).any { it is ConnectionState.Failed }
-            assertFalse("Auto-reconnect should not emit transient Failed flicker before Reconnecting: $observedStates", failedBeforeReconnect)
+            val snapshot = synchronized(observedStates) { observedStates.toList() }
+            val firstReconnectingIdx = snapshot.indexOfFirst { it is ConnectionState.Reconnecting }
+            val failedBeforeReconnect = snapshot.take(firstReconnectingIdx).any { it is ConnectionState.Failed }
+            assertFalse("Auto-reconnect should not emit transient Failed flicker before Reconnecting: $snapshot", failedBeforeReconnect)
         } finally {
             job.cancel()
         }

@@ -13,7 +13,10 @@ import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.CustomBackgroundCodec
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.ModeTabBarCodec
+import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuadCornerCodec
@@ -24,6 +27,8 @@ import com.example.jaasremote.domain.model.RemoteProfile
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.TransportBarCodec
+import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -72,6 +77,9 @@ class JaasPreferencesStore @Inject constructor(
         val QUAD_CORNER_BUTTONS_JSON = stringPreferencesKey("quad_corner_buttons_json")
         val GRID_SPACING_PRESET = stringPreferencesKey("grid_spacing_preset")
         val CUSTOM_BACKGROUND_JSON = stringPreferencesKey("custom_background_json")
+        val TRANSPORT_BAR_CONFIG_JSON = stringPreferencesKey("transport_bar_config_json")
+        val MODE_TAB_BAR_CONFIG_JSON = stringPreferencesKey("mode_tab_bar_config_json")
+        val EDITOR_PANEL_DOCK_POSITION = stringPreferencesKey("editor_panel_dock_position")
     }
 
     val devicesFlow: Flow<List<TvDevice>> = context.jaasDataStore.data.map { prefs ->
@@ -127,6 +135,9 @@ class JaasPreferencesStore @Inject constructor(
             quadCornerButtons = QuadCornerCodec.decode(prefs[Keys.QUAD_CORNER_BUTTONS_JSON]),
             gridSpacing = GridSpacingPreset.fromStored(prefs[Keys.GRID_SPACING_PRESET]),
             customBackground = CustomBackgroundCodec.decode(prefs[Keys.CUSTOM_BACKGROUND_JSON]),
+            transportBarConfig = TransportBarCodec.decode(prefs[Keys.TRANSPORT_BAR_CONFIG_JSON]),
+            modeTabBarConfig = ModeTabBarCodec.decode(prefs[Keys.MODE_TAB_BAR_CONFIG_JSON]),
+            editorPanelDockPosition = EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]),
         )
     }
 
@@ -352,6 +363,27 @@ class JaasPreferencesStore @Inject constructor(
     suspend fun clearCustomBackground() {
         CustomBackgroundImageHelper.clearSavedPhoto(context)
         context.jaasDataStore.edit { it.remove(Keys.CUSTOM_BACKGROUND_JSON) }
+    }
+
+    suspend fun setTransportBarConfig(config: TransportBarConfig) {
+        context.jaasDataStore.edit { it[Keys.TRANSPORT_BAR_CONFIG_JSON] = TransportBarCodec.encode(config) }
+    }
+
+    suspend fun setModeTabBarConfig(config: ModeTabBarConfig) {
+        context.jaasDataStore.edit { it[Keys.MODE_TAB_BAR_CONFIG_JSON] = ModeTabBarCodec.encode(config) }
+    }
+
+    suspend fun setEditorPanelDockPosition(position: EditorPanelDockPosition) {
+        context.jaasDataStore.edit { it[Keys.EDITOR_PANEL_DOCK_POSITION] = position.name }
+    }
+
+    suspend fun resetBarsToDefault() {
+        context.jaasDataStore.edit { prefs ->
+            prefs.remove(Keys.TRANSPORT_BAR_CONFIG_JSON)
+            prefs.remove(Keys.MODE_TAB_BAR_CONFIG_JSON)
+            prefs[Keys.SHOW_MEDIA_TAB] = false
+            prefs[Keys.SHOW_NUMPAD_TAB] = false
+        }
     }
 
     private fun decodeDevices(json: String): List<TvDevice> {

@@ -1,6 +1,13 @@
 package com.example.jaasremote.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -14,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +62,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -68,11 +78,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +100,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -96,12 +109,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.jaasremote.domain.model.BarPlacement
+import com.example.jaasremote.domain.model.BluetoothHidState
+import com.example.jaasremote.domain.model.BluetoothHidStatus
+import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.KeyAction
+import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuadCornerCodec
 import com.example.jaasremote.domain.model.QuadCornerSlot
@@ -113,19 +132,17 @@ import com.example.jaasremote.domain.model.RemoteCanvasShape
 import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
+import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sign
-import kotlin.math.sin
 
 /**
  * Minimal top Edit toolbar showing ONLY `Done`, `+ Add`, and a compact `⋮` overflow menu
@@ -149,7 +166,7 @@ fun FreeformEditToolbar(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.surface.copy(alpha = (colors.buttonSurface.alpha * 0.78f + 0.18f).coerceIn(0.28f, 0.96f)))
+            .background(colors.surface.copy(alpha = 0.96f))
             .border(1.dp, colors.accent.copy(alpha = 0.45f), shape)
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .testTag("freeform_edit_toolbar"),
@@ -256,21 +273,20 @@ private val OvalTileShape: Shape = GenericShape { size, _ ->
     addOval(Rect(0f, 0f, size.width, size.height))
 }
 
+/** Smooth cubic-Bezier Apple-style squircle unmistakably distinct from Circle, Oval, and Rounded. */
 private val SquircleTileShape: Shape = GenericShape { size, _ ->
-    val rx = size.width / 2f
-    val ry = size.height / 2f
-    val cx = rx
-    val cy = ry
-    val exponent = 2.0 / 3.4
-    val steps = 64
-    for (i in 0..steps) {
-        val theta = (2.0 * PI * i) / steps
-        val cosT = cos(theta)
-        val sinT = sin(theta)
-        val x = cx + rx * abs(cosT).pow(exponent).toFloat() * sign(cosT).toFloat()
-        val y = cy + ry * abs(sinT).pow(exponent).toFloat() * sign(sinT).toFloat()
-        if (i == 0) moveTo(x, y) else lineTo(x, y)
-    }
+    val w = size.width
+    val h = size.height
+    val c = minOf(w, h) * 0.44f
+    val k = 0.86f * c
+    moveTo(0f, c)
+    cubicTo(0f, c - k, c - k, 0f, c, 0f)
+    lineTo(w - c, 0f)
+    cubicTo(w - c + k, 0f, w, c - k, w, c)
+    lineTo(w, h - c)
+    cubicTo(w, h - c + k, w - c + k, h, w - c, h)
+    lineTo(c, h)
+    cubicTo(c - k, h, 0f, h - c + k, 0f, h - c)
     close()
 }
 
@@ -283,9 +299,9 @@ private fun resolveTileShape(
     RemoteCanvasShape.SQUARE -> RoundedCornerShape(4.dp)
     RemoteCanvasShape.ROUNDED_SQUARE -> {
         val radius = if (item.cornerRadiusDp == 14f) {
-            customization.cornerRadiusDp.coerceIn(8, 32).dp
+            14.dp
         } else {
-            item.cornerRadiusDp.dp
+            item.cornerRadiusDp.coerceIn(6f, 22f).dp
         }
         RoundedCornerShape(radius)
     }
@@ -335,6 +351,29 @@ fun FreeformRemoteCanvas(
     customButtons: List<CustomButtonDefinition> = emptyList(),
     onCustomButtonAction: (CustomButtonDefinition, Boolean) -> Unit = { _, _ -> },
     surfaceStyle: RemoteSurfaceStyle? = null,
+    transportBarConfig: TransportBarConfig = TransportBarConfig(),
+    modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
+    showMediaTab: Boolean = false,
+    showNumpadTab: Boolean = false,
+    onTransportBarConfigChange: (TransportBarConfig) -> Unit = {},
+    onModeTabBarConfigChange: (ModeTabBarConfig) -> Unit = {},
+    onToggleMediaTab: (Boolean) -> Unit = {},
+    onToggleNumpadTab: (Boolean) -> Unit = {},
+    onResetBars: () -> Unit = {},
+    requestedBarEditTarget: String? = null,
+    requestedBarEditNonce: Int = 0,
+    onSelectedBarTargetChange: (String?) -> Unit = {},
+    transportBarContent: (@Composable (isSelected: Boolean, onSelectInEdit: () -> Unit, Modifier) -> Unit)? = null,
+    modeBarContent: (@Composable (isSelected: Boolean, onSelectInEdit: () -> Unit, Modifier) -> Unit)? = null,
+    activeTransport: RemoteTransport = RemoteTransport.BLUETOOTH,
+    activeMode: RemoteMode = RemoteMode.REMOTE,
+    connectionState: ConnectionState = ConnectionState.Disconnected,
+    bluetoothState: BluetoothHidState = BluetoothHidState(),
+    hasSavedDevice: Boolean = false,
+    isWifiOnline: Boolean = true,
+    onSplitBarAction: (String) -> Unit = {},
+    editorPanelDockPosition: EditorPanelDockPosition = EditorPanelDockPosition.BOTTOM,
+    onEditorPanelDockPositionChange: (EditorPanelDockPosition) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -353,6 +392,73 @@ fun FreeformRemoteCanvas(
     var swapCornerSlot by remember { mutableStateOf<QuadCornerSlot?>(null) }
     var activeTab by remember(isEditMode) { mutableStateOf<EditBottomTab?>(null) }
     var pendingAutoFit by remember(isEditMode) { mutableStateOf<PendingAutoFit?>(null) }
+    var focusedBarTarget by remember(isEditMode) { mutableStateOf<String?>(null) }
+    var activeResizeLabel by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(isEditMode, requestedBarEditNonce, requestedBarEditTarget) {
+        if (isEditMode && requestedBarEditNonce > 0 && requestedBarEditTarget != null) {
+            selectedId = null
+            selectedCornerSlot = null
+            focusedBarTarget = requestedBarEditTarget
+            onSelectedBarTargetChange(requestedBarEditTarget)
+            activeTab = EditBottomTab.LOOK
+        }
+    }
+
+    val applyTransportSplit: (Boolean) -> Unit = { split ->
+        val isGlass = uiStyle == UiStyle.LIQUID_GLASS
+        val nextCfg = transportBarConfig.copy(isSplit = split)
+        val nextItems = if (split) {
+            RemoteGridEngine.splitTransportBarItems(safeItems, nextCfg, isGlass)
+        } else {
+            RemoteGridEngine.regroupTransportBarItems(safeItems)
+        }
+        onTransportBarConfigChange(nextCfg)
+        onItemsChange(nextItems)
+        if (split) {
+            focusedBarTarget = null
+            onSelectedBarTargetChange(null)
+            selectedId = nextItems.firstOrNull { RemoteGridEngine.isSplitTransportAction(it.action) }?.id
+        } else {
+            selectedId = null
+            focusedBarTarget = "TRANSPORT"
+            onSelectedBarTargetChange("TRANSPORT")
+        }
+    }
+
+    val applyModeSplit: (Boolean) -> Unit = { split ->
+        val isGlass = uiStyle == UiStyle.LIQUID_GLASS
+        val nextCfg = modeTabBarConfig.copy(isSplit = split)
+        val nextItems = if (split) {
+            RemoteGridEngine.splitModeBarItems(safeItems, nextCfg, showMediaTab, showNumpadTab, isGlass)
+        } else {
+            RemoteGridEngine.regroupModeBarItems(safeItems)
+        }
+        onModeTabBarConfigChange(nextCfg)
+        onItemsChange(nextItems)
+        if (split) {
+            focusedBarTarget = null
+            onSelectedBarTargetChange(null)
+            selectedId = nextItems.firstOrNull { RemoteGridEngine.isSplitModeAction(it.action) }?.id
+        } else {
+            selectedId = null
+            focusedBarTarget = "MODE"
+            onSelectedBarTargetChange("MODE")
+        }
+    }
+
+    val resetAllBarsAndSplitItems: () -> Unit = {
+        val cleaned = RemoteGridEngine.regroupModeBarItems(
+            RemoteGridEngine.regroupTransportBarItems(safeItems),
+        )
+        if (cleaned != safeItems) {
+            onItemsChange(cleaned)
+        }
+        selectedId = null
+        focusedBarTarget = null
+        onSelectedBarTargetChange(null)
+        onResetBars()
+    }
 
     val selectedItem = remember(safeItems, selectedId) { safeItems.firstOrNull { it.id == selectedId } }
     val selectedCorner = remember(normalizedCorners, selectedCornerSlot) {
@@ -370,39 +476,137 @@ fun FreeformRemoteCanvas(
             dpadScale = customization.dpadScale,
         )
     }
-    val rowOffsetsDp = remember(rowHeightsDp, gapVal) {
-        buildList(rowHeightsDp.size) {
-            var acc = 0f
-            rowHeightsDp.forEach { h ->
-                add(acc)
-                acc += h + gapVal
+    val totalRows = rowHeightsDp.size.coerceAtLeast(1)
+
+    // Snap any MIDDLE bar insertion row outside the interior of multi-row blocks (e.g., D-Pad) so it never slices them.
+    fun safeMiddleRow(rawRow: Int): Int {
+        val r = rawRow.coerceIn(0, totalRows)
+        val blocker = visibleItems.firstOrNull { !it.isHidden && it.rowSpan > 1 && r > it.row && r < it.row + it.rowSpan }
+        return if (blocker != null) {
+            val distTop = r - blocker.row
+            val distBot = (blocker.row + blocker.rowSpan) - r
+            if (distTop <= distBot) blocker.row else (blocker.row + blocker.rowSpan).coerceAtMost(totalRows)
+        } else {
+            r
+        }
+    }
+
+    val showMiddleTransport = !transportBarConfig.isSplit &&
+        transportBarContent != null &&
+        transportBarConfig.placement == BarPlacement.MIDDLE &&
+        (transportBarConfig.visible || isEditMode)
+    val showMiddleMode = !modeTabBarConfig.isSplit &&
+        modeBarContent != null &&
+        modeTabBarConfig.placement == BarPlacement.MIDDLE &&
+        (modeTabBarConfig.visible || isEditMode)
+
+    val middleTransportRow = if (showMiddleTransport) safeMiddleRow(transportBarConfig.middleRowIndex) else -1
+    val middleModeRow = if (showMiddleMode) safeMiddleRow(modeTabBarConfig.middleRowIndex) else -1
+
+    var middleTransportHeightPx by remember { mutableIntStateOf(0) }
+    var middleModeHeightPx by remember { mutableIntStateOf(0) }
+    val middleTransportHeightDp = if (showMiddleTransport) {
+        with(density) { if (middleTransportHeightPx > 0) middleTransportHeightPx.toDp().value else 46f }
+    } else 0f
+    val middleModeHeightDp = if (showMiddleMode) {
+        with(density) { if (middleModeHeightPx > 0) middleModeHeightPx.toDp().value else 52f }
+    } else 0f
+
+    val middleSlotsLayout = remember(
+        rowHeightsDp,
+        gapVal,
+        showMiddleTransport,
+        showMiddleMode,
+        middleTransportRow,
+        middleModeRow,
+        middleTransportHeightDp,
+        middleModeHeightDp,
+    ) {
+        val rowTops = FloatArray(totalRows)
+        var transportY = 0f
+        var modeY = 0f
+        var acc = 0f
+        for (r in 0..totalRows) {
+            if (showMiddleTransport && middleTransportRow == r) {
+                transportY = acc
+                acc += middleTransportHeightDp + gapVal
+            }
+            if (showMiddleMode && middleModeRow == r) {
+                modeY = acc
+                acc += middleModeHeightDp + gapVal
+            }
+            if (r < totalRows) {
+                rowTops[r] = acc
+                acc += rowHeightsDp[r] + gapVal
+            }
+        }
+        val totalGridH = (acc - gapVal).coerceAtLeast(RemoteGridEngine.BASE_ROW_DP)
+        Triple(rowTops.toList(), totalGridH, transportY to modeY)
+    }
+
+    val rowOffsetsDp = middleSlotsLayout.first
+    val gridHeightDp = middleSlotsLayout.second.dp
+    val middleTransportOffsetDp = middleSlotsLayout.third.first
+    val middleModeOffsetDp = middleSlotsLayout.third.second
+
+    val themeAccent = colors.accent
+    val canvasScrollState = rememberScrollState()
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var inspectorHeightPx by remember { mutableIntStateOf(0) }
+    val isDockedTop = editorPanelDockPosition == EditorPanelDockPosition.TOP
+    var panelDragOffsetY by remember(isEditMode, editorPanelDockPosition) { mutableFloatStateOf(0f) }
+
+    // Scroll any tapped button into unobstructed canvas view whether panel is docked Bottom or Top
+    LaunchedEffect(
+        isEditMode,
+        selectedId,
+        activeTab,
+        inspectorHeightPx,
+        viewportHeightPx,
+        editorPanelDockPosition,
+        rowOffsetsDp,
+        rowHeightsDp,
+    ) {
+        if (!isEditMode || selectedId == null || inspectorHeightPx <= 0 || viewportHeightPx <= 0) return@LaunchedEffect
+        val item = safeItems.firstOrNull { it.id == selectedId && !it.isHidden } ?: return@LaunchedEffect
+        val startR = item.row.coerceIn(0, rowOffsetsDp.size - 1)
+        val endR = (item.row + item.rowSpan - 1).coerceIn(startR, rowOffsetsDp.size - 1)
+        val topClearancePx = if (isDockedTop) with(density) { (inspectorHeightPx.toDp() + 16.dp).toPx() } else 0f
+        val itemTopDp = rowOffsetsDp.getOrElse(startR) { 0f }
+        val itemBottomDp = rowOffsetsDp.getOrElse(endR) { 0f } + rowHeightsDp.getOrElse(endR) { RemoteGridEngine.BASE_ROW_DP }
+        val itemTopPx = topClearancePx + with(density) { itemTopDp.dp.toPx() }
+        val itemBottomPx = topClearancePx + with(density) { itemBottomDp.dp.toPx() }
+        val marginPx = with(density) { 20.dp.toPx() }
+
+        if (isDockedTop) {
+            val visibleTopPx = inspectorHeightPx + marginPx
+            val underflow = visibleTopPx - (itemTopPx - canvasScrollState.value)
+            if (underflow > 0f) {
+                canvasScrollState.animateScrollTo((canvasScrollState.value - underflow).roundToInt().coerceAtLeast(0))
+            }
+        } else {
+            val visibleBottomPx = (viewportHeightPx - inspectorHeightPx - marginPx).coerceAtLeast(0f)
+            val overflow = itemBottomPx - canvasScrollState.value - visibleBottomPx
+            if (overflow > 0f) {
+                canvasScrollState.animateScrollTo((canvasScrollState.value + overflow).roundToInt())
             }
         }
     }
-    val totalRows = rowHeightsDp.size.coerceAtLeast(1)
-    val gridHeightDp = remember(rowHeightsDp, gapVal) {
-        val totalH = rowHeightsDp.sum() + gapVal * (rowHeightsDp.size - 1).coerceAtLeast(0)
-        totalH.dp
-    }
 
-    val themeAccent = colors.accent
-
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { viewportHeightPx = it.height },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    bottom = when {
-                        !isEditMode -> 8.dp
-                        activeTab == EditBottomTab.LOOK -> 342.dp
-                        activeTab == EditBottomTab.SIZE -> 310.dp
-                        activeTab == EditBottomTab.STYLE -> 286.dp
-                        activeTab != null -> 224.dp
-                        else -> 68.dp
-                    },
-                ),
+                .verticalScroll(canvasScrollState),
         ) {
+            if (isEditMode && isDockedTop && abs(panelDragOffsetY) < 40f) {
+                val topClearanceDp = with(density) { inspectorHeightPx.toDp() } + 16.dp
+                Spacer(Modifier.height(topClearanceDp))
+            }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -415,6 +619,8 @@ fun FreeformRemoteCanvas(
                                 onClick = {
                                     selectedId = null
                                     selectedCornerSlot = null
+                                    focusedBarTarget = null
+                                    onSelectedBarTargetChange(null)
                                 },
                             )
                         } else {
@@ -541,9 +747,76 @@ fun FreeformRemoteCanvas(
                             )
                         }
 
+                        is RemoteGridEngine.DragDropPlan.ShiftRowBand -> {
+                            val tx = plan.col * subColUnitPx
+                            val ty = rowOffsetsPx.getOrElse(plan.row) { 0f }
+                            val tw = (plan.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
+                            val endRow = (plan.row + activeDragItem.rowSpan - 1).coerceIn(0, totalRows - 1)
+                            val th = ((rowOffsetsPx.getOrElse(endRow) { ty } + rowHeightsPx.getOrElse(endRow) { 0f }) - ty)
+                                .coerceAtLeast(with(density) { RemoteGridEngine.BASE_ROW_DP.dp.toPx() })
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(7f)
+                                    .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                                    .size(width = with(density) { tw.toDp() }, height = with(density) { th.toDp() })
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(themeAccent.copy(alpha = 0.20f))
+                                    .border(2.dp, themeAccent, RoundedCornerShape(16.dp)),
+                            )
+                        }
+
                         RemoteGridEngine.DragDropPlan.NoChange -> Unit
                     }
                 }
+
+                // Render MIDDLE-placed movable Status / Mode bars cleanly between grid rows
+                if (showMiddleTransport && transportBarContent != null) {
+                    val yPx = with(density) { middleTransportOffsetDp.dp.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .zIndex(4f)
+                            .fillMaxWidth()
+                            .offset { IntOffset(0, yPx.roundToInt()) }
+                            .onSizeChanged { if (it.height > 0) middleTransportHeightPx = it.height },
+                    ) {
+                        transportBarContent(
+                            isEditMode && focusedBarTarget == "TRANSPORT",
+                            {
+                                selectedId = null
+                                selectedCornerSlot = null
+                                focusedBarTarget = "TRANSPORT"
+                                onSelectedBarTargetChange("TRANSPORT")
+                                activeTab = EditBottomTab.LOOK
+                            },
+                            Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (showMiddleMode && modeBarContent != null) {
+                    val yPx = with(density) { middleModeOffsetDp.dp.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .zIndex(4f)
+                            .fillMaxWidth()
+                            .offset { IntOffset(0, yPx.roundToInt()) }
+                            .onSizeChanged { if (it.height > 0) middleModeHeightPx = it.height },
+                    ) {
+                        modeBarContent(
+                            isEditMode && focusedBarTarget == "MODE",
+                            {
+                                selectedId = null
+                                selectedCornerSlot = null
+                                focusedBarTarget = "MODE"
+                                onSelectedBarTargetChange("MODE")
+                                activeTab = EditBottomTab.LOOK
+                            },
+                            Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                val latestSafeItems by rememberUpdatedState(safeItems)
+                val latestOnItemsChange by rememberUpdatedState(onItemsChange)
 
                 visibleItems.filterNot { it.isHidden }.forEach { item ->
                     val isSelected = isEditMode && selectedId == item.id
@@ -575,14 +848,20 @@ fun FreeformRemoteCanvas(
                     val rawWPx = slotWPx.coerceAtLeast(with(density) { 28.dp.toPx() })
                     val finalHPx = desiredHPx.coerceAtLeast(with(density) { 36.dp.toPx() })
 
-                    // Enforce true 1:1 circle aspect ratio for CIRCLE shape centered inside its slot
                     val isCircleSquare = item.shape == RemoteCanvasShape.CIRCLE
+                    val isOvalNarrow = item.shape == RemoteCanvasShape.OVAL &&
+                        abs(rawWPx - finalHPx) < with(density) { 10.dp.toPx() }
                     val renderWPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else rawWPx
-                    val renderHPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else finalHPx
+                    val renderHPx = when {
+                        isCircleSquare -> minOf(rawWPx, finalHPx)
+                        isOvalNarrow -> (finalHPx * 0.78f).coerceAtLeast(with(density) { 34.dp.toPx() })
+                        else -> finalHPx
+                    }
 
                     val baseXPx = (slotXPx + (slotWPx - renderWPx) / 2f)
                         .coerceIn(0f, (totalWidthPx - renderWPx).coerceAtLeast(0f))
-                    val baseYPx = (slotYPx + (slotHPx - renderHPx) / 2f).coerceAtLeast(0f)
+                    val safeSlotHPx = maxOf(slotHPx, renderHPx)
+                    val baseYPx = (slotYPx + (safeSlotHPx - renderHPx) / 2f).coerceAtLeast(0f)
 
                     var liveDx by remember(item.id, item.row, item.col) { mutableFloatStateOf(0f) }
                     var liveDy by remember(item.id, item.row, item.col) { mutableFloatStateOf(0f) }
@@ -601,6 +880,8 @@ fun FreeformRemoteCanvas(
                                         if (!pinching) {
                                             pinching = true
                                             selectedCornerSlot = null
+                                            focusedBarTarget = null
+                                            onSelectedBarTargetChange(null)
                                             selectedId = item.id
                                             draggingId = null
                                             liveDx = 0f
@@ -647,7 +928,11 @@ fun FreeformRemoteCanvas(
                         ) {
                             detectDragGestures(
                                 onDragStart = {
+                                    // Auto-collapse expanded inspector immediately so entire grid stays clear!
+                                    activeTab = null
                                     selectedCornerSlot = null
+                                    focusedBarTarget = null
+                                    onSelectedBarTargetChange(null)
                                     selectedId = item.id
                                     draggingId = item.id
                                     pendingAutoFit = null
@@ -667,12 +952,13 @@ fun FreeformRemoteCanvas(
                                     val targetCol = (centerCol - item.colSpan / 2f)
                                         .roundToInt()
                                         .coerceIn(0, RemoteGridEngine.GRID_COLUMNS - item.colSpan)
-                                    val draggedCenterY = slotYPx + liveDy + slotHPx / 2f
+                                    val draggedCenterY = slotYPx + liveDy + safeSlotHPx / 2f
                                     var bestRow = 0
                                     var bestDist = Float.MAX_VALUE
                                     val maxStartRow = (totalRows - item.rowSpan).coerceAtLeast(0)
                                     for (r in 0..maxStartRow) {
-                                        val rCenter = rowOffsetsPx[r] + rowHeightsPx[r] / 2f
+                                        val endR = (r + item.rowSpan - 1).coerceIn(r, totalRows - 1)
+                                        val rCenter = (rowOffsetsPx[r] + rowOffsetsPx[endR] + rowHeightsPx[endR]) / 2f
                                         val dist = abs(draggedCenterY - rCenter)
                                         if (dist < bestDist) {
                                             bestDist = dist
@@ -739,7 +1025,7 @@ fun FreeformRemoteCanvas(
 
                     Box(
                         modifier = Modifier
-                            .zIndex(if (isDragging) 10f else if (isSelected) 2f else 0f)
+                            .zIndex(if (isDragging) 10f else if (isSelected) 5f else 0f)
                             .offset {
                                 IntOffset(
                                     x = (baseXPx + liveDx).roundToInt(),
@@ -767,10 +1053,20 @@ fun FreeformRemoteCanvas(
                             uiStyle = uiStyle,
                             isEditMode = isEditMode,
                             isSelected = isSelected,
+                            activeTransport = activeTransport,
+                            activeMode = activeMode,
+                            connectionState = connectionState,
+                            bluetoothState = bluetoothState,
+                            hasSavedDevice = hasSavedDevice,
+                            isWifiOnline = isWifiOnline,
                             onTap = {
                                 if (isEditMode) {
                                     selectedCornerSlot = null
+                                    focusedBarTarget = null
+                                    onSelectedBarTargetChange(null)
                                     selectedId = item.id
+                                } else if (RemoteGridEngine.isSplitBarAction(item.action)) {
+                                    onSplitBarAction(item.action)
                                 } else {
                                     onExecuteItem(item)
                                 }
@@ -778,6 +1074,8 @@ fun FreeformRemoteCanvas(
                             onCornerTap = { corner ->
                                 if (isEditMode) {
                                     selectedId = null
+                                    focusedBarTarget = null
+                                    onSelectedBarTargetChange(null)
                                     selectedCornerSlot = corner.slot
                                     activeTab = EditBottomTab.STYLE
                                 } else {
@@ -786,6 +1084,194 @@ fun FreeformRemoteCanvas(
                             },
                             onCommand = onCommand,
                         )
+
+                        // Direct on-button drag-resize handles (Right width, Bottom height, Bottom-Right corner both)
+                        if (isSelected && !isDragging) {
+                            val dpadLike = RemoteGridEngine.isDpadOrPad(item)
+                            val minHDp = if (dpadLike) RemoteGridEngine.MIN_DPAD_HEIGHT_DP else RemoteGridEngine.MIN_BUTTON_HEIGHT_DP
+                            val maxHDp = if (dpadLike) RemoteGridEngine.MAX_DPAD_HEIGHT_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP
+
+                            // Live size readout badge during active drag-resize
+                            val resizeBadge = activeResizeLabel
+                            if (resizeBadge != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .offset(y = (-24).dp)
+                                        .zIndex(14f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colors.surface.copy(alpha = 0.96f))
+                                        .border(1.dp, themeAccent, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = resizeBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = themeAccent,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            // 1. Right-edge Width resize handle
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .offset(x = 6.dp)
+                                    .zIndex(12f)
+                                    .size(width = 24.dp, height = 38.dp)
+                                    .pointerInput(item.id, subColUnitPx) {
+                                        var startWidthPx = 0f
+                                        var accumDx = 0f
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
+                                                startWidthPx = cur.colSpan * subColUnitPx - gapPx
+                                                accumDx = 0f
+                                                activeResizeLabel = "${cur.colSpan}/12 cols"
+                                            },
+                                            onDrag = { change, drag ->
+                                                change.consume()
+                                                accumDx += drag.x
+                                                val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
+                                                    .roundToInt()
+                                                    .coerceIn(RemoteGridEngine.MIN_COL_SPAN, RemoteGridEngine.GRID_COLUMNS)
+                                                val curList = latestSafeItems
+                                                val cur = curList.firstOrNull { it.id == item.id } ?: item
+                                                activeResizeLabel = "$nextColSpan/12 cols"
+                                                if (nextColSpan != cur.colSpan) {
+                                                    latestOnItemsChange(
+                                                        RemoteGridEngine.resizeItemFromHandle(
+                                                            items = curList,
+                                                            itemId = item.id,
+                                                            newColSpan = nextColSpan,
+                                                        ),
+                                                    )
+                                                }
+                                            },
+                                            onDragEnd = { activeResizeLabel = null },
+                                            onDragCancel = { activeResizeLabel = null },
+                                        )
+                                    }
+                                    .testTag("resize_handle_width_${item.id}"),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 6.dp, height = 22.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surface)
+                                        .border(1.5.dp, themeAccent, CircleShape),
+                                )
+                            }
+
+                            // 2. Bottom-edge Height resize handle
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .offset(y = 6.dp)
+                                    .zIndex(12f)
+                                    .size(width = 38.dp, height = 24.dp)
+                                    .pointerInput(item.id, density) {
+                                        var startHDp = item.heightDp
+                                        var accumDy = 0f
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
+                                                startHDp = cur.heightDp
+                                                accumDy = 0f
+                                                activeResizeLabel = "${startHDp.roundToInt()}dp"
+                                            },
+                                            onDrag = { change, drag ->
+                                                change.consume()
+                                                accumDy += drag.y
+                                                val deltaDp = with(density) { accumDy.toDp().value }
+                                                val nextHDp = ((startHDp + deltaDp) / 2f).roundToInt() * 2f
+                                                val clampedH = nextHDp.coerceIn(minHDp, maxHDp)
+                                                val curList = latestSafeItems
+                                                activeResizeLabel = "${clampedH.roundToInt()}dp"
+                                                latestOnItemsChange(
+                                                    RemoteGridEngine.resizeItemFromHandle(
+                                                        items = curList,
+                                                        itemId = item.id,
+                                                        newHeightDp = clampedH,
+                                                    ),
+                                                )
+                                            },
+                                            onDragEnd = { activeResizeLabel = null },
+                                            onDragCancel = { activeResizeLabel = null },
+                                        )
+                                    }
+                                    .testTag("resize_handle_height_${item.id}"),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 22.dp, height = 6.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surface)
+                                        .border(1.5.dp, themeAccent, CircleShape),
+                                )
+                            }
+
+                            // 3. Bottom-Right corner Width + Height resize handle
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .offset(x = 6.dp, y = 6.dp)
+                                    .zIndex(13f)
+                                    .size(26.dp)
+                                    .pointerInput(item.id, subColUnitPx, density) {
+                                        var startWidthPx = 0f
+                                        var startHDp = item.heightDp
+                                        var accumDx = 0f
+                                        var accumDy = 0f
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
+                                                startWidthPx = cur.colSpan * subColUnitPx - gapPx
+                                                startHDp = cur.heightDp
+                                                accumDx = 0f
+                                                accumDy = 0f
+                                                activeResizeLabel = "${cur.colSpan}/12 · ${startHDp.roundToInt()}dp"
+                                            },
+                                            onDrag = { change, drag ->
+                                                change.consume()
+                                                accumDx += drag.x
+                                                accumDy += drag.y
+                                                val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
+                                                    .roundToInt()
+                                                    .coerceIn(RemoteGridEngine.MIN_COL_SPAN, RemoteGridEngine.GRID_COLUMNS)
+                                                val deltaDp = with(density) { accumDy.toDp().value }
+                                                val clampedH = (((startHDp + deltaDp) / 2f).roundToInt() * 2f)
+                                                    .coerceIn(minHDp, maxHDp)
+                                                val curList = latestSafeItems
+                                                activeResizeLabel = "$nextColSpan/12 · ${clampedH.roundToInt()}dp"
+                                                latestOnItemsChange(
+                                                    RemoteGridEngine.resizeItemFromHandle(
+                                                        items = curList,
+                                                        itemId = item.id,
+                                                        newColSpan = nextColSpan,
+                                                        newHeightDp = clampedH,
+                                                    ),
+                                                )
+                                            },
+                                            onDragEnd = { activeResizeLabel = null },
+                                            onDragCancel = { activeResizeLabel = null },
+                                        )
+                                    }
+                                    .testTag("resize_handle_corner_${item.id}"),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .clip(CircleShape)
+                                        .background(themeAccent)
+                                        .border(2.dp, colors.surface, CircleShape),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -810,22 +1296,218 @@ fun FreeformRemoteCanvas(
                     onLongPress = { btn -> onCustomButtonAction(btn, true) },
                 )
             }
+
+            // Render BOTTOM-placed Status / Mode bars cleanly below the grid (when grouped)
+            val showBottomTransport = !transportBarConfig.isSplit &&
+                transportBarContent != null &&
+                transportBarConfig.placement == BarPlacement.BOTTOM &&
+                (transportBarConfig.visible || isEditMode)
+            val showBottomMode = !modeTabBarConfig.isSplit &&
+                modeBarContent != null &&
+                modeTabBarConfig.placement == BarPlacement.BOTTOM &&
+                (modeTabBarConfig.visible || isEditMode)
+
+            if (showBottomTransport && transportBarContent != null) {
+                Spacer(Modifier.height(gapDp))
+                transportBarContent(
+                    isEditMode && focusedBarTarget == "TRANSPORT",
+                    {
+                        selectedId = null
+                        selectedCornerSlot = null
+                        focusedBarTarget = "TRANSPORT"
+                        onSelectedBarTargetChange("TRANSPORT")
+                        activeTab = EditBottomTab.LOOK
+                    },
+                    Modifier.fillMaxWidth(),
+                )
+            }
+            if (showBottomMode && modeBarContent != null) {
+                Spacer(Modifier.height(gapDp))
+                modeBarContent(
+                    isEditMode && focusedBarTarget == "MODE",
+                    {
+                        selectedId = null
+                        selectedCornerSlot = null
+                        focusedBarTarget = "MODE"
+                        onSelectedBarTargetChange("MODE")
+                        activeTab = EditBottomTab.LOOK
+                    },
+                    Modifier.fillMaxWidth(),
+                )
+            }
+
+            val bottomClearanceDp = if (isEditMode && !isDockedTop) {
+                with(density) { inspectorHeightPx.toDp() } + 36.dp
+            } else {
+                16.dp
+            }
+            Spacer(Modifier.height(bottomClearanceDp))
         }
 
-        // Slim overlay bottom bar (collapsed by default — NEVER squishes the grid!)
+        // Movable floating Customize menu (0.96f opaque themed surface, Top/Bottom dockable + vertical drag)
         if (isEditMode) {
+            val edgePadPx = with(density) { 8.dp.toPx() }
+            val maxTravelPx = (viewportHeightPx - inspectorHeightPx - edgePadPx).coerceAtLeast(0f)
+            val clampedOffsetY = if (isDockedTop) {
+                panelDragOffsetY.coerceIn(0f, maxTravelPx)
+            } else {
+                panelDragOffsetY.coerceIn(-maxTravelPx, 0f)
+            }
+            val latestDockPos by rememberUpdatedState(editorPanelDockPosition)
+            val latestViewportH by rememberUpdatedState(viewportHeightPx)
+            val latestInspectorH by rememberUpdatedState(inspectorHeightPx)
+            val latestMaxTravel by rememberUpdatedState(maxTravelPx)
+
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(if (isDockedTop) Alignment.TopCenter else Alignment.BottomCenter)
+                    .zIndex(20f)
+                    .offset { IntOffset(0, clampedOffsetY.roundToInt()) }
                     .fillMaxWidth()
-                    .padding(bottom = 4.dp)
+                    .onSizeChanged { inspectorHeightPx = it.height }
+                    .padding(
+                        top = if (isDockedTop) 4.dp else 0.dp,
+                        bottom = if (isDockedTop) 0.dp else 4.dp,
+                    )
                     .clip(RoundedCornerShape(20.dp))
-                    .background(colors.surface.copy(alpha = (colors.buttonSurface.alpha * 0.78f + 0.18f).coerceIn(0.28f, 0.96f)))
-                    .border(1.dp, themeAccent.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
+                    .background(colors.surface.copy(alpha = 0.96f))
+                    .border(1.dp, themeAccent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("freeform_inspector_bar"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // Draggable grip handle + contextual Bar Split/Group pill + Dock Flip (Top <-> Bottom) button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 34.dp)
+                            .pointerInput(isEditMode) {
+                                detectVerticalDragGestures(
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val next = panelDragOffsetY + dragAmount
+                                        panelDragOffsetY = if (latestDockPos == EditorPanelDockPosition.TOP) {
+                                            next.coerceIn(0f, latestMaxTravel)
+                                        } else {
+                                            next.coerceIn(-latestMaxTravel, 0f)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val vh = latestViewportH.toFloat().coerceAtLeast(1f)
+                                        val ih = latestInspectorH.toFloat()
+                                        val baseTop = if (latestDockPos == EditorPanelDockPosition.TOP) {
+                                            0f
+                                        } else {
+                                            (vh - ih).coerceAtLeast(0f)
+                                        }
+                                        val currentCenterY = (baseTop + panelDragOffsetY + ih / 2f).coerceIn(0f, vh)
+                                        val fraction = currentCenterY / vh
+                                        when {
+                                            fraction < 0.25f -> {
+                                                panelDragOffsetY = 0f
+                                                if (latestDockPos != EditorPanelDockPosition.TOP) {
+                                                    onEditorPanelDockPositionChange(EditorPanelDockPosition.TOP)
+                                                }
+                                            }
+                                            fraction > 0.75f -> {
+                                                panelDragOffsetY = 0f
+                                                if (latestDockPos != EditorPanelDockPosition.BOTTOM) {
+                                                    onEditorPanelDockPositionChange(EditorPanelDockPosition.BOTTOM)
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            .padding(horizontal = 4.dp)
+                            .testTag("edit_panel_drag_handle"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 32.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(colors.textSecondary.copy(alpha = 0.45f)),
+                        )
+                        val barFocusLabel = when {
+                            focusedBarTarget == "TRANSPORT" -> "BT/Wi-Fi Bar"
+                            focusedBarTarget == "MODE" -> "Mode Bar"
+                            selectedItem != null && RemoteGridEngine.isSplitTransportAction(selectedItem.action) ->
+                                "Split BT/Wi-Fi"
+                            selectedItem != null && RemoteGridEngine.isSplitModeAction(selectedItem.action) ->
+                                "Split Mode Tab"
+                            else -> "Customize · ${editorPanelDockPosition.label}"
+                        }
+                        Text(
+                            text = barFocusLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    // 1-tap Split / Group contextual pill right in Edit Mode when a bar or split bar tile is active
+                    if (focusedBarTarget == "TRANSPORT") {
+                        CompactOptionChip(
+                            label = if (transportBarConfig.isSplit) "Regroup Bar" else "Split to Buttons",
+                            selected = transportBarConfig.isSplit,
+                            accent = themeAccent,
+                            onClick = { applyTransportSplit(!transportBarConfig.isSplit) },
+                            modifier = Modifier.testTag("edit_bar_split_toggle_transport"),
+                        )
+                    } else if (focusedBarTarget == "MODE") {
+                        CompactOptionChip(
+                            label = if (modeTabBarConfig.isSplit) "Regroup Bar" else "Split to Buttons",
+                            selected = modeTabBarConfig.isSplit,
+                            accent = themeAccent,
+                            onClick = { applyModeSplit(!modeTabBarConfig.isSplit) },
+                            modifier = Modifier.testTag("edit_bar_split_toggle_mode"),
+                        )
+                    } else if (selectedItem != null && RemoteGridEngine.isSplitTransportAction(selectedItem.action)) {
+                        CompactOptionChip(
+                            label = "Regroup Bar",
+                            selected = false,
+                            accent = themeAccent,
+                            onClick = { applyTransportSplit(false) },
+                            modifier = Modifier.testTag("regroup_selected_bar_button"),
+                        )
+                    } else if (selectedItem != null && RemoteGridEngine.isSplitModeAction(selectedItem.action)) {
+                        CompactOptionChip(
+                            label = "Regroup Bar",
+                            selected = false,
+                            accent = themeAccent,
+                            onClick = { applyModeSplit(false) },
+                            modifier = Modifier.testTag("regroup_selected_bar_button"),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            panelDragOffsetY = 0f
+                            val next = if (isDockedTop) {
+                                EditorPanelDockPosition.BOTTOM
+                            } else {
+                                EditorPanelDockPosition.TOP
+                            }
+                            onEditorPanelDockPositionChange(next)
+                        },
+                        modifier = Modifier.testTag("edit_panel_dock_flip_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapVert,
+                            contentDescription = "Flip editor menu between top and bottom",
+                            tint = themeAccent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 val rowFullPrompt = pendingAutoFit
                 if (rowFullPrompt != null) {
                     Row(
@@ -875,8 +1557,8 @@ fun FreeformRemoteCanvas(
 
                 AnimatedVisibility(
                     visible = activeTab != null,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = fadeIn() + slideInVertically { if (isDockedTop) -it / 2 else it / 2 },
+                    exit = fadeOut() + slideOutVertically { if (isDockedTop) -it / 2 else it / 2 },
                 ) {
                     Column(
                         modifier = Modifier
@@ -1097,24 +1779,6 @@ fun FreeformRemoteCanvas(
                             }
 
                             EditBottomTab.STYLE -> {
-                                // D-Pad Shape Picker (always visible in Style tab!)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    DPadStyle.entries.forEach { style ->
-                                        CompactOptionChip(
-                                            label = style.displayName,
-                                            selected = dPadStyle == style,
-                                            accent = themeAccent,
-                                            onClick = { onSelectDPadStyle(style) },
-                                            modifier = Modifier.testTag("style_dpad_${style.name.lowercase()}"),
-                                        )
-                                    }
-                                }
-
                                 if (selectedCorner != null) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1271,7 +1935,13 @@ fun FreeformRemoteCanvas(
                                                 selected = selectedItem.orientation == orient,
                                                 accent = themeAccent,
                                                 onClick = {
-                                                    onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(orientation = orient) else it })
+                                                    onItemsChange(
+                                                        RemoteGridEngine.setItemOrientation(
+                                                            items = safeItems,
+                                                            itemId = selectedItem.id,
+                                                            targetOrientation = orient,
+                                                        ),
+                                                    )
                                                 },
                                                 modifier = Modifier.testTag("orient_${orient.name.lowercase()}"),
                                             )
@@ -1362,6 +2032,19 @@ fun FreeformRemoteCanvas(
                                         customBackground = customBackground,
                                         onCustomBackgroundChange = onCustomBackgroundChange,
                                         onClearCustomBackground = onClearCustomBackground,
+                                        transportBarConfig = transportBarConfig,
+                                        modeTabBarConfig = modeTabBarConfig,
+                                        showMediaTab = showMediaTab,
+                                        showNumpadTab = showNumpadTab,
+                                        onTransportBarConfigChange = onTransportBarConfigChange,
+                                        onModeTabBarConfigChange = onModeTabBarConfigChange,
+                                        onToggleMediaTab = onToggleMediaTab,
+                                        onToggleNumpadTab = onToggleNumpadTab,
+                                        onResetBars = resetAllBarsAndSplitItems,
+                                        onSplitTransportChange = applyTransportSplit,
+                                        onSplitModeChange = applyModeSplit,
+                                        focusedBarTarget = focusedBarTarget,
+                                        maxCanvasRows = totalRows,
                                     )
                                 }
                             }
@@ -1413,7 +2096,7 @@ fun FreeformRemoteCanvas(
                             modifier = Modifier.testTag("edit_panel_collapse_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                imageVector = if (isDockedTop) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = "Collapse panel",
                                 tint = colors.textSecondary,
                             )
@@ -1435,6 +2118,17 @@ fun FreeformRemoteCanvas(
             customBackground = customBackground,
             onCustomBackgroundChange = onCustomBackgroundChange,
             onClearCustomBackground = onClearCustomBackground,
+            transportBarConfig = transportBarConfig,
+            modeTabBarConfig = modeTabBarConfig,
+            showMediaTab = showMediaTab,
+            showNumpadTab = showNumpadTab,
+            onTransportBarConfigChange = onTransportBarConfigChange,
+            onModeTabBarConfigChange = onModeTabBarConfigChange,
+            onToggleMediaTab = onToggleMediaTab,
+            onToggleNumpadTab = onToggleNumpadTab,
+            onResetBars = resetAllBarsAndSplitItems,
+            onSplitTransportChange = applyTransportSplit,
+            onSplitModeChange = applyModeSplit,
             onDismiss = onDismissModelsSheet,
         )
     }
@@ -1646,6 +2340,12 @@ private fun GridControlTile(
     uiStyle: UiStyle,
     isEditMode: Boolean,
     isSelected: Boolean,
+    activeTransport: RemoteTransport = RemoteTransport.BLUETOOTH,
+    activeMode: RemoteMode = RemoteMode.REMOTE,
+    connectionState: ConnectionState = ConnectionState.Disconnected,
+    bluetoothState: BluetoothHidState = BluetoothHidState(),
+    hasSavedDevice: Boolean = false,
+    isWifiOnline: Boolean = true,
     onTap: () -> Unit,
     onCornerTap: (QuadCornerButton) -> Unit,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
@@ -1654,29 +2354,45 @@ private fun GridControlTile(
     val themeBtn = colors.buttonSurface
     val themeBorder = colors.buttonBorder
     val themeText = colors.textPrimary
+    val isSplitActive = when (item.action) {
+        RemoteGridEngine.BAR_TRANSPORT_BT -> activeTransport == RemoteTransport.BLUETOOTH
+        RemoteGridEngine.BAR_TRANSPORT_WIFI -> activeTransport == RemoteTransport.WIFI
+        RemoteGridEngine.BAR_MODE_REMOTE -> activeMode == RemoteMode.REMOTE
+        RemoteGridEngine.BAR_MODE_KEYS -> activeMode == RemoteMode.KEYBOARD
+        RemoteGridEngine.BAR_MODE_TOUCH -> activeMode == RemoteMode.TOUCHPAD
+        RemoteGridEngine.BAR_MODE_MEDIA -> activeMode == RemoteMode.MEDIA
+        RemoteGridEngine.BAR_MODE_NUMPAD -> activeMode == RemoteMode.NUMPAD
+        else -> false
+    }
     val themeAccent = item.accentColorHex?.let { parseAccentColor(it) } ?: colors.accent
-    val iconColor = item.iconColorHex?.let { parseAccentColor(it) } ?: if (item.accentColorHex != null) themeAccent else themeText
-    val textColor = item.textColorHex?.let { parseAccentColor(it) } ?: themeText
+    val iconColor = item.iconColorHex?.let { parseAccentColor(it) }
+        ?: if (isSplitActive || item.accentColorHex != null) themeAccent else themeText
+    val textColor = item.textColorHex?.let { parseAccentColor(it) }
+        ?: if (isSplitActive) themeAccent else themeText
     val shape = resolveTileShape(item, customization)
     val useLiquidGlass = (uiStyle == UiStyle.LIQUID_GLASS || item.appearance == RemoteCanvasAppearance.LIQUID_GLASS) &&
         item.appearance != RemoteCanvasAppearance.OUTLINE &&
         item.appearance != RemoteCanvasAppearance.MINIMAL
 
-    val bgColor = when (item.appearance) {
-        RemoteCanvasAppearance.LIQUID_GLASS -> themeBtn.copy(alpha = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.96f))
-        RemoteCanvasAppearance.SOLID -> themeBtn.copy(alpha = (themeBtn.alpha * item.opacity).coerceIn(0.20f, 1.0f))
-        RemoteCanvasAppearance.OUTLINE -> Color.Transparent
-        RemoteCanvasAppearance.MINIMAL -> Color.Transparent
+    val bgColor = when {
+        item.appearance == RemoteCanvasAppearance.LIQUID_GLASS ->
+            themeBtn.copy(alpha = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.96f))
+        item.appearance == RemoteCanvasAppearance.SOLID && isSplitActive ->
+            themeAccent.copy(alpha = (0.18f * item.opacity).coerceIn(0.12f, 0.40f))
+        item.appearance == RemoteCanvasAppearance.SOLID ->
+            themeBtn.copy(alpha = (themeBtn.alpha * item.opacity).coerceIn(0.20f, 1.0f))
+        else -> Color.Transparent
     }
     val borderColor = when {
         isSelected -> colors.accent
+        isSplitActive -> themeAccent
         item.appearance == RemoteCanvasAppearance.OUTLINE -> themeAccent.copy(alpha = 0.80f)
         item.appearance == RemoteCanvasAppearance.MINIMAL -> Color.Transparent
         customization.glowIntensity > 0.65f && item.accentColorHex == null ->
             themeAccent.copy(alpha = (0.28f + 0.35f * customization.glowIntensity).coerceIn(0.25f, 0.68f))
         else -> themeBorder
     }
-    val borderWidth = if (isSelected) 2.dp else 1.dp
+    val borderWidth = if (isSelected) 2.dp else if (isSplitActive) 1.5.dp else 1.dp
 
     @Composable
     fun Modifier.tileSurfaceModifier(targetShape: Shape): Modifier = if (useLiquidGlass) {
@@ -1685,8 +2401,12 @@ private fun GridControlTile(
             transparency = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.92f),
             glassBlurDp = customization.glassBlurDp,
             glowIntensity = customization.glowIntensity,
-            tintOverride = item.accentColorHex?.let { parseAccentColor(it).copy(alpha = if (colors.isDark) 0.20f else 0.16f) },
-            borderOverride = if (isSelected) colors.accent else null,
+            tintOverride = when {
+                item.accentColorHex != null -> parseAccentColor(item.accentColorHex).copy(alpha = if (colors.isDark) 0.20f else 0.16f)
+                isSplitActive -> themeAccent.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
+                else -> null
+            },
+            borderOverride = if (isSelected) colors.accent else if (isSplitActive) themeAccent else null,
             accentColor = themeAccent,
             borderWidth = borderWidth,
         )
@@ -1864,7 +2584,120 @@ private fun GridControlTile(
         }
 
         else -> {
-            val effectiveLabelMode = if (!customization.showLabels && item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+            val isSplitTransportTile = RemoteGridEngine.isSplitTransportAction(item.action)
+            val isSplitStatusTile = item.action == RemoteGridEngine.BAR_TRANSPORT_STATUS
+            val splitDotTargetColor: Color? = when (item.action) {
+                RemoteGridEngine.BAR_TRANSPORT_BT -> when (bluetoothState.status) {
+                    BluetoothHidStatus.CONNECTED -> colors.success
+                    BluetoothHidStatus.REGISTERED_DISCONNECTED -> colors.accent
+                    BluetoothHidStatus.REGISTERING,
+                    BluetoothHidStatus.CONNECTING,
+                    BluetoothHidStatus.PERMISSION_REQUIRED,
+                    BluetoothHidStatus.BLUETOOTH_DISABLED -> colors.warning
+                    BluetoothHidStatus.UNSUPPORTED_API,
+                    BluetoothHidStatus.NO_HARDWARE,
+                    BluetoothHidStatus.UNAVAILABLE_OEM,
+                    BluetoothHidStatus.ERROR -> colors.error
+                    else -> colors.textMuted
+                }
+                RemoteGridEngine.BAR_TRANSPORT_WIFI -> when {
+                    !hasSavedDevice -> colors.textMuted
+                    connectionState is ConnectionState.Connected -> colors.success
+                    connectionState is ConnectionState.Connecting -> colors.accent
+                    connectionState is ConnectionState.Reconnecting ||
+                        connectionState is ConnectionState.PairingRequired ||
+                        connectionState is ConnectionState.PairingInProgress -> colors.warning
+                    connectionState is ConnectionState.Failed -> colors.error
+                    else -> colors.textMuted
+                }
+                RemoteGridEngine.BAR_TRANSPORT_STATUS -> if (activeTransport == RemoteTransport.BLUETOOTH) {
+                    when (bluetoothState.status) {
+                        BluetoothHidStatus.CONNECTED -> colors.success
+                        BluetoothHidStatus.REGISTERED_DISCONNECTED -> colors.accent
+                        BluetoothHidStatus.REGISTERING,
+                        BluetoothHidStatus.CONNECTING,
+                        BluetoothHidStatus.PERMISSION_REQUIRED,
+                        BluetoothHidStatus.BLUETOOTH_DISABLED -> colors.warning
+                        BluetoothHidStatus.UNSUPPORTED_API,
+                        BluetoothHidStatus.NO_HARDWARE,
+                        BluetoothHidStatus.UNAVAILABLE_OEM,
+                        BluetoothHidStatus.ERROR -> colors.error
+                        else -> colors.textMuted
+                    }
+                } else {
+                    when {
+                        !hasSavedDevice -> colors.textMuted
+                        connectionState is ConnectionState.Connected -> colors.success
+                        connectionState is ConnectionState.Connecting -> colors.accent
+                        connectionState is ConnectionState.Reconnecting ||
+                            connectionState is ConnectionState.PairingRequired ||
+                            connectionState is ConnectionState.PairingInProgress -> colors.warning
+                        connectionState is ConnectionState.Failed -> colors.error
+                        else -> colors.textMuted
+                    }
+                }
+                else -> null
+            }
+
+            val dynamicLabel = if (isSplitStatusTile) {
+                if (activeTransport == RemoteTransport.BLUETOOTH) {
+                    when {
+                        bluetoothState.isConnected -> "Connected"
+                        bluetoothState.status == BluetoothHidStatus.CONNECTING ||
+                            bluetoothState.status == BluetoothHidStatus.REGISTERING -> "Connecting…"
+                        !bluetoothState.lastHostAddress.isNullOrBlank() &&
+                            bluetoothState.hasPermissions &&
+                            bluetoothState.isBluetoothEnabled &&
+                            bluetoothState.supportsHidApi -> "Connect"
+                        else -> "BT"
+                    }
+                } else {
+                    when {
+                        !hasSavedDevice -> "Setup"
+                        connectionState is ConnectionState.Connected ->
+                            connectionState.latencyMs?.let { "${it}ms" } ?: "Live"
+                        connectionState is ConnectionState.Connecting ||
+                            connectionState is ConnectionState.Reconnecting -> "Connecting…"
+                        connectionState is ConnectionState.Failed -> "Retry"
+                        connectionState is ConnectionState.PairingRequired -> "Code"
+                        connectionState is ConnectionState.PairingInProgress -> "…"
+                        !isWifiOnline -> "Offline"
+                        else -> "Connect"
+                    }
+                }
+            } else {
+                item.label
+            }
+
+            val dotColor by animateColorAsState(
+                targetValue = splitDotTargetColor ?: colors.textMuted,
+                label = "split_bar_dot_anim",
+            )
+            val pulsing = isSplitStatusTile && if (activeTransport == RemoteTransport.BLUETOOTH) {
+                bluetoothState.status == BluetoothHidStatus.REGISTERING ||
+                    bluetoothState.status == BluetoothHidStatus.CONNECTING
+            } else {
+                connectionState is ConnectionState.Connecting ||
+                    connectionState is ConnectionState.Reconnecting ||
+                    connectionState is ConnectionState.PairingInProgress
+            }
+            val dotAlpha = if (pulsing) {
+                val inf = rememberInfiniteTransition(label = "split_bar_pulse")
+                val v by inf.animateFloat(
+                    initialValue = 0.35f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing), RepeatMode.Reverse),
+                    label = "split_bar_pulse_a",
+                )
+                v
+            } else {
+                1f
+            }
+
+            val effectiveLabelMode = if (!customization.showLabels &&
+                !RemoteGridEngine.isSplitBarAction(item.action) &&
+                item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT
+            ) {
                 RemoteCanvasLabelMode.ICON_ONLY
             } else {
                 item.labelMode
@@ -1885,7 +2718,7 @@ private fun GridControlTile(
                 val iconDp = (RemoteGridEngine.computeProportionalIconDp(widthDp, heightDp, item.overallScale) *
                     customization.iconSizeScale).coerceIn(14f, 44f).dp
                 val baseFontSp = RemoteGridEngine.computeProportionalFontSp(widthDp, heightDp, item.overallScale)
-                val fittedFontSp = if (isNarrow && item.label.length >= 6) {
+                val fittedFontSp = if (isNarrow && dynamicLabel.length >= 6) {
                     (baseFontSp * 0.88f).coerceAtLeast(10f).sp
                 } else {
                     baseFontSp.sp
@@ -1900,24 +2733,35 @@ private fun GridControlTile(
                             .fillMaxSize()
                             .padding(horizontal = horizPad, vertical = 2.dp),
                     ) {
-                        if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
+                        if (isSplitTransportTile && splitDotTargetColor != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .alpha(dotAlpha)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                        }
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY && !isSplitStatusTile) {
                             Icon(
                                 imageVector = canvasIconForKey(item.iconKey),
-                                contentDescription = item.label,
+                                contentDescription = dynamicLabel,
                                 tint = iconColor,
                                 modifier = Modifier
                                     .size(iconDp)
                                     .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
                             )
                         }
-                        if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+                        if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT && !isSplitStatusTile) {
                             Spacer(Modifier.height(2.dp))
                         }
-                        if (effectiveLabelMode != RemoteCanvasLabelMode.ICON_ONLY) {
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.ICON_ONLY || isSplitStatusTile) {
                             Text(
-                                text = item.label,
+                                text = dynamicLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
-                                color = textColor,
+                                fontWeight = if (isSplitActive) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSplitStatusTile) dotColor else textColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1931,24 +2775,35 @@ private fun GridControlTile(
                             .fillMaxSize()
                             .padding(horizontal = horizPad),
                     ) {
-                        if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
+                        if (isSplitTransportTile && splitDotTargetColor != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .alpha(dotAlpha)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                            )
+                            Spacer(Modifier.width(if (isNarrow) 3.dp else 5.dp))
+                        }
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY && !isSplitStatusTile) {
                             Icon(
                                 imageVector = canvasIconForKey(item.iconKey),
-                                contentDescription = item.label,
+                                contentDescription = dynamicLabel,
                                 tint = iconColor,
                                 modifier = Modifier
                                     .size(iconDp)
                                     .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
                             )
                         }
-                        if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+                        if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT && !isSplitStatusTile) {
                             Spacer(Modifier.width(iconSpacing))
                         }
-                        if (effectiveLabelMode != RemoteCanvasLabelMode.ICON_ONLY) {
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.ICON_ONLY || isSplitStatusTile) {
                             Text(
-                                text = item.label,
+                                text = dynamicLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
-                                color = textColor,
+                                fontWeight = if (isSplitActive) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSplitStatusTile) dotColor else textColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

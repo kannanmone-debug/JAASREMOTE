@@ -101,11 +101,29 @@ fun RemoteHostScreen(
     }
 
     val selectRemoteModel: (RemoteScreenModel) -> Unit = { model ->
-        val next = RemoteGridEngine.itemsForModel(
+        val s = uiState.settings
+        val isGlass = s.uiStyle == UiStyle.LIQUID_GLASS
+        var next = RemoteGridEngine.itemsForModel(
             model = model,
             installedApps = uiState.allInstalledApps,
-            isGlassStyle = uiState.settings.uiStyle == UiStyle.LIQUID_GLASS,
+            isGlassStyle = isGlass,
         )
+        if (s.modeTabBarConfig.isSplit) {
+            next = RemoteGridEngine.splitModeBarItems(
+                items = next,
+                config = s.modeTabBarConfig,
+                showMediaTab = s.showMediaTab,
+                showNumpadTab = s.showNumpadTab,
+                isGlassStyle = isGlass,
+            )
+        }
+        if (s.transportBarConfig.isSplit) {
+            next = RemoteGridEngine.splitTransportBarItems(
+                items = next,
+                config = s.transportBarConfig,
+                isGlassStyle = isGlass,
+            )
+        }
         draftCanvasItems = next
         viewModel.selectRemoteModel(model)
     }
@@ -260,6 +278,15 @@ fun RemoteHostScreen(
                                 onGridSpacingChange = viewModel::setGridSpacing,
                                 onCustomBackgroundChange = viewModel::setCustomBackground,
                                 onClearCustomBackground = viewModel::clearCustomBackground,
+                                transportBarConfig = uiState.settings.transportBarConfig,
+                                modeTabBarConfig = uiState.settings.modeTabBarConfig,
+                                onTransportBarConfigChange = viewModel::updateTransportBarConfig,
+                                onModeTabBarConfigChange = viewModel::updateModeTabBarConfig,
+                                onToggleMediaTab = viewModel::setShowMediaTab,
+                                onToggleNumpadTab = viewModel::setShowNumpadTab,
+                                onResetBars = viewModel::resetBarsToDefault,
+                                editorPanelDockPosition = uiState.settings.editorPanelDockPosition,
+                                onEditorPanelDockPositionChange = viewModel::setEditorPanelDockPosition,
                                 onFreeformItemsChange = { updated ->
                                     draftCanvasItems = updated
                                     viewModel.saveCanvasLayout(updated)
@@ -322,6 +349,15 @@ fun RemoteHostScreen(
                                 onGridSpacingChange = viewModel::setGridSpacing,
                                 onCustomBackgroundChange = viewModel::setCustomBackground,
                                 onClearCustomBackground = viewModel::clearCustomBackground,
+                                transportBarConfig = uiState.settings.transportBarConfig,
+                                modeTabBarConfig = uiState.settings.modeTabBarConfig,
+                                onTransportBarConfigChange = viewModel::updateTransportBarConfig,
+                                onModeTabBarConfigChange = viewModel::updateModeTabBarConfig,
+                                onToggleMediaTab = viewModel::setShowMediaTab,
+                                onToggleNumpadTab = viewModel::setShowNumpadTab,
+                                onResetBars = viewModel::resetBarsToDefault,
+                                editorPanelDockPosition = uiState.settings.editorPanelDockPosition,
+                                onEditorPanelDockPositionChange = viewModel::setEditorPanelDockPosition,
                                 onFreeformItemsChange = { updated ->
                                     draftCanvasItems = updated
                                     viewModel.saveCanvasLayout(updated)

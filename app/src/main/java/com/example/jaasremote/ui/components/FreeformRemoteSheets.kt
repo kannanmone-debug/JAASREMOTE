@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -56,8 +57,10 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -89,18 +92,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.jaasremote.data.preferences.CustomBackgroundImageHelper
+import com.example.jaasremote.domain.model.BarPlacement
+import com.example.jaasremote.domain.model.BarShapeOption
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.ModeBarSize
+import com.example.jaasremote.domain.model.ModeTabBarConfig
+import com.example.jaasremote.domain.model.ModeTabDisplayStyle
 import com.example.jaasremote.domain.model.PhotoScaleMode
 import com.example.jaasremote.domain.model.RemoteBackgroundMode
+import com.example.jaasremote.domain.model.RemoteCanvasAppearance
 import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCanvasShape
 import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.ThemeCategory
+import com.example.jaasremote.domain.model.TransportBarConfig
+import com.example.jaasremote.domain.model.TransportBarSize
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
@@ -139,6 +150,11 @@ fun canvasIconForKey(iconKey: String): ImageVector = when (iconKey) {
     "media" -> Icons.Rounded.Movie
     "numpad" -> Icons.Rounded.Dialpad
     "macro" -> Icons.Rounded.Bolt
+    "bluetooth" -> Icons.Rounded.Bluetooth
+    "wifi" -> Icons.Rounded.Wifi
+    "status" -> Icons.Rounded.RadioButtonChecked
+    "remote" -> Icons.Rounded.Tv
+    "touch" -> Icons.Rounded.TouchApp
     else -> Icons.Rounded.Tv
 }
 
@@ -156,6 +172,23 @@ fun RemoteModelsAndThemesPicker(
     customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
     onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
     onClearCustomBackground: () -> Unit = {},
+    transportBarConfig: TransportBarConfig = TransportBarConfig(),
+    modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
+    showMediaTab: Boolean = false,
+    showNumpadTab: Boolean = false,
+    onTransportBarConfigChange: (TransportBarConfig) -> Unit = {},
+    onModeTabBarConfigChange: (ModeTabBarConfig) -> Unit = {},
+    onToggleMediaTab: (Boolean) -> Unit = {},
+    onToggleNumpadTab: (Boolean) -> Unit = {},
+    onResetBars: () -> Unit = {},
+    onSplitTransportChange: (Boolean) -> Unit = { split ->
+        onTransportBarConfigChange(transportBarConfig.copy(isSplit = split))
+    },
+    onSplitModeChange: (Boolean) -> Unit = { split ->
+        onModeTabBarConfigChange(modeTabBarConfig.copy(isSplit = split))
+    },
+    focusedBarTarget: String? = null,
+    maxCanvasRows: Int = 8,
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -702,6 +735,416 @@ fun RemoteModelsAndThemesPicker(
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+
+        BarCustomizerSection(
+            transportBarConfig = transportBarConfig,
+            modeTabBarConfig = modeTabBarConfig,
+            showMediaTab = showMediaTab,
+            showNumpadTab = showNumpadTab,
+            onTransportBarConfigChange = onTransportBarConfigChange,
+            onModeTabBarConfigChange = onModeTabBarConfigChange,
+            onToggleMediaTab = onToggleMediaTab,
+            onToggleNumpadTab = onToggleNumpadTab,
+            onResetBars = onResetBars,
+            onSplitTransportChange = onSplitTransportChange,
+            onSplitModeChange = onSplitModeChange,
+            focusedBarTarget = focusedBarTarget,
+            maxCanvasRows = maxCanvasRows,
+        )
+    }
+}
+
+@Composable
+private fun BarCustomizerSection(
+    transportBarConfig: TransportBarConfig,
+    modeTabBarConfig: ModeTabBarConfig,
+    showMediaTab: Boolean,
+    showNumpadTab: Boolean,
+    onTransportBarConfigChange: (TransportBarConfig) -> Unit,
+    onModeTabBarConfigChange: (ModeTabBarConfig) -> Unit,
+    onToggleMediaTab: (Boolean) -> Unit,
+    onToggleNumpadTab: (Boolean) -> Unit,
+    onResetBars: () -> Unit,
+    onSplitTransportChange: (Boolean) -> Unit,
+    onSplitModeChange: (Boolean) -> Unit,
+    focusedBarTarget: String?,
+    maxCanvasRows: Int,
+) {
+    val colors = JaasTheme.colors
+    var editingBar by remember(focusedBarTarget) {
+        mutableStateOf(if (focusedBarTarget == "MODE") "MODE" else "TRANSPORT")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("bar_customizer_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Status & Mode Bars",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textSecondary,
+            )
+            TextButton(
+                onClick = onResetBars,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("reset_bars_button"),
+            ) {
+                Text("Reset Bars", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                "TRANSPORT" to "BT / Wi-Fi Bar",
+                "MODE" to "Remote | Keys | Touch",
+            ).forEach { (key, label) ->
+                val active = editingBar == key
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (active) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+                        .border(1.dp, if (active) colors.accent else colors.buttonBorder, RoundedCornerShape(14.dp))
+                        .clickable { editingBar = key }
+                        .padding(horizontal = 8.dp)
+                        .testTag("bar_selector_${key.lowercase()}"),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) colors.accent else colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (editingBar == "TRANSPORT") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BarOptionPill(
+                    label = "Grouped",
+                    selected = !transportBarConfig.isSplit,
+                    onClick = { if (transportBarConfig.isSplit) onSplitTransportChange(false) },
+                    testTag = "transport_bar_grouped_pill",
+                )
+                BarOptionPill(
+                    label = "Separate Buttons",
+                    selected = transportBarConfig.isSplit,
+                    onClick = { if (!transportBarConfig.isSplit) onSplitTransportChange(true) },
+                    testTag = "transport_bar_split_pill",
+                )
+                BarOptionPill(
+                    label = if (transportBarConfig.visible) "Bar: Shown" else "Bar: Hidden",
+                    selected = transportBarConfig.visible,
+                    onClick = { onTransportBarConfigChange(transportBarConfig.copy(visible = !transportBarConfig.visible)) },
+                    testTag = "transport_bar_visible_toggle",
+                )
+                BarOptionPill(
+                    label = if (transportBarConfig.showLatencyBadge) "Latency/Action: ON" else "Latency/Action: OFF",
+                    selected = transportBarConfig.showLatencyBadge,
+                    onClick = {
+                        onTransportBarConfigChange(
+                            transportBarConfig.copy(showLatencyBadge = !transportBarConfig.showLatencyBadge),
+                        )
+                    },
+                    testTag = "transport_bar_latency_toggle",
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TransportBarSize.entries.forEach { sz ->
+                    BarOptionPill(
+                        label = sz.label,
+                        selected = transportBarConfig.size == sz,
+                        onClick = { onTransportBarConfigChange(transportBarConfig.copy(size = sz)) },
+                        testTag = "transport_bar_size_${sz.name.lowercase()}",
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BarShapeOption.entries.forEach { sh ->
+                    BarOptionPill(
+                        label = sh.label,
+                        selected = transportBarConfig.shape == sh,
+                        onClick = { onTransportBarConfigChange(transportBarConfig.copy(shape = sh)) },
+                        testTag = "transport_bar_shape_${sh.name.lowercase()}",
+                    )
+                }
+                RemoteCanvasAppearance.entries.forEach { app ->
+                    BarOptionPill(
+                        label = app.label,
+                        selected = transportBarConfig.appearance == app,
+                        onClick = { onTransportBarConfigChange(transportBarConfig.copy(appearance = app)) },
+                        testTag = "transport_bar_style_${app.name.lowercase()}",
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BarPlacement.entries.forEach { pos ->
+                    BarOptionPill(
+                        label = pos.label,
+                        selected = transportBarConfig.placement == pos,
+                        onClick = { onTransportBarConfigChange(transportBarConfig.copy(placement = pos)) },
+                        testTag = "transport_bar_pos_${pos.name.lowercase()}",
+                    )
+                }
+                if (transportBarConfig.placement == BarPlacement.MIDDLE) {
+                    val safeMax = maxCanvasRows.coerceAtLeast(1)
+                    BarOptionPill(
+                        label = "Row −",
+                        selected = false,
+                        onClick = {
+                            onTransportBarConfigChange(
+                                transportBarConfig.copy(
+                                    middleRowIndex = (transportBarConfig.middleRowIndex - 1).coerceIn(0, safeMax),
+                                ),
+                            )
+                        },
+                    )
+                    Text(
+                        text = "Row ${transportBarConfig.middleRowIndex + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    BarOptionPill(
+                        label = "Row +",
+                        selected = false,
+                        onClick = {
+                            onTransportBarConfigChange(
+                                transportBarConfig.copy(
+                                    middleRowIndex = (transportBarConfig.middleRowIndex + 1).coerceIn(0, safeMax),
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BarOptionPill(
+                    label = "Grouped",
+                    selected = !modeTabBarConfig.isSplit,
+                    onClick = { if (modeTabBarConfig.isSplit) onSplitModeChange(false) },
+                    testTag = "mode_bar_grouped_pill",
+                )
+                BarOptionPill(
+                    label = "Separate Buttons",
+                    selected = modeTabBarConfig.isSplit,
+                    onClick = { if (!modeTabBarConfig.isSplit) onSplitModeChange(true) },
+                    testTag = "mode_bar_split_pill",
+                )
+                BarOptionPill(
+                    label = if (modeTabBarConfig.visible) "Bar: Shown" else "Bar: Hidden",
+                    selected = modeTabBarConfig.visible,
+                    onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(visible = !modeTabBarConfig.visible)) },
+                    testTag = "mode_bar_visible_toggle",
+                )
+                BarOptionPill(
+                    label = "Remote",
+                    selected = modeTabBarConfig.showRemoteTab,
+                    onClick = {
+                        onModeTabBarConfigChange(modeTabBarConfig.copy(showRemoteTab = !modeTabBarConfig.showRemoteTab))
+                    },
+                    testTag = "mode_tab_toggle_remote",
+                )
+                BarOptionPill(
+                    label = "Keys",
+                    selected = modeTabBarConfig.showKeysTab,
+                    onClick = {
+                        onModeTabBarConfigChange(modeTabBarConfig.copy(showKeysTab = !modeTabBarConfig.showKeysTab))
+                    },
+                    testTag = "mode_tab_toggle_keys",
+                )
+                BarOptionPill(
+                    label = "Touch",
+                    selected = modeTabBarConfig.showTouchTab,
+                    onClick = {
+                        onModeTabBarConfigChange(modeTabBarConfig.copy(showTouchTab = !modeTabBarConfig.showTouchTab))
+                    },
+                    testTag = "mode_tab_toggle_touch",
+                )
+                BarOptionPill(
+                    label = "Media",
+                    selected = showMediaTab,
+                    onClick = { onToggleMediaTab(!showMediaTab) },
+                    testTag = "mode_tab_toggle_media",
+                )
+                BarOptionPill(
+                    label = "123",
+                    selected = showNumpadTab,
+                    onClick = { onToggleNumpadTab(!showNumpadTab) },
+                    testTag = "mode_tab_toggle_numpad",
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ModeTabDisplayStyle.entries.forEach { ds ->
+                    BarOptionPill(
+                        label = ds.label,
+                        selected = modeTabBarConfig.displayStyle == ds,
+                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(displayStyle = ds)) },
+                        testTag = "mode_bar_display_${ds.name.lowercase()}",
+                    )
+                }
+                ModeBarSize.entries.forEach { sz ->
+                    BarOptionPill(
+                        label = "${sz.label} ${sz.heightDp}",
+                        selected = modeTabBarConfig.size == sz,
+                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(size = sz)) },
+                        testTag = "mode_bar_size_${sz.name.lowercase()}",
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BarShapeOption.entries.forEach { sh ->
+                    BarOptionPill(
+                        label = sh.label,
+                        selected = modeTabBarConfig.shape == sh,
+                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(shape = sh)) },
+                        testTag = "mode_bar_shape_${sh.name.lowercase()}",
+                    )
+                }
+                RemoteCanvasAppearance.entries.forEach { app ->
+                    BarOptionPill(
+                        label = app.label,
+                        selected = modeTabBarConfig.appearance == app,
+                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(appearance = app)) },
+                        testTag = "mode_bar_style_${app.name.lowercase()}",
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BarPlacement.entries.forEach { pos ->
+                    BarOptionPill(
+                        label = pos.label,
+                        selected = modeTabBarConfig.placement == pos,
+                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(placement = pos)) },
+                        testTag = "mode_bar_pos_${pos.name.lowercase()}",
+                    )
+                }
+                if (modeTabBarConfig.placement == BarPlacement.MIDDLE) {
+                    val safeMax = maxCanvasRows.coerceAtLeast(1)
+                    BarOptionPill(
+                        label = "Row −",
+                        selected = false,
+                        onClick = {
+                            onModeTabBarConfigChange(
+                                modeTabBarConfig.copy(
+                                    middleRowIndex = (modeTabBarConfig.middleRowIndex - 1).coerceIn(0, safeMax),
+                                ),
+                            )
+                        },
+                    )
+                    Text(
+                        text = "Row ${modeTabBarConfig.middleRowIndex + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    BarOptionPill(
+                        label = "Row +",
+                        selected = false,
+                        onClick = {
+                            onModeTabBarConfigChange(
+                                modeTabBarConfig.copy(
+                                    middleRowIndex = (modeTabBarConfig.middleRowIndex + 1).coerceIn(0, safeMax),
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarOptionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String? = null,
+) {
+    val colors = JaasTheme.colors
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+            .border(1.dp, if (selected) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) colors.accent else colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -904,6 +1347,21 @@ fun RemoteModelsSheet(
     customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
     onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
     onClearCustomBackground: () -> Unit = {},
+    transportBarConfig: TransportBarConfig = TransportBarConfig(),
+    modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
+    showMediaTab: Boolean = false,
+    showNumpadTab: Boolean = false,
+    onTransportBarConfigChange: (TransportBarConfig) -> Unit = {},
+    onModeTabBarConfigChange: (ModeTabBarConfig) -> Unit = {},
+    onToggleMediaTab: (Boolean) -> Unit = {},
+    onToggleNumpadTab: (Boolean) -> Unit = {},
+    onResetBars: () -> Unit = {},
+    onSplitTransportChange: (Boolean) -> Unit = { split ->
+        onTransportBarConfigChange(transportBarConfig.copy(isSplit = split))
+    },
+    onSplitModeChange: (Boolean) -> Unit = { split ->
+        onModeTabBarConfigChange(modeTabBarConfig.copy(isSplit = split))
+    },
     onDismiss: () -> Unit,
 ) {
     val colors = JaasTheme.colors
@@ -943,6 +1401,17 @@ fun RemoteModelsSheet(
                 customBackground = customBackground,
                 onCustomBackgroundChange = onCustomBackgroundChange,
                 onClearCustomBackground = onClearCustomBackground,
+                transportBarConfig = transportBarConfig,
+                modeTabBarConfig = modeTabBarConfig,
+                showMediaTab = showMediaTab,
+                showNumpadTab = showNumpadTab,
+                onTransportBarConfigChange = onTransportBarConfigChange,
+                onModeTabBarConfigChange = onModeTabBarConfigChange,
+                onToggleMediaTab = onToggleMediaTab,
+                onToggleNumpadTab = onToggleNumpadTab,
+                onResetBars = onResetBars,
+                onSplitTransportChange = onSplitTransportChange,
+                onSplitModeChange = onSplitModeChange,
             )
             Spacer(Modifier.height(16.dp))
         }

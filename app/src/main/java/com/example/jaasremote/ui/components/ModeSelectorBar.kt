@@ -2,15 +2,20 @@ package com.example.jaasremote.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dialpad
@@ -18,15 +23,18 @@ import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -38,12 +46,17 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.jaasremote.domain.model.BarShapeOption
+import com.example.jaasremote.domain.model.ModeBarSize
+import com.example.jaasremote.domain.model.ModeTabBarConfig
+import com.example.jaasremote.domain.model.ModeTabDisplayStyle
+import com.example.jaasremote.domain.model.RemoteCanvasAppearance
 import com.example.jaasremote.domain.model.RemoteMode
 import com.example.ui.theme.JaasTheme
 
 /**
- * Compact 5-mode segmented selector shared by Classic (Light/Dark/AMOLED) and Liquid Glass themes.
- * Every tab enforces a minimum 48.dp touch target and concise single-line label.
+ * Compact 5-mode segmented selector shared by Classic and Liquid Glass themes.
+ * Supports configurable visible tabs, display style (Icon+Text / Icon / Text), size, shape, and style.
  */
 @Composable
 fun ModeSelectorBar(
@@ -54,32 +67,100 @@ fun ModeSelectorBar(
     modifier: Modifier = Modifier,
     showMediaTab: Boolean = false,
     showNumpadTab: Boolean = false,
+    config: ModeTabBarConfig = ModeTabBarConfig(),
+    isEditMode: Boolean = false,
+    isSelected: Boolean = false,
+    onEditTap: (() -> Unit)? = null,
 ) {
-    val visibleModes = remember(showMediaTab, showNumpadTab) {
-        RemoteMode.visibleModes(showMediaTab = showMediaTab, showNumpadTab = showNumpadTab)
+    if (!config.visible && !isEditMode) return
+
+    val visibleModes = remember(
+        config.showRemoteTab,
+        config.showKeysTab,
+        config.showTouchTab,
+        showMediaTab,
+        showNumpadTab,
+    ) {
+        RemoteMode.visibleModes(
+            showRemoteTab = config.showRemoteTab,
+            showKeysTab = config.showKeysTab,
+            showTouchTab = config.showTouchTab,
+            showMediaTab = showMediaTab,
+            showNumpadTab = showNumpadTab,
+        )
     }
     val view = LocalView.current
     val colors = JaasTheme.colors
-    val shape = RoundedCornerShape(26.dp)
+    val shape = when (config.shape) {
+        BarShapeOption.PILL -> RoundedCornerShape(26.dp)
+        BarShapeOption.ROUNDED -> RoundedCornerShape(14.dp)
+        BarShapeOption.SQUARE -> RoundedCornerShape(6.dp)
+    }
+    val innerTabShape = when (config.shape) {
+        BarShapeOption.PILL -> RoundedCornerShape(20.dp)
+        BarShapeOption.ROUNDED -> RoundedCornerShape(11.dp)
+        BarShapeOption.SQUARE -> RoundedCornerShape(4.dp)
+    }
+    val tabMinHeight = when (config.size) {
+        ModeBarSize.SLIM -> 40.dp
+        ModeBarSize.NORMAL -> 48.dp
+        ModeBarSize.LARGE -> 54.dp
+    }
+    val effectiveStyle = surfaceStyle.copy(
+        isGlass = config.appearance == RemoteCanvasAppearance.LIQUID_GLASS ||
+            (config.appearance == RemoteCanvasAppearance.SOLID && surfaceStyle.isGlass),
+    )
 
-    AdaptiveSurfaceBox(
-        surfaceStyle = surfaceStyle,
-        shape = shape,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("mode_selector_bar"),
-    ) {
+    if (!config.visible && isEditMode) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .alpha(0.65f)
+                .clip(shape)
+                .background(colors.buttonSurface.copy(alpha = 0.35f))
+                .border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) colors.accent else colors.buttonBorder,
+                    shape = shape,
+                )
+                .clickable { onEditTap?.invoke() }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("mode_selector_bar"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VisibilityOff,
+                contentDescription = "Mode bar hidden",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Mode Tabs Bar (Hidden) — Tap to show",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+
+    @Composable
+    fun TabsRow() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 3.dp),
+                .padding(horizontal = 4.dp, vertical = if (config.size == ModeBarSize.SLIM) 2.dp else 3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             visibleModes.forEach { mode ->
-                val isSelected = mode == activeMode
+                val tabSelected = mode == activeMode
                 val bgColor by animateColorAsState(
-                    targetValue = if (isSelected) {
+                    targetValue = if (tabSelected) {
                         if (colors.isDark) colors.accent.copy(alpha = 0.20f) else colors.accentContainer
                     } else {
                         Color.Transparent
@@ -87,50 +168,139 @@ fun ModeSelectorBar(
                     label = "mode_pill_bg_${mode.name}",
                 )
                 val fgColor by animateColorAsState(
-                    targetValue = if (isSelected) colors.accent else colors.textSecondary,
+                    targetValue = if (tabSelected) colors.accent else colors.textSecondary,
                     label = "mode_pill_fg_${mode.name}",
                 )
                 val interactionSource = remember { MutableInteractionSource() }
+                val iconTint = if (tabSelected) colors.accent else colors.textPrimary.copy(alpha = 0.78f)
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(bgColor)
-                        .semantics {
-                            role = Role.Tab
-                            selected = isSelected
+                val itemMod = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .defaultMinSize(minWidth = 48.dp, minHeight = tabMinHeight)
+                    .clip(innerTabShape)
+                    .background(bgColor)
+                    .semantics {
+                        role = Role.Tab
+                        selected = tabSelected
+                    }
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(bounded = true, color = colors.accent),
+                        role = Role.Tab,
+                    ) {
+                        if (isEditMode && onEditTap != null) {
+                            onEditTap()
+                        } else if (!tabSelected) {
+                            performSafeHaptic(view, vibrationEnabled, strong = false)
+                            onSelectMode(mode)
                         }
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = ripple(bounded = true, color = colors.accent),
-                            role = Role.Tab,
-                        ) {
-                            if (!isSelected) {
-                                performSafeHaptic(view, vibrationEnabled, strong = false)
-                                onSelectMode(mode)
-                            }
+                    }
+                    .padding(horizontal = 6.dp, vertical = if (config.size == ModeBarSize.SLIM) 2.dp else 4.dp)
+                    .testTag("mode_tab_${mode.name.lowercase()}")
+
+                if (config.size == ModeBarSize.SLIM && config.displayStyle == ModeTabDisplayStyle.ICON_AND_TEXT) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = itemMod,
+                    ) {
+                        Icon(
+                            imageVector = modeIcon(mode),
+                            contentDescription = mode.label,
+                            tint = iconTint,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = mode.shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fgColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = itemMod,
+                    ) {
+                        if (config.displayStyle != ModeTabDisplayStyle.TEXT_ONLY) {
+                            Icon(
+                                imageVector = modeIcon(mode),
+                                contentDescription = mode.label,
+                                tint = iconTint,
+                                modifier = Modifier.size(if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY) 20.dp else 17.dp),
+                            )
                         }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                        .testTag("mode_tab_${mode.name.lowercase()}"),
-                ) {
-                    Icon(
-                        imageVector = modeIcon(mode),
-                        contentDescription = mode.label,
-                        tint = if (isSelected) colors.accent else colors.textPrimary.copy(alpha = 0.78f),
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Text(
-                        text = mode.shortLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fgColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                        if (config.displayStyle != ModeTabDisplayStyle.ICON_ONLY) {
+                            Text(
+                                text = mode.shortLabel,
+                                style = if (config.size == ModeBarSize.LARGE) {
+                                    MaterialTheme.typography.labelMedium
+                                } else {
+                                    MaterialTheme.typography.labelSmall
+                                },
+                                color = fgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+
+    val outerMod = modifier
+        .fillMaxWidth()
+        .then(
+            if (isEditMode && onEditTap != null) {
+                Modifier.border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) colors.accent else colors.accent.copy(alpha = 0.35f),
+                    shape = shape,
+                )
+            } else {
+                Modifier
+            },
+        )
+        .testTag("mode_selector_bar")
+
+    when (config.appearance) {
+        RemoteCanvasAppearance.OUTLINE -> {
+            Box(
+                modifier = outerMod
+                    .clip(shape)
+                    .background(Color.Transparent)
+                    .border(1.2.dp, colors.accent.copy(alpha = 0.65f), shape)
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
+            ) {
+                TabsRow()
+            }
+        }
+        RemoteCanvasAppearance.MINIMAL -> {
+            Box(
+                modifier = outerMod
+                    .clip(shape)
+                    .background(Color.Transparent)
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
+            ) {
+                TabsRow()
+            }
+        }
+        RemoteCanvasAppearance.SOLID,
+        RemoteCanvasAppearance.LIQUID_GLASS -> {
+            AdaptiveSurfaceBox(
+                surfaceStyle = effectiveStyle,
+                shape = shape,
+                borderColorOverride = if (isEditMode && isSelected) colors.accent else null,
+                modifier = outerMod.then(
+                    if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier,
+                ),
+            ) {
+                TabsRow()
             }
         }
     }

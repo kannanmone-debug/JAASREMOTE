@@ -17,11 +17,13 @@ import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.DiscoveredDevice
+import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.HidKeyModifier
 import com.example.jaasremote.domain.model.HidMouseButton
 import com.example.jaasremote.domain.model.ImeSessionState
 import com.example.jaasremote.domain.model.KeyAction
+import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.RemoteCanvasItem
@@ -29,6 +31,7 @@ import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
 import kotlinx.coroutines.flow.Flow
@@ -198,4 +201,8 @@ class TvRepository @Inject constructor(
     suspend fun setGridSpacing(preset: GridSpacingPreset) = preferencesStore.setGridSpacing(preset)
     suspend fun setCustomBackground(config: CustomBackgroundConfig) = preferencesStore.setCustomBackground(config)
     suspend fun clearCustomBackground() = preferencesStore.clearCustomBackground()
+    suspend fun setTransportBarConfig(config: TransportBarConfig) = preferencesStore.setTransportBarConfig(config)
+    suspend fun setModeTabBarConfig(config: ModeTabBarConfig) = preferencesStore.setModeTabBarConfig(config)
+    suspend fun setEditorPanelDockPosition(position: EditorPanelDockPosition) = preferencesStore.setEditorPanelDockPosition(position)
+    suspend fun resetBarsToDefault() = preferencesStore.resetBarsToDefault()
 }

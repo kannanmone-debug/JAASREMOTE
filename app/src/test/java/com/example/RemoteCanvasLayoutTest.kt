@@ -7,11 +7,18 @@ import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
 import com.example.jaasremote.data.preferences.CustomBackgroundImageHelper
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
+import com.example.jaasremote.domain.model.BarPlacement
+import com.example.jaasremote.domain.model.BarShapeOption
 import com.example.jaasremote.domain.model.CustomBackgroundCodec
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.ModeBarSize
+import com.example.jaasremote.domain.model.ModeTabBarCodec
+import com.example.jaasremote.domain.model.ModeTabBarConfig
+import com.example.jaasremote.domain.model.ModeTabDisplayStyle
 import com.example.jaasremote.domain.model.PhotoScaleMode
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuadCornerCodec
@@ -27,6 +34,9 @@ import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.ThemeCategory
+import com.example.jaasremote.domain.model.TransportBarCodec
+import com.example.jaasremote.domain.model.TransportBarConfig
+import com.example.jaasremote.domain.model.TransportBarSize
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.resolveEffectiveRemoteDark
 import kotlinx.coroutines.flow.first
@@ -692,5 +702,192 @@ class RemoteCanvasLayoutTest {
         assertEquals(0, reset.photoRotationDeg)
         assertEquals(PhotoScaleMode.CROP, reset.photoScaleMode)
         assertEquals(1.0f, reset.photoZoom, 0.001f)
+    }
+
+    @Test
+    fun `moving dpad to top or moving home onto dpad preserves row bands without slicing or overlap`() {
+        val classic = RemoteGridEngine.itemsForModel(RemoteScreenModel.CLASSIC_TV)
+        val dpad = classic.first { it.action == RemoteGridEngine.NAV_DPAD }
+        val home = classic.first { it.action == "CMD:HOME" }
+
+        // Move D-Pad straight to top row (row = 0)
+        val dpadAtTop = RemoteGridEngine.moveOrInsert(
+            items = classic,
+            itemId = dpad.id,
+            targetRow = 0,
+            targetCol = 0,
+        )
+        assertFalse("D-Pad moved to row 0 must have zero overlaps", RemoteGridEngine.hasAnyOverlap(dpadAtTop))
+        val movedDpad = dpadAtTop.first { it.id == dpad.id }
+        assertEquals(0, movedDpad.row)
+        assertTrue(dpadAtTop.all { it.row >= 0 })
+        val rowHeightsTop = RemoteGridEngine.computeRowHeightsDp(dpadAtTop, gapDp = 8f)
+        assertTrue(rowHeightsTop.all { it >= RemoteGridEngine.MIN_BUTTON_HEIGHT_DP })
+
+        // Move Home onto upper half of D-Pad (must insert cleanly ABOVE D-Pad)
+        val homeAboveDpad = RemoteGridEngine.moveOrInsert(
+            items = classic,
+            itemId = home.id,
+            targetRow = dpad.row,
+            targetCol = home.col,
+            pointerCenterCol = home.col + home.colSpan / 2f,
+        )
+        assertFalse("Home inserted above D-Pad must have zero overlaps", RemoteGridEngine.hasAnyOverlap(homeAboveDpad))
+        val nextHome = homeAboveDpad.first { it.id == home.id }
+        val nextDpad = homeAboveDpad.first { it.id == dpad.id }
+        assertTrue("Home row must be strictly above D-Pad", nextHome.row + nextHome.rowSpan <= nextDpad.row)
+    }
+
+    @Test
+    fun `orientation toggle swaps footprint and drag resize handle clamps cleanly`() {
+        val classic = RemoteGridEngine.itemsForModel(RemoteScreenModel.CLASSIC_TV)
+        val vol = classic.first { it.action == RemoteGridEngine.NAV_VOL_ROCKER }
+        assertEquals(RemoteButtonOrientation.HORIZONTAL, vol.orientation)
+
+        val verticalGrid = RemoteGridEngine.setItemOrientation(
+            items = classic,
+            itemId = vol.id,
+            targetOrientation = RemoteButtonOrientation.VERTICAL,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(verticalGrid))
+        val verticalVol = verticalGrid.first { it.id == vol.id }
+        assertEquals(RemoteButtonOrientation.VERTICAL, verticalVol.orientation)
+        assertTrue("Vertical rocker colSpan should narrow (<=3)", verticalVol.colSpan <= 3)
+        assertTrue("Vertical rocker rowSpan should expand (>=2)", verticalVol.rowSpan >= 2)
+
+        val restoredGrid = RemoteGridEngine.setItemOrientation(
+            items = verticalGrid,
+            itemId = vol.id,
+            targetOrientation = RemoteButtonOrientation.HORIZONTAL,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(restoredGrid))
+        val horizVol = restoredGrid.first { it.id == vol.id }
+        assertEquals(RemoteButtonOrientation.HORIZONTAL, horizVol.orientation)
+        assertEquals(1, horizVol.rowSpan)
+        assertTrue("Horizontal rocker colSpan should widen (>=4)", horizVol.colSpan >= 4)
+
+        val home = restoredGrid.first { it.action == "CMD:HOME" }
+        val resizedHome = RemoteGridEngine.resizeItemFromHandle(
+            items = restoredGrid,
+            itemId = home.id,
+            newColSpan = 1, // clamped to MIN_COL_SPAN (2)
+            newHeightDp = 98f,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(resizedHome))
+        val hAfter = resizedHome.first { it.id == home.id }
+        assertEquals(RemoteGridEngine.MIN_COL_SPAN, hAfter.colSpan)
+        assertEquals(98f, hAfter.heightDp, 0.01f)
+        assertEquals(2, hAfter.rowSpan)
+    }
+
+    @Test
+    fun `transport and mode bar codecs and preferences persist and reset cleanly`() = runBlocking {
+        val transportCustom = TransportBarConfig(
+            visible = false,
+            showLatencyBadge = false,
+            size = TransportBarSize.COMPACT_DOTS,
+            shape = BarShapeOption.SQUARE,
+            appearance = RemoteCanvasAppearance.OUTLINE,
+            placement = BarPlacement.MIDDLE,
+            middleRowIndex = 4,
+        )
+        val modeCustom = ModeTabBarConfig(
+            visible = true,
+            showRemoteTab = true,
+            showKeysTab = false,
+            showTouchTab = true,
+            displayStyle = ModeTabDisplayStyle.ICON_ONLY,
+            size = ModeBarSize.SLIM,
+            shape = BarShapeOption.ROUNDED,
+            appearance = RemoteCanvasAppearance.LIQUID_GLASS,
+            placement = BarPlacement.BOTTOM,
+            middleRowIndex = 1,
+        )
+
+        assertEquals(transportCustom, TransportBarCodec.decode(TransportBarCodec.encode(transportCustom)))
+        assertEquals(modeCustom, ModeTabBarCodec.decode(ModeTabBarCodec.encode(modeCustom)))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = JaasPreferencesStore(context)
+        store.setTransportBarConfig(transportCustom)
+        store.setModeTabBarConfig(modeCustom)
+
+        val loaded = store.settingsFlow.first()
+        assertEquals(transportCustom, loaded.transportBarConfig)
+        assertEquals(modeCustom, loaded.modeTabBarConfig)
+
+        store.resetBarsToDefault()
+        val afterReset = store.settingsFlow.first()
+        assertEquals(TransportBarConfig(), afterReset.transportBarConfig)
+        assertEquals(ModeTabBarConfig(), afterReset.modeTabBarConfig)
+        assertFalse(afterReset.showMediaTab)
+        assertFalse(afterReset.showNumpadTab)
+    }
+
+    @Test
+    fun `split and regroup transport and mode bars create valid non-overlapping 12-col buttons and persist dock`() = runBlocking {
+        val base = RemoteGridEngine.itemsForModel(RemoteScreenModel.CLASSIC_TV)
+        val baseMaxRow = RemoteGridEngine.maxRowCount(base)
+
+        // 1. Split Transport bar (3 items: BT, Wi-Fi, Status) at TOP -> row 0, remaining items shift +1
+        val tCfg = TransportBarConfig(showLatencyBadge = true, placement = BarPlacement.TOP, isSplit = true)
+        val withSplitTransport = RemoteGridEngine.splitTransportBarItems(base, tCfg)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(withSplitTransport))
+        val tItems = withSplitTransport.filter { RemoteGridEngine.isSplitTransportAction(it.action) }
+        assertEquals(3, tItems.size)
+        assertTrue(tItems.all { it.row == 0 && it.colSpan == 4 })
+        assertEquals(baseMaxRow + 1, RemoteGridEngine.maxRowCount(withSplitTransport))
+
+        // 2. Split Mode bar (5 tabs with Media + 123 enabled) at TOP -> row 1 right under Transport
+        val mCfg = ModeTabBarConfig(placement = BarPlacement.TOP, isSplit = true)
+        val withBothSplit = RemoteGridEngine.splitModeBarItems(
+            items = withSplitTransport,
+            config = mCfg,
+            showMediaTab = true,
+            showNumpadTab = true,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(withBothSplit))
+        val mItems = withBothSplit.filter { RemoteGridEngine.isSplitModeAction(it.action) }
+        assertEquals(5, mItems.size)
+        assertTrue(mItems.all { it.row == 1 && it.colSpan >= RemoteGridEngine.MIN_COL_SPAN })
+        assertEquals(12, mItems.sumOf { it.colSpan })
+        assertEquals(baseMaxRow + 2, RemoteGridEngine.maxRowCount(withBothSplit))
+
+        // 3. Split Transport without latency badge -> 2 x 6-col items
+        val noLatencySplit = RemoteGridEngine.splitTransportBarItems(
+            base,
+            TransportBarConfig(showLatencyBadge = false, placement = BarPlacement.BOTTOM, isSplit = true),
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(noLatencySplit))
+        val twoItems = noLatencySplit.filter { RemoteGridEngine.isSplitTransportAction(it.action) }
+        assertEquals(2, twoItems.size)
+        assertTrue(twoItems.all { it.colSpan == 6 && it.row == baseMaxRow })
+
+        // 4. Regroup both restores exact row count and removes BAR:* actions cleanly
+        val regroupedT = RemoteGridEngine.regroupTransportBarItems(withBothSplit)
+        val regroupedAll = RemoteGridEngine.regroupModeBarItems(regroupedT)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(regroupedAll))
+        assertFalse(regroupedAll.any { RemoteGridEngine.isSplitBarAction(it.action) })
+        assertEquals(baseMaxRow, RemoteGridEngine.maxRowCount(regroupedAll))
+
+        // 5. Codec + DataStore persistence for isSplit and EditorPanelDockPosition
+        assertEquals(tCfg, TransportBarCodec.decode(TransportBarCodec.encode(tCfg)))
+        assertEquals(mCfg, ModeTabBarCodec.decode(ModeTabBarCodec.encode(mCfg)))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = JaasPreferencesStore(context)
+        assertEquals(EditorPanelDockPosition.BOTTOM, store.settingsFlow.first().editorPanelDockPosition)
+
+        store.setTransportBarConfig(tCfg)
+        store.setModeTabBarConfig(mCfg)
+        store.setEditorPanelDockPosition(EditorPanelDockPosition.TOP)
+
+        val saved = store.settingsFlow.first()
+        assertTrue(saved.transportBarConfig.isSplit)
+        assertTrue(saved.modeTabBarConfig.isSplit)
+        assertEquals(EditorPanelDockPosition.TOP, saved.editorPanelDockPosition)
+
+        store.setEditorPanelDockPosition(EditorPanelDockPosition.BOTTOM)
+        assertEquals(EditorPanelDockPosition.BOTTOM, store.settingsFlow.first().editorPanelDockPosition)
     }
 }

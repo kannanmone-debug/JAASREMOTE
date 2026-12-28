@@ -29,6 +29,7 @@ import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.InputStudioProfile
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
@@ -40,6 +41,7 @@ import com.example.jaasremote.domain.model.RemoteProfile
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
@@ -154,6 +156,9 @@ class RemoteViewModel @Inject constructor(
     ) { state, extras ->
         val safeMode = RemoteMode.resolveVisibleMode(
             mode = extras.activeMode,
+            showRemoteTab = state.settings.modeTabBarConfig.showRemoteTab,
+            showKeysTab = state.settings.modeTabBarConfig.showKeysTab,
+            showTouchTab = state.settings.modeTabBarConfig.showTouchTab,
             showMediaTab = state.settings.showMediaTab,
             showNumpadTab = state.settings.showNumpadTab,
         )
@@ -239,11 +244,14 @@ class RemoteViewModel @Inject constructor(
                     if (!anyConnected) cancelActiveMacro()
                 }
         }
-        // Fall back cleanly to Remote if Media or Numpad tab is hidden while active.
+        // Fall back cleanly if any tab is hidden while active.
         viewModelScope.launch {
             repository.settings.collect { settings ->
                 val resolved = RemoteMode.resolveVisibleMode(
                     mode = _activeMode.value,
+                    showRemoteTab = settings.modeTabBarConfig.showRemoteTab,
+                    showKeysTab = settings.modeTabBarConfig.showKeysTab,
+                    showTouchTab = settings.modeTabBarConfig.showTouchTab,
                     showMediaTab = settings.showMediaTab,
                     showNumpadTab = settings.showNumpadTab,
                 )
@@ -660,12 +668,29 @@ class RemoteViewModel @Inject constructor(
 
     fun selectRemoteModel(model: RemoteScreenModel) {
         viewModelScope.launch {
-            val isGlass = uiState.value.settings.uiStyle == UiStyle.LIQUID_GLASS
-            val modelItems = RemoteGridEngine.itemsForModel(
+            val s = uiState.value.settings
+            val isGlass = s.uiStyle == UiStyle.LIQUID_GLASS
+            var modelItems = RemoteGridEngine.itemsForModel(
                 model = model,
                 installedApps = uiState.value.allInstalledApps,
                 isGlassStyle = isGlass,
             )
+            if (s.modeTabBarConfig.isSplit) {
+                modelItems = RemoteGridEngine.splitModeBarItems(
+                    items = modelItems,
+                    config = s.modeTabBarConfig,
+                    showMediaTab = s.showMediaTab,
+                    showNumpadTab = s.showNumpadTab,
+                    isGlassStyle = isGlass,
+                )
+            }
+            if (s.transportBarConfig.isSplit) {
+                modelItems = RemoteGridEngine.splitTransportBarItems(
+                    items = modelItems,
+                    config = s.transportBarConfig,
+                    isGlassStyle = isGlass,
+                )
+            }
             repository.setRemoteScreenModel(model)
             repository.saveRemoteCanvasLayout(modelItems)
         }
@@ -707,12 +732,49 @@ class RemoteViewModel @Inject constructor(
         }
     }
 
+    fun updateTransportBarConfig(config: TransportBarConfig) {
+        viewModelScope.launch {
+            repository.setTransportBarConfig(config.clamped())
+        }
+    }
+
+    fun updateModeTabBarConfig(config: ModeTabBarConfig) {
+        viewModelScope.launch {
+            repository.setModeTabBarConfig(config.clamped())
+        }
+    }
+
+    fun setShowMediaTab(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setShowMediaTab(enabled)
+        }
+    }
+
+    fun setShowNumpadTab(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setShowNumpadTab(enabled)
+        }
+    }
+
+    fun setEditorPanelDockPosition(position: com.example.jaasremote.domain.model.EditorPanelDockPosition) {
+        viewModelScope.launch {
+            repository.setEditorPanelDockPosition(position)
+        }
+    }
+
+    fun resetBarsToDefault() {
+        viewModelScope.launch {
+            repository.resetBarsToDefault()
+        }
+    }
+
     fun resetCanvasLayout() {
         viewModelScope.launch {
             repository.setRemoteScreenModel(RemoteScreenModel.CLASSIC_TV)
             repository.setDPadStyle(DPadStyle.CLASSIC_CIRCLE)
             repository.setQuadCornerButtons(QuadCornerButton.defaults())
             repository.setGridSpacing(GridSpacingPreset.NORMAL)
+            repository.resetBarsToDefault()
             repository.clearRemoteCanvasLayout()
         }
     }

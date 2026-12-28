@@ -414,3 +414,190 @@ fun parseAccentColor(hex: String?, fallback: Color = Color(0xFF22D3EE)): Color {
         Color(android.graphics.Color.parseColor(hex.trim()))
     }.getOrDefault(fallback)
 }
+
+/** Vertical placement for the BT/Wi-Fi Status Bar and Remote/Keys/Touch Tab Bar. */
+enum class BarPlacement(val label: String) {
+    TOP("Top"),
+    MIDDLE("Canvas Row"),
+    BOTTOM("Bottom");
+
+    companion object {
+        fun fromStored(raw: String?): BarPlacement =
+            if (raw.isNullOrBlank()) TOP
+            else runCatching { valueOf(raw) }.getOrDefault(TOP)
+    }
+}
+
+enum class TransportBarSize(val label: String, val heightDp: Int) {
+    SLIM("Slim", 36),
+    NORMAL("Normal", 44),
+    COMPACT_DOTS("Compact Dots", 36);
+
+    companion object {
+        fun fromStored(raw: String?): TransportBarSize =
+            if (raw.isNullOrBlank()) NORMAL
+            else runCatching { valueOf(raw) }.getOrDefault(NORMAL)
+    }
+}
+
+enum class ModeBarSize(val label: String, val heightDp: Int) {
+    SLIM("Slim", 40),
+    NORMAL("Normal", 48),
+    LARGE("Large", 54);
+
+    companion object {
+        fun fromStored(raw: String?): ModeBarSize =
+            if (raw.isNullOrBlank()) NORMAL
+            else runCatching { valueOf(raw) }.getOrDefault(NORMAL)
+    }
+}
+
+enum class BarShapeOption(val label: String, val cornerDp: Int) {
+    PILL("Pill", 50),
+    ROUNDED("Rounded", 16),
+    SQUARE("Square", 6);
+
+    companion object {
+        fun fromStored(raw: String?): BarShapeOption =
+            if (raw.isNullOrBlank()) PILL
+            else runCatching { valueOf(raw) }.getOrDefault(PILL)
+    }
+}
+
+enum class ModeTabDisplayStyle(val label: String) {
+    ICON_AND_TEXT("Icon + Text"),
+    ICON_ONLY("Icon"),
+    TEXT_ONLY("Text");
+
+    companion object {
+        fun fromStored(raw: String?): ModeTabDisplayStyle =
+            if (raw.isNullOrBlank()) ICON_AND_TEXT
+            else runCatching { valueOf(raw) }.getOrDefault(ICON_AND_TEXT)
+    }
+}
+
+enum class EditorPanelDockPosition(val label: String) {
+    TOP("Top"),
+    BOTTOM("Bottom");
+
+    companion object {
+        fun fromStored(raw: String?): EditorPanelDockPosition =
+            if (raw.isNullOrBlank()) BOTTOM
+            else runCatching { valueOf(raw) }.getOrDefault(BOTTOM)
+    }
+}
+
+/** Customization state for the BT / Wi-Fi / Latency Status Bar. */
+data class TransportBarConfig(
+    val visible: Boolean = true,
+    val showLatencyBadge: Boolean = true,
+    val size: TransportBarSize = TransportBarSize.NORMAL,
+    val shape: BarShapeOption = BarShapeOption.PILL,
+    val appearance: RemoteCanvasAppearance = RemoteCanvasAppearance.SOLID,
+    val placement: BarPlacement = BarPlacement.TOP,
+    val middleRowIndex: Int = 2,
+    val isSplit: Boolean = false,
+) {
+    fun clamped(): TransportBarConfig = copy(
+        middleRowIndex = middleRowIndex.coerceIn(0, 20),
+    )
+}
+
+/** Customization state for the Remote | Keys | Touch (+ optional Media | 123) Tab Bar. */
+data class ModeTabBarConfig(
+    val visible: Boolean = true,
+    val showRemoteTab: Boolean = true,
+    val showKeysTab: Boolean = true,
+    val showTouchTab: Boolean = true,
+    val displayStyle: ModeTabDisplayStyle = ModeTabDisplayStyle.ICON_AND_TEXT,
+    val size: ModeBarSize = ModeBarSize.NORMAL,
+    val shape: BarShapeOption = BarShapeOption.PILL,
+    val appearance: RemoteCanvasAppearance = RemoteCanvasAppearance.SOLID,
+    val placement: BarPlacement = BarPlacement.TOP,
+    val middleRowIndex: Int = 2,
+    val isSplit: Boolean = false,
+) {
+    fun clamped(): ModeTabBarConfig {
+        val safeRemote = showRemoteTab || (!showKeysTab && !showTouchTab)
+        return copy(
+            showRemoteTab = safeRemote,
+            middleRowIndex = middleRowIndex.coerceIn(0, 20),
+        )
+    }
+}
+
+object TransportBarCodec {
+    fun encode(config: TransportBarConfig): String {
+        val c = config.clamped()
+        return org.json.JSONObject().apply {
+            put("visible", c.visible)
+            put("latency", c.showLatencyBadge)
+            put("size", c.size.name)
+            put("shape", c.shape.name)
+            put("appearance", c.appearance.name)
+            put("placement", c.placement.name)
+            put("midRow", c.middleRowIndex)
+            put("split", c.isSplit)
+        }.toString()
+    }
+
+    fun decode(raw: String?): TransportBarConfig {
+        if (raw.isNullOrBlank()) return TransportBarConfig()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            TransportBarConfig(
+                visible = obj.optBoolean("visible", true),
+                showLatencyBadge = obj.optBoolean("latency", true),
+                size = TransportBarSize.fromStored(obj.optString("size")),
+                shape = BarShapeOption.fromStored(obj.optString("shape")),
+                appearance = runCatching {
+                    RemoteCanvasAppearance.valueOf(obj.optString("appearance", RemoteCanvasAppearance.SOLID.name))
+                }.getOrDefault(RemoteCanvasAppearance.SOLID),
+                placement = BarPlacement.fromStored(obj.optString("placement")),
+                middleRowIndex = obj.optInt("midRow", 2),
+                isSplit = obj.optBoolean("split", false),
+            ).clamped()
+        }.getOrDefault(TransportBarConfig())
+    }
+}
+
+object ModeTabBarCodec {
+    fun encode(config: ModeTabBarConfig): String {
+        val c = config.clamped()
+        return org.json.JSONObject().apply {
+            put("visible", c.visible)
+            put("remote", c.showRemoteTab)
+            put("keys", c.showKeysTab)
+            put("touch", c.showTouchTab)
+            put("displayStyle", c.displayStyle.name)
+            put("size", c.size.name)
+            put("shape", c.shape.name)
+            put("appearance", c.appearance.name)
+            put("placement", c.placement.name)
+            put("midRow", c.middleRowIndex)
+            put("split", c.isSplit)
+        }.toString()
+    }
+
+    fun decode(raw: String?): ModeTabBarConfig {
+        if (raw.isNullOrBlank()) return ModeTabBarConfig()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            ModeTabBarConfig(
+                visible = obj.optBoolean("visible", true),
+                showRemoteTab = obj.optBoolean("remote", true),
+                showKeysTab = obj.optBoolean("keys", true),
+                showTouchTab = obj.optBoolean("touch", true),
+                displayStyle = ModeTabDisplayStyle.fromStored(obj.optString("displayStyle")),
+                size = ModeBarSize.fromStored(obj.optString("size")),
+                shape = BarShapeOption.fromStored(obj.optString("shape")),
+                appearance = runCatching {
+                    RemoteCanvasAppearance.valueOf(obj.optString("appearance", RemoteCanvasAppearance.SOLID.name))
+                }.getOrDefault(RemoteCanvasAppearance.SOLID),
+                placement = BarPlacement.fromStored(obj.optString("placement")),
+                middleRowIndex = obj.optInt("midRow", 2),
+                isSplit = obj.optBoolean("split", false),
+            ).clamped()
+        }.getOrDefault(ModeTabBarConfig())
+    }
+}

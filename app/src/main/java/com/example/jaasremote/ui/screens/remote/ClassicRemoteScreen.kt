@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,8 +43,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +56,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -59,15 +64,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.jaasremote.domain.model.BarPlacement
 import com.example.jaasremote.domain.model.BuiltInButtonId
+import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.KeyboardLayoutType
+import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
@@ -80,6 +89,7 @@ import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.CompactRemoteStatusBar
@@ -162,6 +172,15 @@ fun ClassicRemoteScreen(
     onGridSpacingChange: (GridSpacingPreset) -> Unit = {},
     onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
     onClearCustomBackground: () -> Unit = {},
+    transportBarConfig: TransportBarConfig = uiState.settings.transportBarConfig,
+    modeTabBarConfig: ModeTabBarConfig = uiState.settings.modeTabBarConfig,
+    onTransportBarConfigChange: (TransportBarConfig) -> Unit = {},
+    onModeTabBarConfigChange: (ModeTabBarConfig) -> Unit = {},
+    onToggleMediaTab: (Boolean) -> Unit = {},
+    onToggleNumpadTab: (Boolean) -> Unit = {},
+    onResetBars: () -> Unit = {},
+    editorPanelDockPosition: EditorPanelDockPosition = uiState.settings.editorPanelDockPosition,
+    onEditorPanelDockPositionChange: (EditorPanelDockPosition) -> Unit = {},
     onFreeformItemsChange: (List<RemoteCanvasItem>) -> Unit = {},
     onExecuteCanvasItem: (RemoteCanvasItem) -> Unit = {},
     onExecuteAction: (String, String) -> Unit = { _, _ -> },
@@ -204,7 +223,171 @@ fun ClassicRemoteScreen(
             )
         }
     }
-    var topBandHeightPx by remember { mutableIntStateOf(0) }
+    var headerRowHeightPx by remember { mutableIntStateOf(0) }
+    var requestedBarEditTarget by remember(isFreeformEditMode) { mutableStateOf<String?>(null) }
+    var requestedBarEditNonce by remember(isFreeformEditMode) { mutableIntStateOf(0) }
+    var selectedBarTarget by remember(isFreeformEditMode) { mutableStateOf<String?>(null) }
+
+    val totalGridRows = remember(activeGridItems) {
+        (activeGridItems.filterNot { it.isHidden }.maxOfOrNull { it.row + it.rowSpan } ?: 1).coerceAtLeast(1)
+    }
+    val latestTransportBarConfig by rememberUpdatedState(transportBarConfig)
+    val latestModeTabBarConfig by rememberUpdatedState(modeTabBarConfig)
+    val latestTotalGridRows by rememberUpdatedState(totalGridRows)
+    val dragStepPx = with(density) { 40.dp.toPx() }
+
+    val renderTransportBar: @Composable (Boolean, () -> Unit, Modifier) -> Unit = { selected, onEditTap, barMod ->
+        val dragMod = if (isFreeformEditMode) {
+            Modifier.pointerInput(isFreeformEditMode, dragStepPx) {
+                var accumDy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { accumDy = 0f },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        accumDy += dragAmount
+                        val cur = latestTransportBarConfig
+                        val maxRow = latestTotalGridRows
+                        if (accumDy >= dragStepPx) {
+                            accumDy -= dragStepPx
+                            val next = when (cur.placement) {
+                                BarPlacement.TOP -> cur.copy(placement = BarPlacement.MIDDLE, middleRowIndex = 0)
+                                BarPlacement.MIDDLE -> if (cur.middleRowIndex < maxRow) {
+                                    cur.copy(middleRowIndex = cur.middleRowIndex + 1)
+                                } else {
+                                    cur.copy(placement = BarPlacement.BOTTOM)
+                                }
+                                BarPlacement.BOTTOM -> cur
+                            }
+                            if (next != cur) onTransportBarConfigChange(next)
+                        } else if (accumDy <= -dragStepPx) {
+                            accumDy += dragStepPx
+                            val next = when (cur.placement) {
+                                BarPlacement.BOTTOM -> cur.copy(placement = BarPlacement.MIDDLE, middleRowIndex = maxRow)
+                                BarPlacement.MIDDLE -> if (cur.middleRowIndex > 0) {
+                                    cur.copy(middleRowIndex = cur.middleRowIndex - 1)
+                                } else {
+                                    cur.copy(placement = BarPlacement.TOP)
+                                }
+                                BarPlacement.TOP -> cur
+                            }
+                            if (next != cur) onTransportBarConfigChange(next)
+                        }
+                    },
+                )
+            }
+        } else {
+            Modifier
+        }
+        CompactRemoteStatusBar(
+            activeTransport = uiState.activeTransport,
+            connectionState = uiState.connectionState,
+            bluetoothState = uiState.bluetoothState,
+            hasSavedDevice = uiState.selectedDevice != null,
+            isWifiOnline = uiState.isWifiOnline,
+            surfaceStyle = surfaceStyle,
+            vibrationEnabled = vibration,
+            onSelectTransport = onSelectTransport,
+            onRetry = onRetry,
+            onOpenSetup = onOpenSetup,
+            onOpenPairing = onOpenPairing,
+            onOpenBluetoothSettings = onOpenSettings,
+            config = transportBarConfig,
+            isEditMode = isFreeformEditMode,
+            isSelected = selected,
+            onEditTap = onEditTap,
+            modifier = barMod.then(dragMod),
+        )
+    }
+
+    val renderModeBar: @Composable (Boolean, () -> Unit, Modifier) -> Unit = { selected, onEditTap, barMod ->
+        val dragMod = if (isFreeformEditMode) {
+            Modifier.pointerInput(isFreeformEditMode, dragStepPx) {
+                var accumDy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { accumDy = 0f },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        accumDy += dragAmount
+                        val cur = latestModeTabBarConfig
+                        val maxRow = latestTotalGridRows
+                        if (accumDy >= dragStepPx) {
+                            accumDy -= dragStepPx
+                            val next = when (cur.placement) {
+                                BarPlacement.TOP -> cur.copy(placement = BarPlacement.MIDDLE, middleRowIndex = 0)
+                                BarPlacement.MIDDLE -> if (cur.middleRowIndex < maxRow) {
+                                    cur.copy(middleRowIndex = cur.middleRowIndex + 1)
+                                } else {
+                                    cur.copy(placement = BarPlacement.BOTTOM)
+                                }
+                                BarPlacement.BOTTOM -> cur
+                            }
+                            if (next != cur) onModeTabBarConfigChange(next)
+                        } else if (accumDy <= -dragStepPx) {
+                            accumDy += dragStepPx
+                            val next = when (cur.placement) {
+                                BarPlacement.BOTTOM -> cur.copy(placement = BarPlacement.MIDDLE, middleRowIndex = maxRow)
+                                BarPlacement.MIDDLE -> if (cur.middleRowIndex > 0) {
+                                    cur.copy(middleRowIndex = cur.middleRowIndex - 1)
+                                } else {
+                                    cur.copy(placement = BarPlacement.TOP)
+                                }
+                                BarPlacement.TOP -> cur
+                            }
+                            if (next != cur) onModeTabBarConfigChange(next)
+                        }
+                    },
+                )
+            }
+        } else {
+            Modifier
+        }
+        ModeSelectorBar(
+            activeMode = uiState.activeMode,
+            surfaceStyle = surfaceStyle,
+            vibrationEnabled = vibration,
+            onSelectMode = onSelectMode,
+            showMediaTab = uiState.settings.showMediaTab,
+            showNumpadTab = uiState.settings.showNumpadTab,
+            config = modeTabBarConfig,
+            isEditMode = isFreeformEditMode,
+            isSelected = selected,
+            onEditTap = onEditTap,
+            modifier = barMod.then(dragMod),
+        )
+    }
+
+    val handleSplitBarAction: (String) -> Unit = { action ->
+        when (action) {
+            RemoteGridEngine.BAR_TRANSPORT_BT -> onSelectTransport(RemoteTransport.BLUETOOTH)
+            RemoteGridEngine.BAR_TRANSPORT_WIFI -> onSelectTransport(RemoteTransport.WIFI)
+            RemoteGridEngine.BAR_TRANSPORT_STATUS -> {
+                if (uiState.activeTransport == RemoteTransport.BLUETOOTH) {
+                    val bt = uiState.bluetoothState
+                    val canConnect = bt.hasPermissions &&
+                        bt.isBluetoothEnabled &&
+                        bt.supportsHidApi &&
+                        (!bt.lastHostAddress.isNullOrBlank() || bt.pairedHosts.isNotEmpty())
+                    when {
+                        bt.isConnected -> onOpenSettings()
+                        canConnect -> onRetry()
+                        else -> onOpenSettings()
+                    }
+                } else {
+                    when {
+                        uiState.selectedDevice == null -> onOpenSetup()
+                        uiState.connectionState is ConnectionState.PairingRequired -> onOpenPairing()
+                        uiState.connectionState is ConnectionState.Connected -> onOpenSetup()
+                        else -> onRetry()
+                    }
+                }
+            }
+            RemoteGridEngine.BAR_MODE_REMOTE -> onSelectMode(RemoteMode.REMOTE)
+            RemoteGridEngine.BAR_MODE_KEYS -> onSelectMode(RemoteMode.KEYBOARD)
+            RemoteGridEngine.BAR_MODE_TOUCH -> onSelectMode(RemoteMode.TOUCHPAD)
+            RemoteGridEngine.BAR_MODE_MEDIA -> onSelectMode(RemoteMode.MEDIA)
+            RemoteGridEngine.BAR_MODE_NUMPAD -> onSelectMode(RemoteMode.NUMPAD)
+        }
+    }
 
     CompositionLocalProvider(LocalJaasColors provides palette.extendedColors) {
     MaterialTheme(
@@ -278,154 +461,18 @@ fun ClassicRemoteScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // TOP BAR + NON-BLOCKING STATUS
+                // TOP BAR + MOVABLE TOP-PLACED BARS (exact height preserved in Edit Mode: zero vertical jump)
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        val showLightShadow = !colors.isDark && colors.buttonSurface.alpha >= 0.85f
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .then(
-                                    if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
-                                    else Modifier,
-                                )
-                                .clip(CircleShape)
-                                .background(colors.buttonSurface)
-                                .border(1.dp, colors.buttonBorder, CircleShape)
-                                .testTag("classic_close_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_close_remote),
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .padding(horizontal = 10.dp)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .then(
-                                    if (showLightShadow) Modifier.shadow(3.dp, RoundedCornerShape(24.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
-                                    else Modifier,
-                                )
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(colors.buttonSurface)
-                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(24.dp))
-                                .combinedClickable(
-                                    onClick = onOpenSwitcher,
-                                    onLongClick = onOpenLayoutEditor,
-                                )
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                                .testTag("classic_device_dropdown"),
-                        ) {
-                            Text(
-                                text = deviceTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = stringResource(R.string.cd_select_device),
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (isFreeformEditMode) onFinishFreeformEdit() else onEnterFreeformEdit()
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .then(
-                                        if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
-                                        else Modifier,
-                                    )
-                                    .clip(CircleShape)
-                                    .background(if (isFreeformEditMode) accent.copy(alpha = 0.22f) else colors.buttonSurface)
-                                    .border(1.dp, if (isFreeformEditMode) accent else colors.buttonBorder, CircleShape)
-                                    .testTag("classic_customize_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = if (isFreeformEditMode) "Finish customizing remote" else "Customize remote layout",
-                                    tint = if (isFreeformEditMode) accent else colors.textPrimary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-
-                            if (cfg.isVisible(BuiltInButtonId.POWER)) {
-                        RemoteTouchSurface(
-                            contentDescription = stringResource(R.string.cd_power),
-                            vibrationEnabled = vibration,
-                            supportsLongPress = true,
-                            onTap = { onCommand(RemoteCommand.POWER, KeyAction.TAP) },
-                            onLongPressStart = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_START) },
-                            onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("classic_power_button"),
-                        ) { pressed ->
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(
-                                        if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
-                                        else Modifier,
-                                    )
-                                    .clip(CircleShape)
-                                    .background(if (pressed) colors.error.copy(alpha = 0.18f) else colors.buttonSurface)
-                                    .border(
-                                        1.dp,
-                                        if (pressed) colors.error.copy(alpha = 0.7f) else colors.buttonBorder,
-                                        CircleShape,
-                                    ),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PowerSettingsNew,
-                                    contentDescription = null,
-                                    tint = colors.error,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                        } else {
-                            Spacer(Modifier.size(48.dp))
-                        }
-                        }
-                    }
-
-                    Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
-
-                    // Top band reserves the exact View-mode height so toggling Edit Mode creates ZERO vertical jump.
                     if (isFreeformEditMode) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(
-                                    if (topBandHeightPx > 0) {
-                                        Modifier.height(with(density) { topBandHeightPx.toDp() })
+                                    if (headerRowHeightPx > 0) {
+                                        Modifier.height(with(density) { headerRowHeightPx.toDp() })
                                     } else {
-                                        Modifier
+                                        Modifier.height(48.dp)
                                     },
                                 ),
                         ) {
@@ -439,37 +486,173 @@ fun ClassicRemoteScreen(
                             )
                         }
                     } else {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onSizeChanged { if (it.height > 0) topBandHeightPx = it.height },
+                                .onSizeChanged { if (it.height > 0) headerRowHeightPx = it.height },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            CompactRemoteStatusBar(
-                                activeTransport = uiState.activeTransport,
-                                connectionState = uiState.connectionState,
-                                bluetoothState = uiState.bluetoothState,
-                                hasSavedDevice = uiState.selectedDevice != null,
-                                isWifiOnline = uiState.isWifiOnline,
-                                surfaceStyle = surfaceStyle,
-                                vibrationEnabled = vibration,
-                                onSelectTransport = onSelectTransport,
-                                onRetry = onRetry,
-                                onOpenSetup = onOpenSetup,
-                                onOpenPairing = onOpenPairing,
-                                onOpenBluetoothSettings = onOpenSettings,
-                            )
+                            val showLightShadow = !colors.isDark && colors.buttonSurface.alpha >= 0.85f
+                            IconButton(
+                                onClick = onOpenSettings,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .then(
+                                        if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                        else Modifier,
+                                    )
+                                    .clip(CircleShape)
+                                    .background(colors.buttonSurface)
+                                    .border(1.dp, colors.buttonBorder, CircleShape)
+                                    .testTag("classic_close_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_close_remote),
+                                    tint = colors.textPrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
 
-                            Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(horizontal = 10.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .then(
+                                        if (showLightShadow) Modifier.shadow(3.dp, RoundedCornerShape(24.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
+                                        else Modifier,
+                                    )
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(colors.buttonSurface)
+                                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(24.dp))
+                                    .combinedClickable(
+                                        onClick = onOpenSwitcher,
+                                        onLongClick = onOpenLayoutEditor,
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("classic_device_dropdown"),
+                            ) {
+                                Text(
+                                    text = deviceTitle,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.cd_select_device),
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
 
-                            ModeSelectorBar(
-                                activeMode = uiState.activeMode,
-                                surfaceStyle = surfaceStyle,
-                                vibrationEnabled = vibration,
-                                onSelectMode = onSelectMode,
-                                showMediaTab = uiState.settings.showMediaTab,
-                                showNumpadTab = uiState.settings.showNumpadTab,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                IconButton(
+                                    onClick = onEnterFreeformEdit,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .then(
+                                            if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                            else Modifier,
+                                        )
+                                        .clip(CircleShape)
+                                        .background(colors.buttonSurface)
+                                        .border(1.dp, colors.buttonBorder, CircleShape)
+                                        .testTag("classic_customize_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = "Customize remote layout",
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+
+                                if (cfg.isVisible(BuiltInButtonId.POWER)) {
+                                    RemoteTouchSurface(
+                                        contentDescription = stringResource(R.string.cd_power),
+                                        vibrationEnabled = vibration,
+                                        supportsLongPress = true,
+                                        onTap = { onCommand(RemoteCommand.POWER, KeyAction.TAP) },
+                                        onLongPressStart = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_START) },
+                                        onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .testTag("classic_power_button"),
+                                    ) { pressed ->
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .then(
+                                                    if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                                    else Modifier,
+                                                )
+                                                .clip(CircleShape)
+                                                .background(if (pressed) colors.error.copy(alpha = 0.18f) else colors.buttonSurface)
+                                                .border(
+                                                    1.dp,
+                                                    if (pressed) colors.error.copy(alpha = 0.7f) else colors.buttonBorder,
+                                                    CircleShape,
+                                                ),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PowerSettingsNew,
+                                                contentDescription = null,
+                                                tint = colors.error,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Spacer(Modifier.size(48.dp))
+                                }
+                            }
                         }
+                    }
+
+                    val showTopTransport = !transportBarConfig.isSplit &&
+                        transportBarConfig.placement == BarPlacement.TOP &&
+                        (transportBarConfig.visible || isFreeformEditMode)
+                    val showTopMode = (!modeTabBarConfig.isSplit &&
+                        modeTabBarConfig.placement == BarPlacement.TOP &&
+                        (modeTabBarConfig.visible || isFreeformEditMode)) ||
+                        (uiState.activeMode != RemoteMode.REMOTE &&
+                            (modeTabBarConfig.placement == BarPlacement.MIDDLE || modeTabBarConfig.isSplit))
+
+                    if (showTopTransport) {
+                        Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+                        renderTransportBar(
+                            isFreeformEditMode && selectedBarTarget == "TRANSPORT",
+                            {
+                                selectedBarTarget = "TRANSPORT"
+                                requestedBarEditTarget = "TRANSPORT"
+                                requestedBarEditNonce++
+                            },
+                            Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    if (showTopMode) {
+                        Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                        renderModeBar(
+                            isFreeformEditMode && selectedBarTarget == "MODE",
+                            {
+                                selectedBarTarget = "MODE"
+                                requestedBarEditTarget = "MODE"
+                                requestedBarEditNonce++
+                            },
+                            Modifier.fillMaxWidth(),
+                        )
                     }
 
                     Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
@@ -524,6 +707,29 @@ fun ClassicRemoteScreen(
                                 customButtons = uiState.customButtons,
                                 onCustomButtonAction = onCustomButtonAction,
                                 surfaceStyle = surfaceStyle,
+                                transportBarConfig = transportBarConfig,
+                                modeTabBarConfig = modeTabBarConfig,
+                                showMediaTab = uiState.settings.showMediaTab,
+                                showNumpadTab = uiState.settings.showNumpadTab,
+                                onTransportBarConfigChange = onTransportBarConfigChange,
+                                onModeTabBarConfigChange = onModeTabBarConfigChange,
+                                onToggleMediaTab = onToggleMediaTab,
+                                onToggleNumpadTab = onToggleNumpadTab,
+                                onResetBars = onResetBars,
+                                requestedBarEditTarget = requestedBarEditTarget,
+                                requestedBarEditNonce = requestedBarEditNonce,
+                                onSelectedBarTargetChange = { selectedBarTarget = it },
+                                transportBarContent = renderTransportBar,
+                                modeBarContent = renderModeBar,
+                                activeTransport = uiState.activeTransport,
+                                activeMode = uiState.activeMode,
+                                connectionState = uiState.connectionState,
+                                bluetoothState = uiState.bluetoothState,
+                                hasSavedDevice = uiState.selectedDevice != null,
+                                isWifiOnline = uiState.isWifiOnline,
+                                onSplitBarAction = handleSplitBarAction,
+                                editorPanelDockPosition = editorPanelDockPosition,
+                                onEditorPanelDockPositionChange = onEditorPanelDockPositionChange,
                             )
                         }
 
@@ -576,6 +782,18 @@ fun ClassicRemoteScreen(
                             vibrationEnabled = vibration,
                             onCommand = onCommand,
                         )
+                    }
+                }
+
+                // Keep bottom-placed bars accessible when viewing non-Remote tabs (Keys/Touch/Media/123)
+                if (uiState.activeMode != RemoteMode.REMOTE) {
+                    if (transportBarConfig.placement == BarPlacement.BOTTOM && transportBarConfig.visible) {
+                        Spacer(Modifier.height(6.dp))
+                        renderTransportBar(false, {}, Modifier.fillMaxWidth())
+                    }
+                    if (modeTabBarConfig.placement == BarPlacement.BOTTOM && modeTabBarConfig.visible) {
+                        Spacer(Modifier.height(6.dp))
+                        renderModeBar(false, {}, Modifier.fillMaxWidth())
                     }
                 }
             }

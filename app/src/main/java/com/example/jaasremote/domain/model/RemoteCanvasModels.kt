@@ -3,6 +3,7 @@ package com.example.jaasremote.domain.model
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Six distinct button shapes selectable per-button or applied globally. */
 enum class RemoteCanvasShape(val label: String) {
@@ -583,6 +584,7 @@ object RemoteGridEngine {
     const val ACTION_NAV_PREFIX = "NAV:"
     const val ACTION_MACRO_PREFIX = "MACRO:"
     const val ACTION_APP_PREFIX = "APP:"
+    const val ACTION_BAR_PREFIX = "BAR:"
 
     const val NAV_DPAD = "NAV:DPAD"
     const val NAV_TRACKPAD = "NAV:TRACKPAD"
@@ -596,6 +598,33 @@ object RemoteGridEngine {
     const val NAV_MEDIA = "NAV:MEDIA"
     const val NAV_NUMPAD = "NAV:NUMPAD"
     const val NAV_VOICE = "NAV:VOICE"
+
+    const val BAR_TRANSPORT_BT = "BAR:TRANSPORT_BT"
+    const val BAR_TRANSPORT_WIFI = "BAR:TRANSPORT_WIFI"
+    const val BAR_TRANSPORT_STATUS = "BAR:TRANSPORT_STATUS"
+    const val BAR_MODE_REMOTE = "BAR:MODE_REMOTE"
+    const val BAR_MODE_KEYS = "BAR:MODE_KEYS"
+    const val BAR_MODE_TOUCH = "BAR:MODE_TOUCH"
+    const val BAR_MODE_MEDIA = "BAR:MODE_MEDIA"
+    const val BAR_MODE_NUMPAD = "BAR:MODE_NUMPAD"
+
+    val SPLIT_TRANSPORT_ACTIONS: Set<String> = setOf(
+        BAR_TRANSPORT_BT,
+        BAR_TRANSPORT_WIFI,
+        BAR_TRANSPORT_STATUS,
+    )
+
+    val SPLIT_MODE_ACTIONS: Set<String> = setOf(
+        BAR_MODE_REMOTE,
+        BAR_MODE_KEYS,
+        BAR_MODE_TOUCH,
+        BAR_MODE_MEDIA,
+        BAR_MODE_NUMPAD,
+    )
+
+    fun isSplitBarAction(action: String): Boolean = action.startsWith(ACTION_BAR_PREFIX)
+    fun isSplitTransportAction(action: String): Boolean = action in SPLIT_TRANSPORT_ACTIONS
+    fun isSplitModeAction(action: String): Boolean = action in SPLIT_MODE_ACTIONS
 
     data class Cell(val row: Int, val col: Int)
 
@@ -779,7 +808,119 @@ object RemoteGridEngine {
             if (!hasAnyOverlap(next)) return next
         }
 
+        // Row-band shift for multi-row / D-Pad / full-width blocks moving up or down cleanly
+        if (moving.rowSpan > 1 || isDpadOrPad(moving) || moving.colSpan == GRID_COLUMNS) {
+            shiftRowBandForBlock(items, moving, clampedRow, clampedCol)?.let { return it }
+        }
+
+        // Single-row button colliding with a D-Pad/multi-row item: insert a clean row at targetRow
+        if (moving.rowSpan == 1 && collisions.any { it.rowSpan > 1 || isDpadOrPad(it) }) {
+            insertRowAboveTarget(items, moving, clampedRow, clampedCol)?.let { return it }
+        }
+
         return items
+    }
+
+    /**
+     * Shifts crossed rows cleanly around a moving multi-row or full-width block [moving]
+     * without ever overlapping or slicing multi-row items.
+     */
+    private fun shiftRowBandForBlock(
+        items: List<RemoteCanvasItem>,
+        moving: RemoteCanvasItem,
+        targetRow: Int,
+        targetCol: Int,
+    ): List<RemoteCanvasItem>? {
+        val oldRow = moving.row.coerceAtLeast(0)
+        val clampedRow = targetRow.coerceAtLeast(0)
+        val clampedCol = targetCol.coerceIn(0, GRID_COLUMNS - moving.colSpan)
+        if (clampedRow == oldRow && clampedCol == moving.col) return null
+
+        val rs = moving.rowSpan.coerceAtLeast(1)
+        val movingCandidate = moving.copy(row = clampedRow, col = clampedCol)
+
+        val shifted = if (clampedRow < oldRow) {
+            // Moving UP: items intersecting [clampedRow until oldRow] shift down by +rs
+            val band = clampedRow until oldRow
+            items.map { item ->
+                when {
+                    item.id == moving.id -> movingCandidate
+                    !item.isHidden && (item.row until item.row + item.rowSpan).any { it in band } ->
+                        item.copy(row = (item.row + rs).coerceAtLeast(0))
+                    else -> item
+                }
+            }
+        } else {
+            // Moving DOWN: items intersecting [oldRow + rs until clampedRow + rs] shift up by -rs
+            val bandStart = oldRow + rs
+            val bandEnd = clampedRow + rs - 1
+            val band = bandStart..bandEnd
+            items.map { item ->
+                when {
+                    item.id == moving.id -> movingCandidate
+                    !item.isHidden && (item.row until item.row + item.rowSpan).any { it in band } -> {
+                        val candidateRow = item.row - rs
+                        if (candidateRow < 0) return null
+                        item.copy(row = candidateRow)
+                    }
+                    else -> item
+                }
+            }
+        }
+
+        val normalized = compactEmptyRowsBeforeDpad(shifted)
+        return normalized.takeIf { !hasAnyOverlap(it) }
+    }
+
+    /**
+     * When a single-row item is moved onto a band occupied by a D-Pad/multi-row widget,
+     * opens a clean row at [targetRow] by pushing items at `row >= targetRow` down by +1.
+     */
+    private fun insertRowAboveTarget(
+        items: List<RemoteCanvasItem>,
+        moving: RemoteCanvasItem,
+        targetRow: Int,
+        targetCol: Int,
+    ): List<RemoteCanvasItem>? {
+        val clampedRow = targetRow.coerceAtLeast(0)
+        val clampedCol = targetCol.coerceIn(0, GRID_COLUMNS - moving.colSpan)
+        val next = items.map { item ->
+            when {
+                item.id == moving.id -> item.copy(row = clampedRow, col = clampedCol)
+                !item.isHidden && item.row >= clampedRow -> item.copy(row = item.row + 1)
+                !item.isHidden && item.row < clampedRow && item.row + item.rowSpan > clampedRow ->
+                    item.copy(row = item.row + 1)
+                else -> item
+            }
+        }
+        val normalized = compactEmptyRowsBeforeDpad(next)
+        return normalized.takeIf { !hasAnyOverlap(it) }
+    }
+
+    /** Removes completely empty dead rows while keeping every item's row >= 0. */
+    private fun compactEmptyRowsBeforeDpad(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> {
+        val visible = items.filterNot { it.isHidden }
+        if (visible.isEmpty()) return items
+        val maxRow = visible.maxOf { it.row + it.rowSpan - 1 }
+        val rowHasItem = BooleanArray(maxRow + 1)
+        visible.forEach { item ->
+            for (r in item.row.coerceAtLeast(0)..(item.row + item.rowSpan - 1).coerceAtMost(maxRow)) {
+                rowHasItem[r] = true
+            }
+        }
+        val remap = IntArray(maxRow + 1)
+        var cursor = 0
+        for (r in 0..maxRow) {
+            remap[r] = cursor
+            if (rowHasItem[r]) cursor++
+        }
+        return items.map { item ->
+            if (item.isHidden) item
+            else {
+                val safeR = item.row.coerceIn(0, maxRow)
+                item.copy(row = remap[safeR].coerceAtLeast(0))
+            }
+        }
     }
 
     /** Nudges an item by `(dRow, dCol)` subcells while preserving the strict non-overlap invariant. */
@@ -934,13 +1075,19 @@ object RemoteGridEngine {
             val proposedCount: Int,
             val proposedColsEach: Int,
         ) : DragDropPlan
+        data class ShiftRowBand(
+            val row: Int,
+            val col: Int,
+            val colSpan: Int,
+            val isInsertAbove: Boolean = false,
+        ) : DragDropPlan
         data object NoChange : DragDropPlan
     }
 
     /**
      * Evaluates a live drag over `(targetRow, targetCol, pointerCenterCol)` so the UI can show
      * either an empty slot highlight, a clean between-buttons insertion bar, a swap preview,
-     * or a non-destructive "Row full — Auto-Fit Row" hint.
+     * a clean row-band shift preview, or a non-destructive "Row full — Auto-Fit Row" hint.
      */
     fun planDragDrop(
         items: List<RemoteCanvasItem>,
@@ -953,7 +1100,7 @@ object RemoteGridEngine {
         val clampedRow = targetRow.coerceAtLeast(0)
         val clampedCol = targetCol.coerceIn(0, GRID_COLUMNS - moving.colSpan)
 
-        // Multi-row widgets or D-Pads always use pure empty drop / exact single-item swap
+        // Multi-row widgets, D-Pads, or full-width items support empty drops, single swaps, AND clean row-band shifting
         if (moving.rowSpan > 1 || isDpadOrPad(moving)) {
             if (moving.row == clampedRow && moving.col == clampedCol) return DragDropPlan.NoChange
             val candidate = moving.copy(row = clampedRow, col = clampedCol)
@@ -979,6 +1126,15 @@ object RemoteGridEngine {
                 if (!hasAnyOverlap(next)) {
                     return DragDropPlan.SwapWith(other.id, swappedMoving.row, swappedMoving.col, swappedMoving.colSpan)
                 }
+            }
+            val shifted = shiftRowBandForBlock(items, moving, clampedRow, clampedCol)
+            val shiftedMoving = shifted?.firstOrNull { it.id == moving.id }
+            if (shiftedMoving != null) {
+                return DragDropPlan.ShiftRowBand(
+                    row = shiftedMoving.row,
+                    col = shiftedMoving.col,
+                    colSpan = shiftedMoving.colSpan,
+                )
             }
             return DragDropPlan.NoChange
         }
@@ -1072,9 +1228,24 @@ object RemoteGridEngine {
             }
         }
 
-        // 3. Direct swap when hovering squarely over 1 occupied button
+        // 3. Direct swap when hovering squarely over 1 occupied single-row button,
+        //    or clean row-insertion when colliding with a D-Pad / multi-row widget
         if (collisions.size == 1) {
             val other = collisions[0]
+            if (other.rowSpan > 1 || isDpadOrPad(other)) {
+                val midRow = other.row + (other.rowSpan / 2).coerceAtLeast(1)
+                val insertRow = if (clampedRow < midRow) other.row else (other.row + other.rowSpan)
+                val shifted = insertRowAboveTarget(items, moving, insertRow, clampedCol)
+                val placed = shifted?.firstOrNull { it.id == moving.id }
+                if (placed != null) {
+                    return DragDropPlan.ShiftRowBand(
+                        row = placed.row,
+                        col = placed.col,
+                        colSpan = placed.colSpan,
+                        isInsertAbove = true,
+                    )
+                }
+            }
             val swappedMoving = moving.copy(
                 row = other.row.coerceAtLeast(0),
                 col = other.col.coerceIn(0, GRID_COLUMNS - moving.colSpan),
@@ -1092,6 +1263,14 @@ object RemoteGridEngine {
             }
             if (!hasAnyOverlap(next)) {
                 return DragDropPlan.SwapWith(other.id, swappedMoving.row, swappedMoving.col, swappedMoving.colSpan)
+            }
+        }
+
+        if (moving.colSpan == GRID_COLUMNS) {
+            val shifted = shiftRowBandForBlock(items, moving, clampedRow, clampedCol)
+            val placed = shifted?.firstOrNull { it.id == moving.id }
+            if (placed != null) {
+                return DragDropPlan.ShiftRowBand(placed.row, placed.col, placed.colSpan)
             }
         }
 
@@ -1139,6 +1318,13 @@ object RemoteGridEngine {
         return when (val plan = planDragDrop(items, itemId, targetRow, targetCol, pointerCenterCol)) {
             is DragDropPlan.FreeDrop -> moveOrSwap(items, itemId, plan.row, plan.col)
             is DragDropPlan.SwapWith -> moveOrSwap(items, itemId, plan.row, plan.col)
+            is DragDropPlan.ShiftRowBand -> {
+                if (plan.isInsertAbove) {
+                    insertRowAboveTarget(items, moving, plan.row, plan.col) ?: items
+                } else {
+                    shiftRowBandForBlock(items, moving, plan.row, plan.col) ?: items
+                }
+            }
             is DragDropPlan.InsertBetween -> insertOnRow(
                 items = items,
                 itemId = itemId,
@@ -1277,6 +1463,76 @@ object RemoteGridEngine {
                 overallScale = overallScale ?: item.overallScale,
             ),
         )
+    }
+
+    /**
+     * Resizes [itemId] from a direct drag-resize handle (`colSpan` 2..12 and/or `heightDp` + `rowSpan`),
+     * preserving strict non-overlap invariants.
+     */
+    fun resizeItemFromHandle(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        newColSpan: Int? = null,
+        newHeightDp: Float? = null,
+        newRowSpan: Int? = null,
+    ): List<RemoteCanvasItem> {
+        val moving = items.firstOrNull { it.id == itemId } ?: return items
+        val dpadLike = isDpadOrPad(moving)
+        val cs = (newColSpan ?: moving.colSpan).coerceIn(MIN_COL_SPAN, GRID_COLUMNS)
+        val targetH = if (newHeightDp != null) {
+            if (dpadLike) newHeightDp.coerceIn(MIN_DPAD_HEIGHT_DP, MAX_DPAD_HEIGHT_DP)
+            else newHeightDp.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+        } else {
+            moving.heightDp
+        }
+        val inferredRs = newRowSpan ?: if (dpadLike) {
+            ((targetH + GRID_GAP_DP) / (BASE_ROW_DP + GRID_GAP_DP)).roundToInt().coerceIn(2, 4)
+        } else {
+            when {
+                targetH >= 96f -> 2
+                else -> 1
+            }
+        }
+        val resizedGrid = resizeItem(
+            items = items.map { if (it.id == itemId) it.copy(heightDp = targetH) else it },
+            itemId = itemId,
+            newColSpan = cs,
+            newRowSpan = inferredRs,
+        )
+        return resizedGrid.map { if (it.id == itemId) clampItem(it.copy(heightDp = targetH)) else it }
+    }
+
+    /**
+     * Toggles [itemId] between [RemoteButtonOrientation.HORIZONTAL] and [RemoteButtonOrientation.VERTICAL],
+     * swapping its logical grid footprint (`colSpan` <-> narrow `2-3` cols, `rowSpan` `1` <-> `2` rows,
+     * and height `BASE_ROW_DP` <-> `112dp`) so rockers and buttons genuinely reshape cleanly without overlaps.
+     */
+    fun setItemOrientation(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        targetOrientation: RemoteButtonOrientation,
+    ): List<RemoteCanvasItem> {
+        val item = items.firstOrNull { it.id == itemId } ?: return items
+        if (isDpadOrPad(item)) {
+            return items.map { if (it.id == itemId) it.copy(orientation = targetOrientation) else it }
+        }
+        if (item.orientation == targetOrientation) return items
+
+        val updated = if (targetOrientation == RemoteButtonOrientation.VERTICAL) {
+            val targetCols = item.colSpan.coerceIn(2, 3)
+            val targetRows = maxOf(item.rowSpan, 2)
+            val targetHeight = maxOf(item.heightDp, BASE_ROW_DP * 2f + GRID_GAP_DP)
+            val oriented = item.copy(orientation = targetOrientation, heightDp = targetHeight)
+            val withOrientation = items.map { if (it.id == itemId) oriented else it }
+            resizeItem(withOrientation, itemId, newColSpan = targetCols, newRowSpan = targetRows)
+        } else {
+            val targetCols = if (item.colSpan <= 3) 6 else item.colSpan.coerceIn(4, GRID_COLUMNS)
+            val targetHeight = BASE_ROW_DP
+            val oriented = item.copy(orientation = targetOrientation, heightDp = targetHeight)
+            val withOrientation = items.map { if (it.id == itemId) oriented else it }
+            resizeItem(withOrientation, itemId, newColSpan = targetCols, newRowSpan = 1)
+        }
+        return resolveNonOverlapping(updated)
     }
 
     /** Guarantees zero overlaps across any list (used on decode / unhide / add). */
@@ -1592,6 +1848,236 @@ object RemoteGridEngine {
             }
         }
         return resolveNonOverlapping(aboveOrDpad + compactedBottom)
+    }
+
+    private fun barShapeToCanvasShape(barShape: BarShapeOption): RemoteCanvasShape = when (barShape) {
+        BarShapeOption.PILL -> RemoteCanvasShape.PILL
+        BarShapeOption.ROUNDED -> RemoteCanvasShape.ROUNDED_SQUARE
+        BarShapeOption.SQUARE -> RemoteCanvasShape.SQUARE
+    }
+
+    private fun safeInsertionRowOutsideMultiRow(
+        items: List<RemoteCanvasItem>,
+        desiredRow: Int,
+    ): Int {
+        val maxR = maxRowCount(items)
+        val clamped = desiredRow.coerceIn(0, maxR)
+        val blocker = items.firstOrNull { !it.isHidden && it.rowSpan > 1 && clamped > it.row && clamped < it.row + it.rowSpan }
+        return if (blocker != null) {
+            val distTop = clamped - blocker.row
+            val distBot = (blocker.row + blocker.rowSpan) - clamped
+            if (distTop <= distBot) blocker.row else (blocker.row + blocker.rowSpan).coerceAtMost(maxR)
+        } else {
+            clamped
+        }
+    }
+
+    private fun insertRowBandForSplitBar(
+        items: List<RemoteCanvasItem>,
+        insertRow: Int,
+        newRowItems: List<RemoteCanvasItem>,
+    ): List<RemoteCanvasItem> {
+        val safeRow = insertRow.coerceAtLeast(0)
+        val shifted = items.map { item ->
+            if (!item.isHidden && item.row >= safeRow) {
+                item.copy(row = item.row + 1)
+            } else {
+                item
+            }
+        }
+        val placed = newRowItems.map { clampItem(it.copy(row = safeRow)) }
+        return compactEmptyRowsBeforeDpad(resolveNonOverlapping(shifted + placed))
+    }
+
+    /**
+     * Converts the BT / Wi-Fi / Status bar into individual movable & resizable 12-subcolumn grid buttons.
+     * Idempotent: strips any existing split transport items first and guarantees zero overlap.
+     */
+    fun splitTransportBarItems(
+        items: List<RemoteCanvasItem>,
+        config: TransportBarConfig,
+        isGlassStyle: Boolean = false,
+    ): List<RemoteCanvasItem> {
+        val base = items.filterNot { isSplitTransportAction(it.action) }
+        val shape = barShapeToCanvasShape(config.shape)
+        val height = config.size.heightDp.toFloat().coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+        val appearance = if (isGlassStyle && config.appearance == RemoteCanvasAppearance.SOLID) {
+            RemoteCanvasAppearance.LIQUID_GLASS
+        } else {
+            config.appearance
+        }
+        val cornerRadius = config.shape.cornerDp.toFloat().coerceIn(MIN_CORNER_DP, MAX_CORNER_DP)
+        val insertRow = when (config.placement) {
+            BarPlacement.TOP -> 0
+            BarPlacement.MIDDLE -> safeInsertionRowOutsideMultiRow(base, config.middleRowIndex)
+            BarPlacement.BOTTOM -> maxRowCount(base)
+        }
+
+        val barButtons = if (config.showLatencyBadge) {
+            listOf(
+                RemoteCanvasItem(
+                    id = "split_bar_bt",
+                    label = "BT",
+                    action = BAR_TRANSPORT_BT,
+                    iconKey = "bluetooth",
+                    row = insertRow,
+                    col = 0,
+                    colSpan = 4,
+                    heightDp = height,
+                    shape = shape,
+                    appearance = appearance,
+                    cornerRadiusDp = cornerRadius,
+                    isBuiltIn = true,
+                ),
+                RemoteCanvasItem(
+                    id = "split_bar_wifi",
+                    label = "Wi-Fi",
+                    action = BAR_TRANSPORT_WIFI,
+                    iconKey = "wifi",
+                    row = insertRow,
+                    col = 4,
+                    colSpan = 4,
+                    heightDp = height,
+                    shape = shape,
+                    appearance = appearance,
+                    cornerRadiusDp = cornerRadius,
+                    isBuiltIn = true,
+                ),
+                RemoteCanvasItem(
+                    id = "split_bar_status",
+                    label = "Status",
+                    action = BAR_TRANSPORT_STATUS,
+                    iconKey = "status",
+                    row = insertRow,
+                    col = 8,
+                    colSpan = 4,
+                    heightDp = height,
+                    shape = shape,
+                    appearance = appearance,
+                    cornerRadiusDp = cornerRadius,
+                    isBuiltIn = true,
+                ),
+            )
+        } else {
+            listOf(
+                RemoteCanvasItem(
+                    id = "split_bar_bt",
+                    label = "BT",
+                    action = BAR_TRANSPORT_BT,
+                    iconKey = "bluetooth",
+                    row = insertRow,
+                    col = 0,
+                    colSpan = 6,
+                    heightDp = height,
+                    shape = shape,
+                    appearance = appearance,
+                    cornerRadiusDp = cornerRadius,
+                    isBuiltIn = true,
+                ),
+                RemoteCanvasItem(
+                    id = "split_bar_wifi",
+                    label = "Wi-Fi",
+                    action = BAR_TRANSPORT_WIFI,
+                    iconKey = "wifi",
+                    row = insertRow,
+                    col = 6,
+                    colSpan = 6,
+                    heightDp = height,
+                    shape = shape,
+                    appearance = appearance,
+                    cornerRadiusDp = cornerRadius,
+                    isBuiltIn = true,
+                ),
+            )
+        }
+
+        return insertRowBandForSplitBar(base, insertRow, barButtons)
+    }
+
+    /** Removes split BT / Wi-Fi / Status grid buttons and compacts empty rows cleanly. */
+    fun regroupTransportBarItems(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> {
+        val remaining = items.filterNot { isSplitTransportAction(it.action) }
+        return compactEmptyRowsBeforeDpad(resolveNonOverlapping(remaining))
+    }
+
+    /**
+     * Converts the Remote | Keys | Touch (+ optional Media | 123) bar into individual grid buttons.
+     * Distributes 12 subcolumns evenly across active tabs with zero overlap.
+     */
+    fun splitModeBarItems(
+        items: List<RemoteCanvasItem>,
+        config: ModeTabBarConfig,
+        showMediaTab: Boolean = false,
+        showNumpadTab: Boolean = false,
+        isGlassStyle: Boolean = false,
+    ): List<RemoteCanvasItem> {
+        val base = items.filterNot { isSplitModeAction(it.action) }
+        val safeConfig = config.clamped()
+        data class TabSpec(val id: String, val label: String, val action: String, val iconKey: String)
+
+        val tabs = buildList {
+            if (safeConfig.showRemoteTab) add(TabSpec("split_mode_remote", "Remote", BAR_MODE_REMOTE, "remote"))
+            if (safeConfig.showKeysTab) add(TabSpec("split_mode_keys", "Keys", BAR_MODE_KEYS, "keyboard"))
+            if (safeConfig.showTouchTab) add(TabSpec("split_mode_touch", "Touch", BAR_MODE_TOUCH, "touch"))
+            if (showMediaTab) add(TabSpec("split_mode_media", "Media", BAR_MODE_MEDIA, "media"))
+            if (showNumpadTab) add(TabSpec("split_mode_numpad", "123", BAR_MODE_NUMPAD, "numpad"))
+        }.ifEmpty {
+            listOf(TabSpec("split_mode_remote", "Remote", BAR_MODE_REMOTE, "remote"))
+        }
+
+        val count = tabs.size.coerceAtLeast(1)
+        val baseSpan = GRID_COLUMNS / count
+        val remainder = GRID_COLUMNS % count
+        val shape = barShapeToCanvasShape(safeConfig.shape)
+        val height = safeConfig.size.heightDp.toFloat().coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+        val labelMode = when (safeConfig.displayStyle) {
+            ModeTabDisplayStyle.ICON_AND_TEXT -> RemoteCanvasLabelMode.ICON_AND_TEXT
+            ModeTabDisplayStyle.ICON_ONLY -> RemoteCanvasLabelMode.ICON_ONLY
+            ModeTabDisplayStyle.TEXT_ONLY -> RemoteCanvasLabelMode.TEXT_ONLY
+        }
+        val appearance = if (isGlassStyle && safeConfig.appearance == RemoteCanvasAppearance.SOLID) {
+            RemoteCanvasAppearance.LIQUID_GLASS
+        } else {
+            safeConfig.appearance
+        }
+        val cornerRadius = safeConfig.shape.cornerDp.toFloat().coerceIn(MIN_CORNER_DP, MAX_CORNER_DP)
+
+        val hasSplitTransportTop = base.any { !it.isHidden && isSplitTransportAction(it.action) && it.row == 0 }
+        val insertRow = when (safeConfig.placement) {
+            BarPlacement.TOP -> if (hasSplitTransportTop) 1 else 0
+            BarPlacement.MIDDLE -> safeInsertionRowOutsideMultiRow(base, safeConfig.middleRowIndex)
+            BarPlacement.BOTTOM -> maxRowCount(base)
+        }
+
+        var cursorCol = 0
+        val barButtons = tabs.mapIndexed { idx, spec ->
+            val span = (baseSpan + if (idx < remainder) 1 else 0).coerceAtLeast(MIN_COL_SPAN)
+            val col = cursorCol.coerceIn(0, GRID_COLUMNS - span)
+            cursorCol += span
+            RemoteCanvasItem(
+                id = spec.id,
+                label = spec.label,
+                action = spec.action,
+                iconKey = spec.iconKey,
+                row = insertRow,
+                col = col,
+                colSpan = span,
+                heightDp = height,
+                shape = shape,
+                appearance = appearance,
+                labelMode = labelMode,
+                cornerRadiusDp = cornerRadius,
+                isBuiltIn = true,
+            )
+        }
+
+        return insertRowBandForSplitBar(base, insertRow, barButtons)
+    }
+
+    /** Removes split Mode bar grid buttons and compacts empty rows cleanly. */
+    fun regroupModeBarItems(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> {
+        val remaining = items.filterNot { isSplitModeAction(it.action) }
+        return compactEmptyRowsBeforeDpad(resolveNonOverlapping(remaining))
     }
 }
 

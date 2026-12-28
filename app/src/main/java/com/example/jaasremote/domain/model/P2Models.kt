@@ -12,22 +12,34 @@ enum class RemoteMode(val label: String, val shortLabel: String) {
         fun visibleModes(
             showMediaTab: Boolean = false,
             showNumpadTab: Boolean = false,
+            showRemoteTab: Boolean = true,
+            showKeysTab: Boolean = true,
+            showTouchTab: Boolean = true,
         ): List<RemoteMode> = buildList {
-            add(REMOTE)
-            add(KEYBOARD)
-            add(TOUCHPAD)
+            if (showRemoteTab) add(REMOTE)
+            if (showKeysTab) add(KEYBOARD)
+            if (showTouchTab) add(TOUCHPAD)
             if (showMediaTab) add(MEDIA)
             if (showNumpadTab) add(NUMPAD)
+            if (isEmpty()) add(REMOTE)
         }
 
         fun resolveVisibleMode(
             mode: RemoteMode,
             showMediaTab: Boolean = false,
             showNumpadTab: Boolean = false,
-        ): RemoteMode = when (mode) {
-            MEDIA -> if (showMediaTab) MEDIA else REMOTE
-            NUMPAD -> if (showNumpadTab) NUMPAD else REMOTE
-            else -> mode
+            showRemoteTab: Boolean = true,
+            showKeysTab: Boolean = true,
+            showTouchTab: Boolean = true,
+        ): RemoteMode {
+            val allowed = visibleModes(
+                showMediaTab = showMediaTab,
+                showNumpadTab = showNumpadTab,
+                showRemoteTab = showRemoteTab,
+                showKeysTab = showKeysTab,
+                showTouchTab = showTouchTab,
+            )
+            return if (mode in allowed) mode else allowed.first()
         }
     }
 }

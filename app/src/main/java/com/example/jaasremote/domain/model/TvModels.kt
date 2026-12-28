@@ -76,4 +76,7 @@ data class AppSettings(
     val quadCornerButtons: List<QuadCornerButton> = QuadCornerButton.defaults(),
     val gridSpacing: GridSpacingPreset = GridSpacingPreset.NORMAL,
     val customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+    val transportBarConfig: TransportBarConfig = TransportBarConfig(),
+    val modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
+    val editorPanelDockPosition: EditorPanelDockPosition = EditorPanelDockPosition.BOTTOM,
 )
