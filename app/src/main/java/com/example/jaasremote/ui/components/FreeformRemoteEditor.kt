@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.InputCustomButton
@@ -110,10 +111,12 @@ import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCanvasLabelMode
 import com.example.jaasremote.domain.model.RemoteCanvasShape
 import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.TvAppItem
+import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
 import kotlin.math.PI
@@ -146,7 +149,7 @@ fun FreeformEditToolbar(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.surface.copy(alpha = 0.96f))
+            .background(colors.surface.copy(alpha = (colors.buttonSurface.alpha * 0.78f + 0.18f).coerceIn(0.28f, 0.96f)))
             .border(1.dp, colors.accent.copy(alpha = 0.45f), shape)
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .testTag("freeform_edit_toolbar"),
@@ -231,6 +234,24 @@ private enum class EditBottomTab(val label: String, val icon: ImageVector) {
     LOOK("Look", Icons.Rounded.Dashboard),
 }
 
+private data class PendingAutoFit(
+    val itemId: String,
+    val itemLabel: String,
+    val targetRow: Int,
+    val insertCenterCol: Float,
+    val proposedCount: Int,
+    val proposedColsEach: Int,
+)
+
+private fun formatColSpanLabel(colSpan: Int): String = when (colSpan) {
+    3 -> "3/12 (1/4)"
+    4 -> "4/12 (1/3)"
+    6 -> "6/12 (1/2)"
+    9 -> "9/12 (3/4)"
+    12 -> "12/12 (Full)"
+    else -> "$colSpan/12 cols"
+}
+
 private val OvalTileShape: Shape = GenericShape { size, _ ->
     addOval(Rect(0f, 0f, size.width, size.height))
 }
@@ -253,11 +274,21 @@ private val SquircleTileShape: Shape = GenericShape { size, _ ->
     close()
 }
 
-private fun resolveTileShape(item: RemoteCanvasItem): Shape = when (item.shape) {
+private fun resolveTileShape(
+    item: RemoteCanvasItem,
+    customization: RemoteCustomizationConfig = RemoteCustomizationConfig(),
+): Shape = when (item.shape) {
     RemoteCanvasShape.CIRCLE -> CircleShape
     RemoteCanvasShape.OVAL -> OvalTileShape
     RemoteCanvasShape.SQUARE -> RoundedCornerShape(4.dp)
-    RemoteCanvasShape.ROUNDED_SQUARE -> RoundedCornerShape(item.cornerRadiusDp.dp)
+    RemoteCanvasShape.ROUNDED_SQUARE -> {
+        val radius = if (item.cornerRadiusDp == 14f) {
+            customization.cornerRadiusDp.coerceIn(8, 32).dp
+        } else {
+            item.cornerRadiusDp.dp
+        }
+        RoundedCornerShape(radius)
+    }
     RemoteCanvasShape.PILL -> RoundedCornerShape(50)
     RemoteCanvasShape.SQUIRCLE -> SquircleTileShape
 }
@@ -299,6 +330,11 @@ fun FreeformRemoteCanvas(
     onExecuteAction: (String, String) -> Unit = { _, _ -> },
     showModelsSheet: Boolean = false,
     onDismissModelsSheet: () -> Unit = {},
+    customization: RemoteCustomizationConfig = RemoteCustomizationConfig(),
+    uiStyle: UiStyle = UiStyle.CLASSIC,
+    customButtons: List<CustomButtonDefinition> = emptyList(),
+    onCustomButtonAction: (CustomButtonDefinition, Boolean) -> Unit = { _, _ -> },
+    surfaceStyle: RemoteSurfaceStyle? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -307,12 +343,16 @@ fun FreeformRemoteCanvas(
     val safeItems = remember(baseSafeItems, dPadStyle, quadCornerButtons) {
         RemoteGridEngine.adjustBottomControlsForDPadStyle(baseSafeItems, dPadStyle, quadCornerButtons)
     }
+    val visibleItems = remember(safeItems, customization) {
+        RemoteGridEngine.applyCustomizationVisibility(safeItems, customization)
+    }
     val normalizedCorners = remember(quadCornerButtons) { QuadCornerCodec.normalize(quadCornerButtons) }
     var selectedId by remember(isEditMode) { mutableStateOf<String?>(null) }
     var selectedCornerSlot by remember(isEditMode) { mutableStateOf<QuadCornerSlot?>(null) }
     var swapModeForId by remember { mutableStateOf<String?>(null) }
     var swapCornerSlot by remember { mutableStateOf<QuadCornerSlot?>(null) }
     var activeTab by remember(isEditMode) { mutableStateOf<EditBottomTab?>(null) }
+    var pendingAutoFit by remember(isEditMode) { mutableStateOf<PendingAutoFit?>(null) }
 
     val selectedItem = remember(safeItems, selectedId) { safeItems.firstOrNull { it.id == selectedId } }
     val selectedCorner = remember(normalizedCorners, selectedCornerSlot) {
@@ -320,10 +360,15 @@ fun FreeformRemoteCanvas(
     }
     val hiddenItems = remember(safeItems) { safeItems.filter { it.isHidden } }
 
-    val gapVal = gridSpacing.dpValue
+    val gapVal = RemoteGridEngine.effectiveGridGapDp(gridSpacing, customization)
     val gapDp = gapVal.dp
-    val rowHeightsDp = remember(safeItems, gapVal) {
-        RemoteGridEngine.computeRowHeightsDp(safeItems, gapVal)
+    val rowHeightsDp = remember(visibleItems, gapVal, customization.buttonSizeScale, customization.dpadScale) {
+        RemoteGridEngine.computeRowHeightsDp(
+            items = visibleItems,
+            gapDp = gapVal,
+            buttonSizeScale = customization.buttonSizeScale,
+            dpadScale = customization.dpadScale,
+        )
     }
     val rowOffsetsDp = remember(rowHeightsDp, gapVal) {
         buildList(rowHeightsDp.size) {
@@ -350,8 +395,8 @@ fun FreeformRemoteCanvas(
                 .padding(
                     bottom = when {
                         !isEditMode -> 8.dp
-                        activeTab == EditBottomTab.LOOK -> 310.dp
-                        activeTab == EditBottomTab.SIZE -> 270.dp
+                        activeTab == EditBottomTab.LOOK -> 342.dp
+                        activeTab == EditBottomTab.SIZE -> 310.dp
                         activeTab == EditBottomTab.STYLE -> 286.dp
                         activeTab != null -> 224.dp
                         else -> 68.dp
@@ -392,6 +437,10 @@ fun FreeformRemoteCanvas(
                 var draggingId by remember { mutableStateOf<String?>(null) }
                 var previewRow by remember { mutableIntStateOf(-1) }
                 var previewCol by remember { mutableIntStateOf(-1) }
+                var previewCenterCol by remember { mutableFloatStateOf(0f) }
+                var previewPlan by remember {
+                    mutableStateOf<RemoteGridEngine.DragDropPlan>(RemoteGridEngine.DragDropPlan.NoChange)
+                }
 
                 // Subtle 12-subcolumn grid guides when editing + snap guides enabled
                 if (isEditMode && snapEnabled) {
@@ -423,29 +472,80 @@ fun FreeformRemoteCanvas(
                     }
                 }
 
-                // Target cell highlight shown while dragging
+                // Target slot highlight or between-buttons insertion bar shown while dragging
                 val activeDragItem = draggingId?.let { id -> safeItems.firstOrNull { it.id == id } }
-                if (isEditMode && activeDragItem != null && previewRow >= 0 && previewCol >= 0) {
-                    val tx = previewCol * subColUnitPx
-                    val ty = rowOffsetsPx.getOrElse(previewRow) { 0f }
-                    val tw = (activeDragItem.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
-                    val endRow = (previewRow + activeDragItem.rowSpan - 1).coerceIn(0, totalRows - 1)
-                    val th = ((rowOffsetsPx.getOrElse(endRow) { ty } + rowHeightsPx.getOrElse(endRow) { 0f }) - ty)
-                        .coerceAtLeast(1f)
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
-                            .size(
-                                width = with(density) { tw.toDp() },
-                                height = with(density) { th.toDp() },
+                if (isEditMode && activeDragItem != null) {
+                    when (val plan = previewPlan) {
+                        is RemoteGridEngine.DragDropPlan.FreeDrop -> {
+                            val tx = plan.col * subColUnitPx
+                            val ty = rowOffsetsPx.getOrElse(plan.row) { 0f }
+                            val tw = (plan.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
+                            val endRow = (plan.row + activeDragItem.rowSpan - 1).coerceIn(0, totalRows - 1)
+                            val th = ((rowOffsetsPx.getOrElse(endRow) { ty } + rowHeightsPx.getOrElse(endRow) { 0f }) - ty)
+                                .coerceAtLeast(1f)
+                            Box(
+                                modifier = Modifier
+                                    .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                                    .size(width = with(density) { tw.toDp() }, height = with(density) { th.toDp() })
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(themeAccent.copy(alpha = 0.22f))
+                                    .border(2.dp, themeAccent, RoundedCornerShape(16.dp)),
                             )
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(themeAccent.copy(alpha = 0.20f))
-                            .border(2.dp, themeAccent, RoundedCornerShape(16.dp)),
-                    )
+                        }
+
+                        is RemoteGridEngine.DragDropPlan.SwapWith -> {
+                            val tx = plan.col * subColUnitPx
+                            val ty = rowOffsetsPx.getOrElse(plan.row) { 0f }
+                            val tw = (plan.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
+                            val endRow = (plan.row + activeDragItem.rowSpan - 1).coerceIn(0, totalRows - 1)
+                            val th = ((rowOffsetsPx.getOrElse(endRow) { ty } + rowHeightsPx.getOrElse(endRow) { 0f }) - ty)
+                                .coerceAtLeast(1f)
+                            Box(
+                                modifier = Modifier
+                                    .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                                    .size(width = with(density) { tw.toDp() }, height = with(density) { th.toDp() })
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(themeAccent.copy(alpha = 0.18f))
+                                    .border(2.dp, themeAccent, RoundedCornerShape(16.dp)),
+                            )
+                        }
+
+                        is RemoteGridEngine.DragDropPlan.InsertBetween -> {
+                            val ty = rowOffsetsPx.getOrElse(plan.row) { 0f }
+                            val th = rowHeightsPx.getOrElse(plan.row) { with(density) { RemoteGridEngine.BASE_ROW_DP.dp.toPx() } }
+                            val seamX = (plan.seamSubCol * subColUnitPx - gapPx / 2f)
+                                .coerceIn(0f, (totalWidthPx - with(density) { 4.dp.toPx() }).coerceAtLeast(0f))
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(8f)
+                                    .offset { IntOffset(seamX.roundToInt(), ty.roundToInt()) }
+                                    .size(width = 4.dp, height = with(density) { th.toDp() })
+                                    .clip(CircleShape)
+                                    .background(themeAccent),
+                            )
+                        }
+
+                        is RemoteGridEngine.DragDropPlan.RowFullHint -> {
+                            val ty = rowOffsetsPx.getOrElse(plan.row) { 0f }
+                            val th = rowHeightsPx.getOrElse(plan.row) { with(density) { RemoteGridEngine.BASE_ROW_DP.dp.toPx() } }
+                            val seamX = (plan.seamSubCol * subColUnitPx - gapPx / 2f)
+                                .coerceIn(0f, (totalWidthPx - with(density) { 4.dp.toPx() }).coerceAtLeast(0f))
+                            val hintColor = Color(0xFFF59E0B)
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(8f)
+                                    .offset { IntOffset(seamX.roundToInt(), ty.roundToInt()) }
+                                    .size(width = 4.dp, height = with(density) { th.toDp() })
+                                    .clip(CircleShape)
+                                    .background(hintColor),
+                            )
+                        }
+
+                        RemoteGridEngine.DragDropPlan.NoChange -> Unit
+                    }
                 }
 
-                safeItems.filterNot { it.isHidden }.forEach { item ->
+                visibleItems.filterNot { it.isHidden }.forEach { item ->
                     val isSelected = isEditMode && selectedId == item.id
                     val isDragging = draggingId == item.id
 
@@ -459,23 +559,23 @@ fun FreeformRemoteCanvas(
 
                     val desiredHPx = with(density) {
                         val rawH = if (RemoteGridEngine.isDpadOrPad(item)) {
-                            (item.heightDp * item.overallScale).coerceIn(
-                                RemoteGridEngine.MIN_DPAD_HEIGHT_DP,
-                                RemoteGridEngine.MAX_DPAD_HEIGHT_DP,
+                            (item.heightDp * item.overallScale * customization.dpadScale.coerceIn(0.80f, 1.20f)).coerceIn(
+                                RemoteGridEngine.MIN_DPAD_HEIGHT_DP * 0.80f,
+                                RemoteGridEngine.MAX_DPAD_HEIGHT_DP * 1.20f,
                             )
                         } else {
-                            (item.heightDp * item.overallScale).coerceIn(
+                            (item.heightDp * item.overallScale * customization.buttonSizeScale.coerceIn(0.80f, 1.30f)).coerceIn(
                                 RemoteGridEngine.MIN_BUTTON_HEIGHT_DP,
-                                RemoteGridEngine.MAX_BUTTON_HEIGHT_DP,
+                                RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 1.30f,
                             )
                         }
                         rawH.dp.toPx()
                     }
-                    val rawWPx = (slotWPx * item.widthScale * item.overallScale)
-                        .coerceAtLeast(with(density) { 36.dp.toPx() })
+                    // Render width fills the exact logical colSpan slot edge-to-edge (no phantom dead gap)
+                    val rawWPx = slotWPx.coerceAtLeast(with(density) { 28.dp.toPx() })
                     val finalHPx = desiredHPx.coerceAtLeast(with(density) { 36.dp.toPx() })
 
-                    // Enforce true 1:1 circle aspect ratio for CIRCLE shape on normal buttons & D-Pads
+                    // Enforce true 1:1 circle aspect ratio for CIRCLE shape centered inside its slot
                     val isCircleSquare = item.shape == RemoteCanvasShape.CIRCLE
                     val renderWPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else rawWPx
                     val renderHPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else finalHPx
@@ -550,14 +650,21 @@ fun FreeformRemoteCanvas(
                                     selectedCornerSlot = null
                                     selectedId = item.id
                                     draggingId = item.id
+                                    pendingAutoFit = null
                                     previewRow = item.row
                                     previewCol = item.col
+                                    previewCenterCol = item.col + item.colSpan / 2f
+                                    previewPlan = RemoteGridEngine.DragDropPlan.NoChange
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
                                     liveDx += dragAmount.x
                                     liveDy += dragAmount.y
-                                    val targetCol = ((slotXPx + liveDx) / subColUnitPx)
+                                    val draggedCenterX = (slotXPx + liveDx + slotWPx / 2f)
+                                        .coerceIn(0f, totalWidthPx.coerceAtLeast(1f))
+                                    val centerCol = (draggedCenterX / subColUnitPx)
+                                        .coerceIn(0f, RemoteGridEngine.GRID_COLUMNS.toFloat())
+                                    val targetCol = (centerCol - item.colSpan / 2f)
                                         .roundToInt()
                                         .coerceIn(0, RemoteGridEngine.GRID_COLUMNS - item.colSpan)
                                     val draggedCenterY = slotYPx + liveDy + slotHPx / 2f
@@ -574,17 +681,46 @@ fun FreeformRemoteCanvas(
                                     }
                                     previewCol = targetCol
                                     previewRow = bestRow
+                                    previewCenterCol = centerCol
+                                    previewPlan = RemoteGridEngine.planDragDrop(
+                                        items = safeItems,
+                                        itemId = item.id,
+                                        targetRow = bestRow,
+                                        targetCol = targetCol,
+                                        pointerCenterCol = centerCol,
+                                    )
                                 },
                                 onDragEnd = {
                                     val tRow = previewRow
                                     val tCol = previewCol
+                                    val tCenterCol = previewCenterCol
+                                    val finalPlan = previewPlan
                                     liveDx = 0f
                                     liveDy = 0f
                                     draggingId = null
                                     previewRow = -1
                                     previewCol = -1
-                                    if (tRow >= 0 && tCol >= 0) {
-                                        onItemsChange(RemoteGridEngine.moveOrSwap(safeItems, item.id, tRow, tCol))
+                                    previewPlan = RemoteGridEngine.DragDropPlan.NoChange
+                                    if (finalPlan is RemoteGridEngine.DragDropPlan.RowFullHint) {
+                                        pendingAutoFit = PendingAutoFit(
+                                            itemId = item.id,
+                                            itemLabel = item.label,
+                                            targetRow = finalPlan.row,
+                                            insertCenterCol = tCenterCol,
+                                            proposedCount = finalPlan.proposedCount,
+                                            proposedColsEach = finalPlan.proposedColsEach,
+                                        )
+                                    } else if (tRow >= 0 && tCol >= 0) {
+                                        pendingAutoFit = null
+                                        onItemsChange(
+                                            RemoteGridEngine.moveOrInsert(
+                                                items = safeItems,
+                                                itemId = item.id,
+                                                targetRow = tRow,
+                                                targetCol = tCol,
+                                                pointerCenterCol = tCenterCol,
+                                            ),
+                                        )
                                     }
                                 },
                                 onDragCancel = {
@@ -593,6 +729,7 @@ fun FreeformRemoteCanvas(
                                     draggingId = null
                                     previewRow = -1
                                     previewCol = -1
+                                    previewPlan = RemoteGridEngine.DragDropPlan.NoChange
                                 },
                             )
                         }
@@ -626,6 +763,8 @@ fun FreeformRemoteCanvas(
                             dPadStyle = dPadStyle,
                             quadCornerButtons = normalizedCorners,
                             selectedCornerSlot = selectedCornerSlot,
+                            customization = customization,
+                            uiStyle = uiStyle,
                             isEditMode = isEditMode,
                             isSelected = isSelected,
                             onTap = {
@@ -650,6 +789,27 @@ fun FreeformRemoteCanvas(
                     }
                 }
             }
+
+            if (customButtons.isNotEmpty() && !isEditMode) {
+                Spacer(Modifier.height(gapDp))
+                val effectiveSurfaceStyle = surfaceStyle ?: RemoteSurfaceStyle(
+                    isGlass = uiStyle == UiStyle.LIQUID_GLASS,
+                    glassAlpha = customization.buttonTransparency,
+                    blurRadiusDp = customization.glassBlurDp,
+                    glowIntensity = customization.glowIntensity,
+                )
+                CustomButtonsStrip(
+                    buttons = customButtons,
+                    surfaceStyle = effectiveSurfaceStyle,
+                    vibrationEnabled = true,
+                    showLabels = customization.showLabels,
+                    iconSizeScale = customization.iconSizeScale,
+                    cornerRadiusDp = customization.cornerRadiusDp,
+                    glowIntensity = customization.glowIntensity,
+                    onTap = { btn -> onCustomButtonAction(btn, false) },
+                    onLongPress = { btn -> onCustomButtonAction(btn, true) },
+                )
+            }
         }
 
         // Slim overlay bottom bar (collapsed by default — NEVER squishes the grid!)
@@ -660,12 +820,59 @@ fun FreeformRemoteCanvas(
                     .fillMaxWidth()
                     .padding(bottom = 4.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(colors.surface.copy(alpha = 0.96f))
+                    .background(colors.surface.copy(alpha = (colors.buttonSurface.alpha * 0.78f + 0.18f).coerceIn(0.28f, 0.96f)))
                     .border(1.dp, themeAccent.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("freeform_inspector_bar"),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                val rowFullPrompt = pendingAutoFit
+                if (rowFullPrompt != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(themeAccent.copy(alpha = 0.14f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Row ${rowFullPrompt.targetRow + 1} full — fit ${rowFullPrompt.itemLabel} (${rowFullPrompt.proposedCount} × ${rowFullPrompt.proposedColsEach}/12)?",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        CompactOptionChip(
+                            label = "Auto-Fit Row",
+                            selected = true,
+                            accent = themeAccent,
+                            onClick = {
+                                onItemsChange(
+                                    RemoteGridEngine.autoFitRow(
+                                        items = safeItems,
+                                        targetRow = rowFullPrompt.targetRow,
+                                        extraItemId = rowFullPrompt.itemId,
+                                        insertCenterCol = rowFullPrompt.insertCenterCol,
+                                    ),
+                                )
+                                pendingAutoFit = null
+                            },
+                            modifier = Modifier.testTag("pending_autofit_row_button"),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        CompactOptionChip(
+                            label = "Cancel",
+                            selected = false,
+                            accent = colors.textSecondary,
+                            onClick = { pendingAutoFit = null },
+                        )
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = activeTab != null,
                     enter = fadeIn() + slideInVertically { it / 2 },
@@ -738,11 +945,33 @@ fun FreeformRemoteCanvas(
 
                             EditBottomTab.SIZE -> {
                                 // Grid Spacing selector (always available)
-                                Text(
-                                    text = "Spacing",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textSecondary,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Spacing",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textSecondary,
+                                    )
+                                    if (selectedItem != null && selectedItem.rowSpan == 1 && !RemoteGridEngine.isDpadOrPad(selectedItem)) {
+                                        CompactOptionChip(
+                                            label = "Auto-Fit Row",
+                                            selected = false,
+                                            accent = themeAccent,
+                                            onClick = {
+                                                onItemsChange(
+                                                    RemoteGridEngine.autoFitRow(
+                                                        items = safeItems,
+                                                        targetRow = selectedItem.row,
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("autofit_row_button"),
+                                        )
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -762,29 +991,36 @@ fun FreeformRemoteCanvas(
 
                                 if (selectedItem == null) {
                                     Text(
-                                        text = "Tap any button to resize width, height & scale",
+                                        text = "Tap any button to resize width (columns), height & scale",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary,
                                     )
                                 } else {
                                     val isDpad = RemoteGridEngine.isDpadOrPad(selectedItem)
+                                    val targetRowSpan = if (isDpad) selectedItem.rowSpan else 1
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         listOf(
-                                            Triple("1×1", 3, 1),
-                                            Triple("2×1", 6, 1),
-                                            Triple("4×1", 12, 1),
-                                            Triple("2×2", 6, 2),
-                                        ).forEach { (label, cs, rs) ->
-                                            val active = selectedItem.colSpan == cs && selectedItem.rowSpan == rs
+                                            "1/4" to 3,
+                                            "1/3" to 4,
+                                            "1/2" to 6,
+                                            "Full" to 12,
+                                        ).forEach { (label, cs) ->
+                                            val active = selectedItem.colSpan == cs
                                             CompactOptionChip(
                                                 label = label,
                                                 selected = active,
                                                 accent = themeAccent,
-                                                onClick = { onItemsChange(RemoteGridEngine.resizeItem(safeItems, selectedItem.id, cs, rs)) },
-                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    onItemsChange(
+                                                        RemoteGridEngine.resizeItem(safeItems, selectedItem.id, cs, targetRowSpan),
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("width_preset_${cs}"),
                                             )
                                         }
                                     }
@@ -797,20 +1033,27 @@ fun FreeformRemoteCanvas(
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         DimensionStepperSlider(
-                                            label = "Width Scale",
-                                            valueLabel = "${(selectedItem.widthScale * 100f).roundToInt()}%",
-                                            value = selectedItem.widthScale,
-                                            valueRange = RemoteGridEngine.MIN_WIDTH_SCALE..RemoteGridEngine.MAX_WIDTH_SCALE,
-                                            step = 0.05f,
+                                            label = "Width",
+                                            valueLabel = formatColSpanLabel(selectedItem.colSpan),
+                                            value = selectedItem.colSpan.toFloat(),
+                                            valueRange = RemoteGridEngine.MIN_COL_SPAN.toFloat()..RemoteGridEngine.GRID_COLUMNS.toFloat(),
+                                            step = 1f,
                                             accent = themeAccent,
                                             onValueChange = { next ->
-                                                onItemsChange(
-                                                    RemoteGridEngine.updateItemDimensions(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        widthScale = next,
-                                                    ),
+                                                val nextCols = next.roundToInt().coerceIn(
+                                                    RemoteGridEngine.MIN_COL_SPAN,
+                                                    RemoteGridEngine.GRID_COLUMNS,
                                                 )
+                                                if (nextCols != selectedItem.colSpan) {
+                                                    onItemsChange(
+                                                        RemoteGridEngine.resizeItem(
+                                                            items = safeItems,
+                                                            itemId = selectedItem.id,
+                                                            newColSpan = nextCols,
+                                                            newRowSpan = selectedItem.rowSpan,
+                                                        ),
+                                                    )
+                                                }
                                             },
                                         )
                                         val hMin = if (isDpad) RemoteGridEngine.MIN_DPAD_HEIGHT_DP else RemoteGridEngine.MIN_BUTTON_HEIGHT_DP
@@ -1106,7 +1349,7 @@ fun FreeformRemoteCanvas(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(232.dp)
+                                        .height(264.dp)
                                         .verticalScroll(rememberScrollState()),
                                 ) {
                                     RemoteModelsAndThemesPicker(
@@ -1399,6 +1642,8 @@ private fun GridControlTile(
     dPadStyle: DPadStyle,
     quadCornerButtons: List<QuadCornerButton>,
     selectedCornerSlot: QuadCornerSlot?,
+    customization: RemoteCustomizationConfig,
+    uiStyle: UiStyle,
     isEditMode: Boolean,
     isSelected: Boolean,
     onTap: () -> Unit,
@@ -1412,11 +1657,14 @@ private fun GridControlTile(
     val themeAccent = item.accentColorHex?.let { parseAccentColor(it) } ?: colors.accent
     val iconColor = item.iconColorHex?.let { parseAccentColor(it) } ?: if (item.accentColorHex != null) themeAccent else themeText
     val textColor = item.textColorHex?.let { parseAccentColor(it) } ?: themeText
-    val shape = resolveTileShape(item)
+    val shape = resolveTileShape(item, customization)
+    val useLiquidGlass = (uiStyle == UiStyle.LIQUID_GLASS || item.appearance == RemoteCanvasAppearance.LIQUID_GLASS) &&
+        item.appearance != RemoteCanvasAppearance.OUTLINE &&
+        item.appearance != RemoteCanvasAppearance.MINIMAL
 
     val bgColor = when (item.appearance) {
-        RemoteCanvasAppearance.LIQUID_GLASS -> themeBtn.copy(alpha = (themeBtn.alpha * 0.72f * item.opacity).coerceIn(0.25f, 0.96f))
-        RemoteCanvasAppearance.SOLID -> themeBtn.copy(alpha = (themeBtn.alpha * item.opacity).coerceIn(0.30f, 1.0f))
+        RemoteCanvasAppearance.LIQUID_GLASS -> themeBtn.copy(alpha = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.96f))
+        RemoteCanvasAppearance.SOLID -> themeBtn.copy(alpha = (themeBtn.alpha * item.opacity).coerceIn(0.20f, 1.0f))
         RemoteCanvasAppearance.OUTLINE -> Color.Transparent
         RemoteCanvasAppearance.MINIMAL -> Color.Transparent
     }
@@ -1424,9 +1672,31 @@ private fun GridControlTile(
         isSelected -> colors.accent
         item.appearance == RemoteCanvasAppearance.OUTLINE -> themeAccent.copy(alpha = 0.80f)
         item.appearance == RemoteCanvasAppearance.MINIMAL -> Color.Transparent
+        customization.glowIntensity > 0.65f && item.accentColorHex == null ->
+            themeAccent.copy(alpha = (0.28f + 0.35f * customization.glowIntensity).coerceIn(0.25f, 0.68f))
         else -> themeBorder
     }
     val borderWidth = if (isSelected) 2.dp else 1.dp
+
+    @Composable
+    fun Modifier.tileSurfaceModifier(targetShape: Shape): Modifier = if (useLiquidGlass) {
+        iosLiquidGlassSurface(
+            shape = targetShape,
+            transparency = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.92f),
+            glassBlurDp = customization.glassBlurDp,
+            glowIntensity = customization.glowIntensity,
+            tintOverride = item.accentColorHex?.let { parseAccentColor(it).copy(alpha = if (colors.isDark) 0.20f else 0.16f) },
+            borderOverride = if (isSelected) colors.accent else null,
+            accentColor = themeAccent,
+            borderWidth = borderWidth,
+        )
+    } else {
+        this
+            .alpha(item.opacity)
+            .clip(targetShape)
+            .background(bgColor)
+            .border(borderWidth, borderColor, targetShape)
+    }
 
     when (item.action) {
         RemoteGridEngine.NAV_DPAD -> {
@@ -1435,6 +1705,8 @@ private fun GridControlTile(
                 dPadStyle = dPadStyle,
                 quadCornerButtons = quadCornerButtons,
                 selectedCornerSlot = selectedCornerSlot,
+                customization = customization,
+                useLiquidGlass = useLiquidGlass,
                 bgColor = bgColor,
                 borderColor = borderColor,
                 borderWidth = borderWidth,
@@ -1452,10 +1724,7 @@ private fun GridControlTile(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(item.opacity)
-                    .clip(shape)
-                    .background(bgColor)
-                    .border(borderWidth, borderColor, shape)
+                    .tileSurfaceModifier(shape)
                     .then(
                         if (isEditMode) {
                             Modifier.clickable(onClick = onTap)
@@ -1490,7 +1759,8 @@ private fun GridControlTile(
                         },
                     ),
             ) {
-                val iconDp = RemoteGridEngine.computeProportionalIconDp(maxWidth.value, maxHeight.value, item.overallScale).dp
+                val iconDp = (RemoteGridEngine.computeProportionalIconDp(maxWidth.value, maxHeight.value, item.overallScale) *
+                    customization.iconSizeScale).coerceIn(14f, 44f).dp
                 val fontSp = RemoteGridEngine.computeProportionalFontSp(maxWidth.value, maxHeight.value, item.overallScale).sp
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(
@@ -1501,13 +1771,15 @@ private fun GridControlTile(
                             .size(iconDp)
                             .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
                     )
-                    Text(
-                        text = "Swipe · Tap OK",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSp),
-                        color = themeText.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (customization.showLabels) {
+                        Text(
+                            text = "Swipe · Tap OK",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSp),
+                            color = themeText.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -1528,12 +1800,10 @@ private fun GridControlTile(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(item.opacity)
-                    .clip(shape)
-                    .background(bgColor)
-                    .border(borderWidth, borderColor, shape),
+                    .tileSurfaceModifier(shape),
             ) {
-                val iconDp = RemoteGridEngine.computeProportionalIconDp(maxWidth.value, maxHeight.value, item.overallScale).dp
+                val iconDp = (RemoteGridEngine.computeProportionalIconDp(maxWidth.value, maxHeight.value, item.overallScale) *
+                    customization.iconSizeScale).coerceIn(14f, 44f).dp
                 val fontSp = RemoteGridEngine.computeProportionalFontSp(maxWidth.value, maxHeight.value, item.overallScale).sp
                 val labelText = if (isVol) "VOL" else "CH"
 
@@ -1594,23 +1864,26 @@ private fun GridControlTile(
         }
 
         else -> {
+            val effectiveLabelMode = if (!customization.showLabels && item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+                RemoteCanvasLabelMode.ICON_ONLY
+            } else {
+                item.labelMode
+            }
             BoxWithConstraints(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(item.opacity)
-                    .clip(shape)
-                    .background(bgColor)
-                    .border(borderWidth, borderColor, shape)
+                    .tileSurfaceModifier(shape)
                     .clickable(onClick = onTap),
             ) {
                 val widthDp = maxWidth.value
                 val heightDp = maxHeight.value
                 val isNarrow = widthDp < 88f
                 val stackVertical = (item.orientation == RemoteButtonOrientation.VERTICAL) ||
-                    (isNarrow && heightDp >= 56f && item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT)
+                    (isNarrow && heightDp >= 56f && effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT)
                 val horizPad = if (isNarrow) 4.dp else 8.dp
-                val iconDp = RemoteGridEngine.computeProportionalIconDp(widthDp, heightDp, item.overallScale).dp
+                val iconDp = (RemoteGridEngine.computeProportionalIconDp(widthDp, heightDp, item.overallScale) *
+                    customization.iconSizeScale).coerceIn(14f, 44f).dp
                 val baseFontSp = RemoteGridEngine.computeProportionalFontSp(widthDp, heightDp, item.overallScale)
                 val fittedFontSp = if (isNarrow && item.label.length >= 6) {
                     (baseFontSp * 0.88f).coerceAtLeast(10f).sp
@@ -1627,7 +1900,7 @@ private fun GridControlTile(
                             .fillMaxSize()
                             .padding(horizontal = horizPad, vertical = 2.dp),
                     ) {
-                        if (item.labelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
                             Icon(
                                 imageVector = canvasIconForKey(item.iconKey),
                                 contentDescription = item.label,
@@ -1637,10 +1910,10 @@ private fun GridControlTile(
                                     .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
                             )
                         }
-                        if (item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+                        if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
                             Spacer(Modifier.height(2.dp))
                         }
-                        if (item.labelMode != RemoteCanvasLabelMode.ICON_ONLY) {
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.ICON_ONLY) {
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
@@ -1658,7 +1931,7 @@ private fun GridControlTile(
                             .fillMaxSize()
                             .padding(horizontal = horizPad),
                     ) {
-                        if (item.labelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
                             Icon(
                                 imageVector = canvasIconForKey(item.iconKey),
                                 contentDescription = item.label,
@@ -1668,10 +1941,10 @@ private fun GridControlTile(
                                     .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
                             )
                         }
-                        if (item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+                        if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
                             Spacer(Modifier.width(iconSpacing))
                         }
-                        if (item.labelMode != RemoteCanvasLabelMode.ICON_ONLY) {
+                        if (effectiveLabelMode != RemoteCanvasLabelMode.ICON_ONLY) {
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
@@ -1693,6 +1966,8 @@ private fun DPadClusterTile(
     dPadStyle: DPadStyle,
     quadCornerButtons: List<QuadCornerButton>,
     selectedCornerSlot: QuadCornerSlot?,
+    customization: RemoteCustomizationConfig,
+    useLiquidGlass: Boolean,
     bgColor: Color,
     borderColor: Color,
     borderWidth: androidx.compose.ui.unit.Dp,
@@ -1707,6 +1982,24 @@ private fun DPadClusterTile(
     val themeBorder = colors.buttonBorder
     val themeSurface = colors.surface
 
+    @Composable
+    fun Modifier.dpadBodyModifier(targetShape: Shape): Modifier = if (useLiquidGlass) {
+        iosLiquidGlassSurface(
+            shape = targetShape,
+            transparency = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.92f),
+            glassBlurDp = customization.glassBlurDp,
+            glowIntensity = customization.glowIntensity,
+            borderOverride = if (borderColor == colors.accent) colors.accent else null,
+            accentColor = themeAccent,
+            borderWidth = borderWidth,
+        )
+    } else {
+        this
+            .clip(targetShape)
+            .background(bgColor)
+            .border(borderWidth, borderColor, targetShape)
+    }
+
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1716,16 +2009,15 @@ private fun DPadClusterTile(
     ) {
         val minSide = minOf(maxWidth, maxHeight)
         val scaleFactor = (minSide.value / RemoteGridEngine.DEFAULT_DPAD_HEIGHT_DP).coerceIn(0.68f, 1.45f) *
-            item.overallScale.coerceIn(0.75f, 1.35f)
+            item.overallScale.coerceIn(0.75f, 1.35f) *
+            customization.iconSizeScale.coerceIn(0.80f, 1.30f)
         when (dPadStyle) {
             DPadStyle.CLASSIC_CIRCLE -> {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(minSide)
-                        .clip(CircleShape)
-                        .background(bgColor)
-                        .border(borderWidth, borderColor, CircleShape)
+                        .dpadBodyModifier(CircleShape)
                         .then(if (isEditMode) Modifier.clickable(onClick = onTap) else Modifier),
                 ) {
                     CircularDPadCore(
@@ -1741,7 +2033,8 @@ private fun DPadClusterTile(
             }
 
             DPadStyle.QUAD_CORNER -> {
-                val outerShape = RoundedCornerShape(28.dp)
+                val outerRadius = (customization.cornerRadiusDp + 4).coerceIn(14, 34).dp
+                val outerShape = RoundedCornerShape(outerRadius)
                 val isCompactDpad = minSide < 150.dp
                 val innerCircleSize = if (isCompactDpad) {
                     (minSide * 0.80f).coerceAtLeast(88.dp)
@@ -1753,9 +2046,23 @@ private fun DPadClusterTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(outerShape)
-                        .background(themeSurface.copy(alpha = 0.88f))
-                        .border(borderWidth, borderColor, outerShape)
+                        .then(
+                            if (useLiquidGlass) {
+                                Modifier.iosLiquidGlassSurface(
+                                    shape = outerShape,
+                                    transparency = (customization.buttonTransparency * 0.72f).coerceIn(0.15f, 0.82f),
+                                    glassBlurDp = customization.glassBlurDp,
+                                    glowIntensity = customization.glowIntensity * 0.65f,
+                                    accentColor = themeAccent,
+                                    borderWidth = borderWidth,
+                                )
+                            } else {
+                                Modifier
+                                    .clip(outerShape)
+                                    .background(themeSurface.copy(alpha = colors.buttonSurface.alpha.coerceIn(0.20f, 0.96f)))
+                                    .border(borderWidth, borderColor, outerShape)
+                            },
+                        )
                         .then(if (isEditMode) Modifier.clickable(onClick = onTap) else Modifier),
                 ) {
                     Box(
@@ -1763,9 +2070,7 @@ private fun DPadClusterTile(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .size(innerCircleSize)
-                            .clip(CircleShape)
-                            .background(bgColor)
-                            .border(1.dp, themeBorder.copy(alpha = 0.85f), CircleShape),
+                            .dpadBodyModifier(CircleShape),
                     ) {
                         CircularDPadCore(
                             okSize = if (isCompactDpad) 38.dp else (innerCircleSize * 0.36f).coerceIn(48.dp, 80.dp),
@@ -1801,6 +2106,8 @@ private fun DPadClusterTile(
                                 defaultBorder = themeBorder,
                                 defaultText = themeText,
                                 themeAccent = themeAccent,
+                                useLiquidGlass = useLiquidGlass,
+                                customization = customization,
                                 isEditMode = isEditMode,
                                 isSelected = isEditMode && selectedCornerSlot == slot,
                                 compact = isCompactDpad,
@@ -1822,9 +2129,7 @@ private fun DPadClusterTile(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(squircleShape)
-                        .background(bgColor)
-                        .border(borderWidth, borderColor, squircleShape)
+                        .dpadBodyModifier(squircleShape)
                         .then(
                             if (isEditMode) {
                                 Modifier.clickable(onClick = onTap)
@@ -1888,7 +2193,7 @@ private fun DPadClusterTile(
             DPadStyle.CROSS_PLUS -> {
                 val crossSize = minSide
                 val armThickness = (crossSize * 0.34f).coerceIn(52.dp, 86.dp)
-                val armShape = RoundedCornerShape(24.dp)
+                val armShape = RoundedCornerShape(customization.cornerRadiusDp.coerceIn(12, 30).dp)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1898,16 +2203,12 @@ private fun DPadClusterTile(
                     Box(
                         modifier = Modifier
                             .size(width = armThickness, height = crossSize)
-                            .clip(armShape)
-                            .background(bgColor)
-                            .border(borderWidth, borderColor, armShape),
+                            .dpadBodyModifier(armShape),
                     )
                     Box(
                         modifier = Modifier
                             .size(width = crossSize, height = armThickness)
-                            .clip(armShape)
-                            .background(bgColor)
-                            .border(borderWidth, borderColor, armShape),
+                            .dpadBodyModifier(armShape),
                     )
                     CircularDPadCore(
                         okSize = (armThickness * 0.92f).coerceIn(48.dp, 76.dp),
@@ -1936,7 +2237,7 @@ private fun CircularDPadCore(
     scaleFactor: Float = 1f,
 ) {
     val arrowBoxSize = if (compact) 30.dp else (42f * scaleFactor).coerceIn(34f, 56f).dp
-    val arrowIconSize = if (compact) 20.dp else (24f * scaleFactor).coerceIn(18f, 34f).dp
+    val arrowIconSize = if (compact) 20.dp else (24f * scaleFactor).coerceIn(18f, 36f).dp
     val arrowPadding = if (compact) 2.dp else 4.dp
     val okFontSp = (if (compact) 11f else (14f * scaleFactor).coerceIn(11f, 20f)).sp
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -2022,6 +2323,8 @@ private fun QuadCornerActionChip(
     defaultBorder: Color,
     defaultText: Color,
     themeAccent: Color,
+    useLiquidGlass: Boolean,
+    customization: RemoteCustomizationConfig,
     isEditMode: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -2033,16 +2336,31 @@ private fun QuadCornerActionChip(
     val border = if (isSelected) themeAccent else defaultBorder
     val chipAlpha = if (corner.isVisible) 1f else 0.36f
     val chipVisualSize = if (compact) 34.dp else (44f * scaleFactor).coerceIn(36f, 56f).dp
-    val cornerIconSize = if (compact) 16.dp else (20f * scaleFactor).coerceIn(16f, 28f).dp
+    val cornerIconSize = if (compact) 16.dp else (20f * scaleFactor).coerceIn(16f, 30f).dp
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .size(chipVisualSize)
             .alpha(chipAlpha)
-            .clip(shape)
-            .background(bgColor)
-            .border(if (isSelected) 2.dp else 1.dp, border, shape)
+            .then(
+                if (useLiquidGlass) {
+                    Modifier.iosLiquidGlassSurface(
+                        shape = shape,
+                        transparency = customization.buttonTransparency,
+                        glassBlurDp = customization.glassBlurDp,
+                        glowIntensity = customization.glowIntensity,
+                        borderOverride = if (isSelected) themeAccent else null,
+                        accentColor = corner.accentColorHex?.let { parseAccentColor(it) } ?: themeAccent,
+                        borderWidth = if (isSelected) 2.dp else 1.dp,
+                    )
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(bgColor)
+                        .border(if (isSelected) 2.dp else 1.dp, border, shape)
+                },
+            )
             .clickable(onClick = onClick),
     ) {
         Icon(

@@ -1,112 +1,266 @@
 package com.example.jaasremote.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.LiquidGlassOpticTokens
+import com.example.jaasremote.domain.model.PhotoScaleMode
+import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.ui.theme.JaasTheme
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import java.io.File
 
 /**
- * Shared frosted Liquid Glass lens container powered by Haze on API 31+
- * with layered translucent glass fallback on older Android versions.
- * Adapts automatically between Dark Glass and Light Glass palettes.
+ * Renders the user's custom background photo with persisted manual rotation (0/90/180/270),
+ * Crop vs Fit scaling, and Zoom (1.0x..2.5x). When rotated 90° or 270°, dimensions swap
+ * using `requiredSize` so the rotated image covers edge-to-edge without black corners.
  */
 @Composable
-fun GlassLensContainer(
-    hazeState: HazeState,
-    supportsHardwareBlur: Boolean,
-    shape: Shape,
-    alpha: Float,
+fun RemoteBackgroundPhotoLayer(
+    photoFile: File,
+    config: CustomBackgroundConfig,
     modifier: Modifier = Modifier,
-    blurRadius: Dp = 22.dp,
+) {
+    val context = LocalContext.current
+    val rot = RemoteGridEngine.normalizeRotation(config.photoRotationDeg)
+    val swapAxes = rot == 90 || rot == 270
+    val zoom = config.photoZoom.coerceIn(
+        CustomBackgroundConfig.MIN_PHOTO_ZOOM,
+        CustomBackgroundConfig.MAX_PHOTO_ZOOM,
+    )
+    val scaleMode = when (config.photoScaleMode) {
+        PhotoScaleMode.CROP -> ContentScale.Crop
+        PhotoScaleMode.FIT -> ContentScale.Fit
+    }
+    val cacheKey = "${photoFile.absolutePath}_${photoFile.lastModified()}"
+
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.clipToBounds(),
+    ) {
+        val targetW = if (swapAxes) maxHeight else maxWidth
+        val targetH = if (swapAxes) maxWidth else maxHeight
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(photoFile)
+                .memoryCacheKey(cacheKey)
+                .crossfade(true)
+                .build(),
+            contentDescription = null,
+            contentScale = scaleMode,
+            modifier = Modifier
+                .requiredSize(width = targetW, height = targetH)
+                .graphicsLayer {
+                    rotationZ = rot.toFloat()
+                    scaleX = zoom
+                    scaleY = zoom
+                },
+        )
+    }
+}
+
+/**
+ * High-FPS iOS 26/27-inspired 3D projected Liquid Glass modifier built strictly with
+ * Compose `Brush` gradients, crisp diagonal specular hairline rims, upper-35% curved white
+ * inner gloss sheen, and soft ambient accent glow — zero `Modifier.blur()`.
+ */
+@Composable
+fun Modifier.iosLiquidGlassSurface(
+    shape: Shape,
+    transparency: Float,
+    glassBlurDp: Int = 22,
+    glowIntensity: Float = 0.45f,
     tintOverride: Color? = null,
     borderOverride: Color? = null,
-    contentAlignment: Alignment = Alignment.Center,
-    content: @Composable BoxScope.() -> Unit,
-) {
+    accentColor: Color = JaasTheme.colors.accent,
+    pressed: Boolean = false,
+    borderWidth: Dp = 1.15.dp,
+    animatePress: Boolean = false,
+): Modifier {
     val isDark = JaasTheme.isDark
     val glass = JaasTheme.glass
+    val colors = JaasTheme.colors
+    val optic = LiquidGlassOpticTokens.compute(
+        transparency = transparency,
+        glassBlurDp = glassBlurDp,
+        glowIntensity = glowIntensity,
+        isDark = isDark,
+        pressed = pressed,
+    )
 
-    val effectiveAlpha = if (isDark) {
-        alpha
-    } else {
-        // Keep Light Glass frosted-white and luminous — never dark translucent
-        (0.55f + alpha * 0.42f).coerceIn(0.55f, 0.92f)
-    }
+    val pressScale by animateFloatAsState(
+        targetValue = if (animatePress && pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
+        label = "glass_press_scale",
+    )
 
-    val hazeModifier = if (supportsHardwareBlur) {
-        Modifier.hazeEffect(
-            state = hazeState,
-            style = HazeStyle(
-                backgroundColor = glass.backdropBase,
-                blurRadius = blurRadius,
-                tint = HazeTint(tintOverride ?: glass.fill.copy(alpha = effectiveAlpha)),
-                noiseFactor = if (isDark) 0.08f else 0.03f,
-            ),
-        )
-    } else {
-        val fallbackFill = tintOverride ?: glass.fallbackFill.copy(
-            alpha = if (isDark) {
-                (alpha + 0.35f).coerceIn(0.4f, 0.88f)
-            } else {
-                (0.76f + alpha * 0.22f).coerceIn(0.76f, 0.96f)
-            },
-        )
-        Modifier.background(fallbackFill)
-    }
+    val baseFillColor = tintOverride ?: glass.fill
+    val fillBrush = Brush.verticalGradient(
+        colors = listOf(
+            baseFillColor.copy(alpha = optic.fillTopAlpha),
+            baseFillColor.copy(alpha = (optic.fillTopAlpha + optic.fillBottomAlpha) * 0.5f),
+            (if (isDark) glass.backdropBase else Color.White).copy(alpha = optic.fillBottomAlpha),
+        ),
+    )
 
-    val borderBrush = if (borderOverride != null) {
-        Brush.linearGradient(listOf(borderOverride, borderOverride.copy(alpha = 0.4f)))
-    } else {
+    val rimBrush = if (borderOverride != null) {
         Brush.linearGradient(
-            colors = listOf(glass.borderTop, glass.borderBottom),
+            colors = listOf(
+                borderOverride.copy(alpha = optic.rimTopAlpha.coerceAtLeast(0.8f)),
+                borderOverride.copy(alpha = optic.rimMidAlpha),
+                borderOverride.copy(alpha = optic.rimBottomAlpha),
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+        )
+    } else {
+        val rimHighlight = if (isDark) Color.White else Color.White
+        val rimMid = if (isDark) Color.White else glass.borderBottom
+        val rimBottom = if (optic.ambientGlowAlpha > 0.14f) {
+            accentColor.copy(alpha = optic.rimBottomAlpha)
+        } else {
+            glass.borderBottom.copy(alpha = optic.rimBottomAlpha)
+        }
+        Brush.linearGradient(
+            colors = listOf(
+                rimHighlight.copy(alpha = optic.rimTopAlpha),
+                rimMid.copy(alpha = optic.rimMidAlpha),
+                rimBottom,
+            ),
             start = Offset(0f, 0f),
             end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
         )
     }
 
-    val shadowModifier = if (!isDark) {
-        Modifier.shadow(
-            elevation = 6.dp,
-            shape = shape,
-            ambientColor = glass.shadowColor,
-            spotColor = glass.shadowColor,
-        )
+    val shadowElevation = if (pressed) 2.dp else if (isDark) 8.dp else 6.dp
+    val ambientShadowColor = if (optic.ambientGlowAlpha > 0.15f) {
+        accentColor.copy(alpha = optic.ambientGlowAlpha.coerceIn(0.15f, 0.55f))
     } else {
-        Modifier
+        glass.shadowColor
     }
+
+    return this
+        .then(
+            if (animatePress) {
+                Modifier.graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+            } else {
+                Modifier
+            },
+        )
+        .shadow(
+            elevation = shadowElevation,
+            shape = shape,
+            ambientColor = ambientShadowColor,
+            spotColor = if (isDark) colors.shadow else glass.shadowColor,
+        )
+        .clip(shape)
+        .background(fillBrush)
+        .drawWithContent {
+            // Subtle inner accent edge glow under content (zero hardware blur)
+            if (optic.ambientGlowAlpha > 0.04f) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = optic.ambientGlowAlpha * 0.28f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.88f),
+                        radius = size.maxDimension * 0.9f,
+                    ),
+                )
+            }
+            // Upper-35% curved/linear crystal white specular sheen
+            val sheenHeight = size.height * optic.upperSheenFraction
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = optic.upperSheenAlpha),
+                        Color.White.copy(alpha = optic.upperSheenAlpha * 0.35f),
+                        Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = sheenHeight.coerceAtLeast(1f),
+                ),
+            )
+            drawContent()
+        }
+        .border(width = borderWidth, brush = rimBrush, shape = shape)
+}
+
+/**
+ * Shared 3D Liquid Glass lens container powered strictly by multi-stop Compose Brush gradients,
+ * diagonal specular rims, and upper-sheen reflections (NO `Modifier.blur()`).
+ */
+@Composable
+fun GlassLensContainer(
+    hazeState: HazeState? = null,
+    supportsHardwareBlur: Boolean = false,
+    shape: Shape,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+    blurRadius: Dp = 22.dp,
+    glowIntensity: Float = 0.45f,
+    pressed: Boolean = false,
+    tintOverride: Color? = null,
+    borderOverride: Color? = null,
+    accentColor: Color = JaasTheme.colors.accent,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    // Keep hazeState/supportsHardwareBlur params for API compatibility without hardware blur
+    @Suppress("UNUSED_VARIABLE")
+    val unusedHaze = hazeState
+    @Suppress("UNUSED_VARIABLE")
+    val unusedHwBlur = supportsHardwareBlur
 
     Box(
         contentAlignment = contentAlignment,
-        modifier = modifier
-            .then(shadowModifier)
-            .clip(shape)
-            .then(hazeModifier)
-            .border(width = 1.dp, brush = borderBrush, shape = shape),
+        modifier = modifier.iosLiquidGlassSurface(
+            shape = shape,
+            transparency = alpha,
+            glassBlurDp = blurRadius.value.toInt().coerceIn(8, 36),
+            glowIntensity = glowIntensity,
+            tintOverride = tintOverride,
+            borderOverride = borderOverride,
+            accentColor = accentColor,
+            pressed = pressed,
+        ),
         content = content,
     )
 }
 
 /**
- * Theme-adaptive surface styling shared across P2 mode panels so Keyboard,
- * Touchpad, Media, and Number Pad look native in Classic (Light/Dark/AMOLED)
- * and Liquid Glass (Light Glass/Dark Glass).
+ * Theme-adaptive surface styling shared across mode panels so Keyboard,
+ * Touchpad, Media, and Number Pad look native in Classic and 3D Liquid Glass.
  */
 data class RemoteSurfaceStyle(
     val isGlass: Boolean,
@@ -114,6 +268,7 @@ data class RemoteSurfaceStyle(
     val supportsHardwareBlur: Boolean = false,
     val glassAlpha: Float = 0.34f,
     val blurRadiusDp: Int = 22,
+    val glowIntensity: Float = 0.45f,
 )
 
 @Composable
@@ -131,23 +286,26 @@ fun AdaptiveSurfaceBox(
     val isDark = colors.isDark
     val resolvedAccent = accentHighlight ?: colors.accent
 
-    if (surfaceStyle.isGlass && surfaceStyle.hazeState != null) {
+    if (surfaceStyle.isGlass) {
         GlassLensContainer(
             hazeState = surfaceStyle.hazeState,
             supportsHardwareBlur = surfaceStyle.supportsHardwareBlur,
             shape = shape,
             alpha = surfaceStyle.glassAlpha,
             blurRadius = surfaceStyle.blurRadiusDp.coerceIn(8, 36).dp,
+            glowIntensity = surfaceStyle.glowIntensity,
+            pressed = pressed,
             tintOverride = when {
-                pressed -> resolvedAccent.copy(alpha = if (isDark) 0.22f else 0.18f)
+                pressed -> resolvedAccent.copy(alpha = if (isDark) 0.24f else 0.18f)
                 accentHighlight != null -> resolvedAccent.copy(alpha = if (isDark) 0.14f else 0.12f)
                 else -> null
             },
             borderOverride = borderColorOverride ?: when {
-                pressed -> resolvedAccent.copy(alpha = 0.72f)
-                accentHighlight != null -> resolvedAccent.copy(alpha = 0.48f)
+                pressed -> resolvedAccent.copy(alpha = 0.78f)
+                accentHighlight != null -> resolvedAccent.copy(alpha = 0.52f)
                 else -> null
             },
+            accentColor = resolvedAccent,
             contentAlignment = contentAlignment,
             modifier = modifier,
             content = content,
@@ -167,7 +325,7 @@ fun AdaptiveSurfaceBox(
             accentHighlight != null -> resolvedAccent.copy(alpha = 0.42f)
             else -> colors.buttonBorder
         }
-        val shadowModifier = if (!isDark) {
+        val shadowModifier = if (!isDark && fillColor.alpha >= 0.85f) {
             Modifier.shadow(
                 elevation = if (pressed) 1.dp else 3.dp,
                 shape = shape,

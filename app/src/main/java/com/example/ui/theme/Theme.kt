@@ -357,7 +357,51 @@ data class ResolvedRemotePalette(
     val overlayScrimColor: Color,
     val buttonSurfaceOpacity: Float,
     val isDark: Boolean,
-)
+) {
+    fun withProfileAccent(
+        accentColorHex: String?,
+        surfaceTheme: RemoteSurfaceTheme,
+    ): ResolvedRemotePalette {
+        val shouldApplyCustomAccent = !accentColorHex.isNullOrBlank() && (
+            surfaceTheme == RemoteSurfaceTheme.MIDNIGHT_OLED ||
+                !accentColorHex.equals("#22D3EE", ignoreCase = true)
+            )
+        if (!shouldApplyCustomAccent) return this
+        val parsed = parseAccentColor(accentColorHex, extendedColors.accent)
+        val contrasted = if (extendedColors.isDark) {
+            parsed
+        } else if (accentColorHex.equals("#22D3EE", ignoreCase = true)) {
+            LightPrimary
+        } else if (parsed.luminance() > 0.58f) {
+            Color(
+                red = (parsed.red * 0.52f).coerceIn(0f, 1f),
+                green = (parsed.green * 0.52f).coerceIn(0f, 1f),
+                blue = (parsed.blue * 0.60f).coerceIn(0f, 1f),
+                alpha = parsed.alpha,
+            )
+        } else if (parsed.luminance() > 0.42f) {
+            Color(
+                red = (parsed.red * 0.72f).coerceIn(0f, 1f),
+                green = (parsed.green * 0.72f).coerceIn(0f, 1f),
+                blue = (parsed.blue * 0.76f).coerceIn(0f, 1f),
+                alpha = parsed.alpha,
+            )
+        } else {
+            parsed
+        }
+        val onContrasted = if (contrasted.luminance() > 0.45f) TextDarkPrimary else Color.White
+        val updatedExtended = extendedColors.copy(
+            accent = contrasted,
+            onAccent = onContrasted,
+            accentContainer = contrasted.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f),
+            glass = extendedColors.glass.copy(ambientA = contrasted),
+        )
+        return copy(
+            extendedColors = updatedExtended,
+            colorScheme = updatedExtended.toMaterialColorScheme(),
+        )
+    }
+}
 
 /**
  * Resolves live palette tokens for the active [RemoteSurfaceTheme] (including Material You
@@ -499,10 +543,11 @@ private fun buildContrastAdjustedColors(
     val border = if (isDark) Color(0x4DFFFFFF) else Color(0xFFD0DAE8)
     val text = if (isDark) Color(0xFFF8FAFC) else Color(0xFF111827)
     val muted = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569)
-    val safeOpacity = buttonOpacity.coerceIn(0.35f, 1.0f)
+    val safeOpacity = buttonOpacity.coerceIn(0.20f, 1.0f)
     val resolvedAccent = if (isDark) accent else {
         if (accent.luminance() > 0.55f) LightPrimary else accent
     }
+    val lightBorder = if (safeOpacity < 0.78f) Color(0x99FFFFFF) else Color(0xFFD0DAE8)
     return base.copy(
         isDark = isDark,
         background = bg,
@@ -510,12 +555,12 @@ private fun buildContrastAdjustedColors(
         surfaceElevated = btn,
         buttonSurface = btn.copy(alpha = safeOpacity),
         buttonElevated = surface.copy(alpha = (safeOpacity + 0.08f).coerceAtMost(1f)),
-        buttonBorder = border,
+        buttonBorder = if (isDark) border else lightBorder,
         padTop = surface.copy(alpha = safeOpacity),
         padBottom = btn.copy(alpha = safeOpacity),
         okSurface = btn.copy(alpha = (safeOpacity + 0.08f).coerceAtMost(1f)),
-        statusBarFill = surface.copy(alpha = (safeOpacity * 0.92f).coerceIn(0.35f, 0.96f)),
-        statusBarBorder = border,
+        statusBarFill = surface.copy(alpha = (safeOpacity * 0.92f).coerceIn(0.20f, 0.96f)),
+        statusBarBorder = if (isDark) border else lightBorder,
         divider = border,
         textPrimary = text,
         textSecondary = muted,
@@ -527,24 +572,24 @@ private fun buildContrastAdjustedColors(
         glass = if (isDark) {
             DarkGlassStyle.copy(
                 backdropBase = bg,
-                fill = surface.copy(alpha = (safeOpacity * 0.72f).coerceIn(0.35f, 0.90f)),
+                fill = surface.copy(alpha = (safeOpacity * 0.72f).coerceIn(0.20f, 0.90f)),
                 fallbackFill = surface.copy(alpha = safeOpacity),
                 borderTop = border,
                 borderBottom = border.copy(alpha = 0.3f),
                 divider = border,
-                statusBarFill = surface.copy(alpha = (safeOpacity * 0.86f).coerceIn(0.35f, 0.96f)),
+                statusBarFill = surface.copy(alpha = (safeOpacity * 0.86f).coerceIn(0.20f, 0.96f)),
                 statusBarBorder = border,
             )
         } else {
             LightGlassStyle.copy(
                 backdropBase = bg,
-                fill = surface.copy(alpha = (safeOpacity * 0.88f).coerceIn(0.35f, 0.96f)),
+                fill = surface.copy(alpha = (safeOpacity * 0.88f).coerceIn(0.20f, 0.96f)),
                 fallbackFill = surface.copy(alpha = safeOpacity),
                 borderTop = Color.White,
-                borderBottom = border,
+                borderBottom = lightBorder,
                 divider = border,
-                statusBarFill = surface.copy(alpha = (safeOpacity * 0.92f).coerceIn(0.35f, 0.96f)),
-                statusBarBorder = border,
+                statusBarFill = surface.copy(alpha = (safeOpacity * 0.92f).coerceIn(0.20f, 0.96f)),
+                statusBarBorder = lightBorder,
             )
         },
     )

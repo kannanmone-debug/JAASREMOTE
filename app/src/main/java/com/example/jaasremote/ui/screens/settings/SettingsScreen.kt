@@ -89,8 +89,8 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showForgetConfirm by remember { mutableStateOf(false) }
 
-    // 4 collapsible accordion groups — only TV Connection expanded by default
-    var tvExpanded by remember { mutableStateOf(true) }
+    // 4 collapsible accordion groups — all collapsed by default for clean compact scanning
+    var tvExpanded by remember { mutableStateOf(false) }
     var btExpanded by remember { mutableStateOf(false) }
     var appearanceExpanded by remember { mutableStateOf(false) }
     var modelsExpanded by remember { mutableStateOf(false) }
@@ -108,6 +108,21 @@ fun SettingsScreen(
                 is ConnectionState.Failed -> "Failed"
                 ConnectionState.Disconnected -> "Disconnected"
             }
+        }
+    }
+
+    val tvSubtitle by remember(uiState.selectedDevice, uiState.connectionState) {
+        derivedStateOf {
+            uiState.selectedDevice?.let { dev ->
+                val stateLabel = when {
+                    uiState.connectionState.isConnected -> "Connected"
+                    uiState.connectionState is ConnectionState.Connecting -> "Connecting"
+                    uiState.connectionState is ConnectionState.Reconnecting -> "Reconnecting"
+                    uiState.connectionState is ConnectionState.PairingRequired -> "Pairing required"
+                    else -> "Disconnected"
+                }
+                "${dev.name} • ${dev.host} • $stateLabel"
+            } ?: "No TV • Tap to set up"
         }
     }
 
@@ -170,10 +185,10 @@ fun SettingsScreen(
                 )
             }
 
-            // 1. TV Connection (expanded by default)
+            // 1. TV Connection (collapsed by default)
             AccordionSectionCard(
                 title = "TV Connection",
-                subtitle = uiState.selectedDevice?.name ?: statusText,
+                subtitle = tvSubtitle,
                 icon = Icons.Rounded.Tv,
                 expanded = tvExpanded,
                 onToggle = { tvExpanded = !tvExpanded },

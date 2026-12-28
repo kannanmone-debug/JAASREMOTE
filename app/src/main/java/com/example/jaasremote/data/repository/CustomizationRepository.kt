@@ -24,6 +24,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -100,8 +101,15 @@ class CustomizationRepository @Inject constructor(
         transform: (RemoteProfile) -> RemoteProfile,
     ) = withContext(Dispatchers.IO) {
         ensureBuiltInProfilesSeeded()
-        val all = dao.getProfilesOnce().map { it.toDomain() }
-        val active = all.firstOrNull { it.isDefault } ?: all.firstOrNull() ?: return@withContext
+        val activeId = dao.getProfilesOnce().let { list ->
+            val prefId = runCatching {
+                preferencesStore.settingsFlow.firstOrNull()?.activeProfileId
+            }.getOrNull()
+            list.firstOrNull { it.id == prefId }?.id
+                ?: list.firstOrNull { it.isDefault }?.id
+                ?: list.firstOrNull()?.id
+        } ?: return@withContext
+        val active = dao.getProfileById(activeId)?.toDomain() ?: return@withContext
         val updated = transform(active)
         updateProfile(updated)
     }
@@ -209,6 +217,7 @@ class CustomizationRepository @Inject constructor(
             updatedAtMs = System.currentTimeMillis(),
         )
         dao.upsertProfile(restored.toEntity())
+        preferencesStore.setUiStyle(template.uiStyle)
     }
 
     // --- Custom Buttons CRUD ---

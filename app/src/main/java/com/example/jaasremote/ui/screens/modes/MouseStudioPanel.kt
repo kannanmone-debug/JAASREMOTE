@@ -568,7 +568,7 @@ fun MouseStudioPanel(
                     rightLabel = rightLabel,
                     leftCode = leftButtonCode,
                     rightCode = rightButtonCode,
-                    height = 48.dp,
+                    height = cfg.clickAreaHeightDp.dp,
                     spacing = cfg.buttonSpacingDp.dp,
                     dragHeld = dragHeld,
                     holdToDragEnabled = cfg.holdToDrag,

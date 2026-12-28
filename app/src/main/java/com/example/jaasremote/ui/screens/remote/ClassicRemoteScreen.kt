@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,16 +52,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
 import com.example.jaasremote.domain.model.BuiltInButtonId
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
@@ -74,6 +71,8 @@ import com.example.jaasremote.domain.model.KeyboardLayoutType
 import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
+import com.example.jaasremote.domain.model.RemoteBackgroundMode
+import com.example.jaasremote.domain.model.RemoteBackgroundStyle
 import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.RemoteGridEngine
@@ -82,10 +81,12 @@ import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvAppItem
+import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.CompactRemoteStatusBar
 import com.example.jaasremote.ui.components.FreeformEditToolbar
 import com.example.jaasremote.ui.components.FreeformRemoteCanvas
 import com.example.jaasremote.ui.components.ModeSelectorBar
+import com.example.jaasremote.ui.components.RemoteBackgroundPhotoLayer
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
@@ -167,19 +168,33 @@ fun ClassicRemoteScreen(
     modifier: Modifier = Modifier,
 ) {
     val baseColors = JaasTheme.colors
-    val context = LocalContext.current
     val density = LocalDensity.current
     val vibration = uiState.settings.vibrationEnabled
     val deviceTitle = uiState.selectedDevice?.name ?: stringResource(R.string.status_no_tv)
-    val surfaceStyle = remember { RemoteSurfaceStyle(isGlass = false) }
-    val cfg = uiState.activeProfile.customization
+    val cfg = uiState.activeProfile.customization.sanitized()
     val selectedModel = uiState.settings.remoteScreenModel
     val surfaceTheme = uiState.settings.remoteSurfaceTheme
-    val palette = resolvedPalette ?: rememberResolvedRemotePalette(
+    val resolvedAlpha = if (customBackground.mode != RemoteBackgroundMode.THEME_DEFAULT) {
+        customBackground.buttonGlassOpacity.coerceIn(0.20f, 1.0f)
+    } else {
+        cfg.buttonTransparency.coerceIn(0.15f, 0.90f)
+    }
+    val surfaceStyle = remember(resolvedAlpha, cfg.glassBlurDp, cfg.glowIntensity) {
+        RemoteSurfaceStyle(
+            isGlass = false,
+            glassAlpha = resolvedAlpha,
+            blurRadiusDp = cfg.glassBlurDp,
+            glowIntensity = cfg.glowIntensity,
+        )
+    }
+    val basePalette = resolvedPalette ?: rememberResolvedRemotePalette(
         surfaceTheme = surfaceTheme,
         customBackground = customBackground,
         baseColors = baseColors,
     )
+    val palette = remember(basePalette, cfg.accentColorHex, surfaceTheme) {
+        basePalette.withProfileAccent(cfg.accentColorHex, surfaceTheme)
+    }
     val activeGridItems = remember(freeformItems, selectedModel, uiState.allInstalledApps) {
         freeformItems.ifEmpty {
             RemoteGridEngine.itemsForModel(
@@ -211,15 +226,9 @@ fun ClassicRemoteScreen(
             palette.customPhotoPath?.let { File(it) }?.takeIf { it.exists() }
         }
         if (photoFile != null) {
-            val cacheKey = "${photoFile.absolutePath}_${photoFile.lastModified()}"
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(photoFile)
-                    .memoryCacheKey(cacheKey)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            RemoteBackgroundPhotoLayer(
+                photoFile = photoFile,
+                config = customBackground,
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (palette.gradientStops.size >= 2) {
@@ -236,6 +245,15 @@ fun ClassicRemoteScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(gradBrush),
+            )
+        } else if (customBackground.mode == RemoteBackgroundMode.THEME_DEFAULT &&
+            colors.isDark &&
+            cfg.backgroundStyle != RemoteBackgroundStyle.AMOLED_BLACK
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(colors = cfg.backgroundStyle.backdropColors())),
             )
         }
         if (palette.overlayScrimColor.alpha > 0.001f) {
@@ -267,12 +285,13 @@ fun ClassicRemoteScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        val showLightShadow = !colors.isDark && colors.buttonSurface.alpha >= 0.85f
                         IconButton(
                             onClick = onOpenSettings,
                             modifier = Modifier
                                 .size(48.dp)
                                 .then(
-                                    if (!colors.isDark) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                    if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
                                     else Modifier,
                                 )
                                 .clip(CircleShape)
@@ -293,12 +312,19 @@ fun ClassicRemoteScreen(
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .padding(horizontal = 10.dp)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .then(
+                                    if (showLightShadow) Modifier.shadow(3.dp, RoundedCornerShape(24.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
+                                    else Modifier,
+                                )
                                 .clip(RoundedCornerShape(24.dp))
+                                .background(colors.buttonSurface)
+                                .border(1.dp, colors.buttonBorder, RoundedCornerShape(24.dp))
                                 .combinedClickable(
                                     onClick = onOpenSwitcher,
                                     onLongClick = onOpenLayoutEditor,
                                 )
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
                                 .testTag("classic_device_dropdown"),
                         ) {
                             Text(
@@ -328,7 +354,7 @@ fun ClassicRemoteScreen(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .then(
-                                        if (!colors.isDark) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                        if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
                                         else Modifier,
                                     )
                                     .clip(CircleShape)
@@ -362,7 +388,7 @@ fun ClassicRemoteScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(
-                                        if (!colors.isDark) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                        if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
                                         else Modifier,
                                     )
                                     .clip(CircleShape)
@@ -493,6 +519,11 @@ fun ClassicRemoteScreen(
                                 onExecuteAction = onExecuteAction,
                                 showModelsSheet = showModelsSheet,
                                 onDismissModelsSheet = onDismissModelsSheet,
+                                customization = cfg,
+                                uiStyle = UiStyle.CLASSIC,
+                                customButtons = uiState.customButtons,
+                                onCustomButtonAction = onCustomButtonAction,
+                                surfaceStyle = surfaceStyle,
                             )
                         }
 

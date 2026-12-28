@@ -10,11 +10,80 @@ enum class RemoteLayoutPreset(val label: String, val description: String) {
     CUSTOM("Custom Layout", "Your personalized arrangement and sizing"),
 }
 
-enum class RemoteBackgroundStyle(val label: String) {
-    AMOLED_BLACK("AMOLED Black"),
-    OBSIDIAN("Deep Obsidian"),
-    AURORA_GLASS("Aurora Glass"),
-    MIDNIGHT_BLUE("Midnight Blue"),
+enum class RemoteBackgroundStyle(
+    val label: String,
+    val startColor: Color,
+    val midColor: Color,
+    val endColor: Color,
+) {
+    AMOLED_BLACK("AMOLED Black", Color(0xFF000000), Color(0xFF000000), Color(0xFF000000)),
+    OBSIDIAN("Deep Obsidian", Color(0xFF0B0E15), Color(0xFF151C29), Color(0xFF090C12)),
+    AURORA_GLASS("Aurora Glass", Color(0xFF061529), Color(0xFF122850), Color(0xFF081D33)),
+    MIDNIGHT_BLUE("Midnight Blue", Color(0xFF040B1F), Color(0xFF0B234D), Color(0xFF061430));
+
+    fun backdropColors(): List<Color> = listOf(startColor, midColor, endColor)
+}
+
+/**
+ * Pure optical token calculator for iOS 26/27-inspired 3D Liquid Glass rendered strictly
+ * with Compose Brush gradients, crisp diagonal specular rims, and soft halo glows (no Modifier.blur).
+ */
+data class LiquidGlassOpticTokens(
+    val fillTopAlpha: Float,
+    val fillBottomAlpha: Float,
+    val rimTopAlpha: Float,
+    val rimMidAlpha: Float,
+    val rimBottomAlpha: Float,
+    val upperSheenAlpha: Float,
+    val upperSheenFraction: Float,
+    val ambientGlowAlpha: Float,
+) {
+    companion object {
+        fun compute(
+            transparency: Float,
+            glassBlurDp: Int,
+            glowIntensity: Float,
+            isDark: Boolean,
+            pressed: Boolean = false,
+        ): LiquidGlassOpticTokens {
+            val t = transparency.coerceIn(0.15f, 0.90f)
+            val blurNorm = ((glassBlurDp.coerceIn(8, 36) - 8f) / 28f).coerceIn(0f, 1f)
+            val glow = glowIntensity.coerceIn(0f, 1f)
+            val pressBoost = if (pressed) 0.14f else 0f
+
+            val baseTop = if (isDark) {
+                (t * 0.68f + 0.08f + pressBoost).coerceIn(0.14f, 0.92f)
+            } else {
+                (t * 0.92f + 0.06f + pressBoost * 0.5f).coerceIn(0.20f, 0.95f)
+            }
+            val baseBottom = if (isDark) {
+                (t * 0.42f + 0.04f + pressBoost * 0.7f).coerceIn(0.10f, 0.85f)
+            } else {
+                (t * 0.74f + 0.04f + pressBoost * 0.4f).coerceIn(0.15f, 0.90f)
+            }
+
+            val rimTop = (if (isDark) 0.56f else 0.92f) + (0.20f * blurNorm) + (if (pressed) 0.16f else 0f)
+            val rimMid = (if (isDark) 0.18f else 0.36f) + (0.08f * glow)
+            val rimBot = (if (isDark) 0.32f else 0.52f) + (0.12f * glow)
+
+            val sheenAlpha = ((if (isDark) 0.24f else 0.56f) * (0.65f + 0.35f * blurNorm) + (if (pressed) 0.14f else 0f))
+                .coerceIn(0.10f, 0.78f)
+            val sheenFrac = (0.30f + 0.10f * blurNorm).coerceIn(0.28f, 0.42f)
+            val ambient = (glow * (if (isDark) 0.42f else 0.28f) + (if (pressed) 0.18f else 0f))
+                .coerceIn(0f, 0.75f)
+
+            return LiquidGlassOpticTokens(
+                fillTopAlpha = baseTop,
+                fillBottomAlpha = baseBottom,
+                rimTopAlpha = rimTop.coerceIn(0.25f, 0.98f),
+                rimMidAlpha = rimMid.coerceIn(0.10f, 0.65f),
+                rimBottomAlpha = rimBot.coerceIn(0.18f, 0.85f),
+                upperSheenAlpha = sheenAlpha,
+                upperSheenFraction = sheenFrac,
+                ambientGlowAlpha = ambient,
+            )
+        }
+    }
 }
 
 enum class BuiltInButtonId(val label: String, val group: String) {

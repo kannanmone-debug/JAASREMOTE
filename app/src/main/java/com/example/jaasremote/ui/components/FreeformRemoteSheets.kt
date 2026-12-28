@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -92,6 +93,7 @@ import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.PhotoScaleMode
 import com.example.jaasremote.domain.model.RemoteBackgroundMode
 import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCanvasShape
@@ -103,6 +105,7 @@ import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Maps a persisted iconKey string to a Material Rounded vector icon. */
@@ -171,6 +174,8 @@ fun RemoteModelsAndThemesPicker(
                         customBackground.copy(
                             mode = RemoteBackgroundMode.CUSTOM_PHOTO,
                             photoPath = path,
+                            photoRotationDeg = 0,
+                            photoZoom = 1.0f,
                         ),
                     )
                 }
@@ -520,12 +525,73 @@ fun RemoteModelsAndThemesPicker(
                             text = if (customBackground.photoPath != null) "Change Photo" else "Choose Photo",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.accent,
+                            maxLines = 1,
                         )
                     }
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.buttonBorder, RoundedCornerShape(12.dp))
+                            .clickable {
+                                val nextRot = (RemoteGridEngine.normalizeRotation(customBackground.photoRotationDeg) + 90) % 360
+                                onCustomBackgroundChange(customBackground.copy(photoRotationDeg = nextRot))
+                            }
+                            .testTag("rotate_photo_button"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RotateRight,
+                                contentDescription = "Rotate photo 90 degrees",
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Rotate 90° (${customBackground.photoRotationDeg}°)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PhotoScaleMode.entries.forEach { scaleMode ->
+                        val active = customBackground.photoScaleMode == scaleMode
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+                                .border(1.dp, if (active) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onCustomBackgroundChange(customBackground.copy(photoScaleMode = scaleMode))
+                                }
+                                .testTag("photo_scale_${scaleMode.name.lowercase()}"),
+                        ) {
+                            Text(
+                                text = scaleMode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) colors.accent else colors.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1.35f)
                             .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.surfaceElevated)
@@ -539,8 +605,34 @@ fun RemoteModelsAndThemesPicker(
                             text = if (customBackground.overlayIsLight) "Light Scrim" else "Dark Scrim",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textPrimary,
+                            maxLines = 1,
                         )
                     }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Photo Zoom", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                        Text(
+                            text = "${String.format(Locale.US, "%.1f", customBackground.photoZoom)}×",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textPrimary,
+                        )
+                    }
+                    Slider(
+                        value = customBackground.photoZoom.coerceIn(
+                            CustomBackgroundConfig.MIN_PHOTO_ZOOM,
+                            CustomBackgroundConfig.MAX_PHOTO_ZOOM,
+                        ),
+                        onValueChange = { onCustomBackgroundChange(customBackground.copy(photoZoom = it)) },
+                        valueRange = CustomBackgroundConfig.MIN_PHOTO_ZOOM..CustomBackgroundConfig.MAX_PHOTO_ZOOM,
+                        colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("photo_zoom_slider"),
+                    )
                 }
                 ScrimAndGlassSliders(
                     customBackground = customBackground,
@@ -626,7 +718,7 @@ private fun ScrimAndGlassSliders(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = if (customBackground.overlayIsLight) "Light Scrim" else "Overlay Dim",
+                text = if (customBackground.overlayIsLight) "Light Scrim" else "Dark Scrim",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.textSecondary,
             )
@@ -637,11 +729,13 @@ private fun ScrimAndGlassSliders(
             )
         }
         Slider(
-            value = customBackground.overlayDim,
+            value = customBackground.overlayDim.coerceIn(0f, CustomBackgroundConfig.MAX_OVERLAY_DIM),
             onValueChange = { onChange(customBackground.copy(overlayDim = it)) },
-            valueRange = 0f..0.75f,
+            valueRange = 0f..CustomBackgroundConfig.MAX_OVERLAY_DIM,
             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("scrim_dim_slider"),
         )
     }
     GlassOpacitySliderRow(
@@ -658,20 +752,26 @@ private fun GlassOpacitySliderRow(
     onChange: (Float) -> Unit,
 ) {
     val colors = JaasTheme.colors
+    val safeOpacity = opacity.coerceIn(
+        CustomBackgroundConfig.MIN_BUTTON_OPACITY,
+        CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+    )
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Button Glass Opacity", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-            Text("${(opacity * 100f).roundToInt()}%", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+            Text("Button Transparency", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Text("${(safeOpacity * 100f).roundToInt()}%", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
         }
         Slider(
-            value = opacity,
+            value = safeOpacity,
             onValueChange = onChange,
-            valueRange = 0.35f..1.0f,
+            valueRange = CustomBackgroundConfig.MIN_BUTTON_OPACITY..CustomBackgroundConfig.MAX_BUTTON_OPACITY,
             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("button_transparency_slider"),
         )
     }
 }

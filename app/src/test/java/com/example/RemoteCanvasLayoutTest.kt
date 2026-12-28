@@ -1,15 +1,18 @@
 package com.example
 
 import android.content.Context
+import android.media.ExifInterface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
+import com.example.jaasremote.data.preferences.CustomBackgroundImageHelper
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
 import com.example.jaasremote.domain.model.CustomBackgroundCodec
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.PhotoScaleMode
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuadCornerCodec
 import com.example.jaasremote.domain.model.QuadCornerSlot
@@ -457,7 +460,7 @@ class RemoteCanvasLayoutTest {
                     photoPath = "/tmp/custom_remote_bg.jpg",
                     overlayDim = 0.9f, // clamped to 0.75f
                     overlayIsLight = true,
-                    buttonGlassOpacity = 0.1f, // clamped to 0.35f
+                    buttonGlassOpacity = 0.1f, // clamped to 0.20f
                 ),
             ),
         )
@@ -465,6 +468,229 @@ class RemoteCanvasLayoutTest {
         assertEquals("/tmp/custom_remote_bg.jpg", decodedBg.photoPath)
         assertEquals(0.75f, decodedBg.overlayDim, 0.001f)
         assertTrue(decodedBg.overlayIsLight)
-        assertEquals(0.35f, decodedBg.buttonGlassOpacity, 0.001f)
+        assertEquals(0.20f, decodedBg.buttonGlassOpacity, 0.001f)
+    }
+
+    @Test
+    fun `shrinking two buttons to 4 cols lets third 4-col button insert between them on same row without bouncing`() {
+        val initial = listOf(
+            RemoteCanvasItem("kb", "Keyboard", RemoteGridEngine.NAV_KEYBOARD, "keyboard", row = 0, col = 0, colSpan = 6),
+            RemoteCanvasItem("apps", "TV Apps", RemoteGridEngine.NAV_APPS, "apps", row = 0, col = 6, colSpan = 6),
+            RemoteCanvasItem("nf", "Netflix", "APP:com.netflix.ninja", "movie", row = 1, col = 0, colSpan = 6),
+            RemoteCanvasItem("yt", "YouTube", "APP:com.google.android.youtube.tv", "play", row = 1, col = 6, colSpan = 6),
+        )
+
+        // Resize Keyboard, Netflix, YouTube to 1/3 (4 subcols each)
+        var grid = RemoteGridEngine.resizeItem(initial, "kb", newColSpan = 4, newRowSpan = 1)
+        grid = RemoteGridEngine.resizeItem(grid, "nf", newColSpan = 4, newRowSpan = 1)
+        grid = RemoteGridEngine.resizeItem(grid, "yt", newColSpan = 4, newRowSpan = 1)
+
+        assertFalse(RemoteGridEngine.hasAnyOverlap(grid))
+        assertEquals(4, grid.first { it.id == "nf" }.colSpan)
+        assertEquals(4, grid.first { it.id == "yt" }.colSpan)
+        assertEquals(4, grid.first { it.id == "kb" }.colSpan)
+
+        // Drag Keyboard right onto the seam between Netflix (0..3) and YouTube (6..9) on row 1
+        val plan = RemoteGridEngine.planDragDrop(
+            items = grid,
+            itemId = "kb",
+            targetRow = 1,
+            targetCol = 3,
+            pointerCenterCol = 5.0f,
+        )
+        assertTrue("Expected InsertBetween plan, got $plan", plan is RemoteGridEngine.DragDropPlan.InsertBetween)
+
+        val inserted = RemoteGridEngine.moveOrInsert(
+            items = grid,
+            itemId = "kb",
+            targetRow = 1,
+            targetCol = 3,
+            pointerCenterCol = 5.0f,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(inserted))
+        val nf = inserted.first { it.id == "nf" }
+        val kb = inserted.first { it.id == "kb" }
+        val yt = inserted.first { it.id == "yt" }
+        assertEquals(1, nf.row)
+        assertEquals(1, kb.row)
+        assertEquals(1, yt.row)
+        assertEquals(0, nf.col)
+        assertEquals(4, kb.col)
+        assertEquals(8, yt.col)
+        assertEquals(12, nf.colSpan + kb.colSpan + yt.colSpan)
+    }
+
+    @Test
+    fun `four quarter-width buttons and three third-width buttons share single rows cleanly`() {
+        val rowOfFour = listOf(
+            RemoteCanvasItem("b1", "B1", "CMD:BACK", "back", row = 0, col = 0, colSpan = 3),
+            RemoteCanvasItem("b2", "B2", "CMD:HOME", "home", row = 0, col = 3, colSpan = 3),
+            RemoteCanvasItem("b3", "B3", "CMD:MUTE", "mute", row = 0, col = 6, colSpan = 3),
+            RemoteCanvasItem("b4", "B4", "CMD:MENU", "menu", row = 1, col = 0, colSpan = 3),
+        )
+        val fourOnOneRow = RemoteGridEngine.moveOrInsert(
+            items = rowOfFour,
+            itemId = "b4",
+            targetRow = 0,
+            targetCol = 9,
+            pointerCenterCol = 10.5f,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(fourOnOneRow))
+        assertTrue(fourOnOneRow.all { it.row == 0 && it.colSpan == 3 })
+
+        // Resize b1 from 2..12 subcolumns cleanly without overlap
+        for (cols in RemoteGridEngine.MIN_COL_SPAN..RemoteGridEngine.GRID_COLUMNS) {
+            val resized = RemoteGridEngine.resizeItem(rowOfFour, "b1", newColSpan = cols, newRowSpan = 1)
+            assertFalse("colSpan=$cols must never overlap", RemoteGridEngine.hasAnyOverlap(resized))
+            assertEquals(cols, resized.first { it.id == "b1" }.colSpan)
+        }
+    }
+
+    @Test
+    fun `insert shrinks only larger button when 3-to-5 subcols free and autoFitRow evenly splits full rows`() {
+        val rowWith4Free = listOf(
+            RemoteCanvasItem("a", "A", "CMD:BACK", "back", row = 0, col = 0, colSpan = 4),
+            RemoteCanvasItem("b", "B", "CMD:HOME", "home", row = 0, col = 4, colSpan = 4),
+            RemoteCanvasItem("c", "C", "CMD:MUTE", "mute", row = 1, col = 0, colSpan = 6),
+        )
+        // Dropping C(colSpan=6) at seam col=4 between A(0..3) and B(4..7) shrinks ONLY C to 4 subcols
+        val fitted = RemoteGridEngine.moveOrInsert(
+            items = rowWith4Free,
+            itemId = "c",
+            targetRow = 0,
+            targetCol = 1,
+            pointerCenterCol = 4.0f,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(fitted))
+        assertEquals(0, fitted.first { it.id == "c" }.row)
+        assertEquals(4, fitted.first { it.id == "c" }.col)
+        assertEquals(4, fitted.first { it.id == "c" }.colSpan)
+        assertEquals(8, fitted.first { it.id == "b" }.col)
+
+        // Full row [Netflix(6), YouTube(6)] + Keyboard(6): seam drag emits RowFullHint, autoFitRow makes 4+4+4
+        val fullRow = listOf(
+            RemoteCanvasItem("nf", "Netflix", "APP:com.netflix.ninja", "movie", row = 0, col = 0, colSpan = 6),
+            RemoteCanvasItem("yt", "YouTube", "APP:com.google.android.youtube.tv", "play", row = 0, col = 6, colSpan = 6),
+            RemoteCanvasItem("kb", "Keyboard", RemoteGridEngine.NAV_KEYBOARD, "keyboard", row = 1, col = 0, colSpan = 6),
+        )
+        val fullPlan = RemoteGridEngine.planDragDrop(
+            items = fullRow,
+            itemId = "kb",
+            targetRow = 0,
+            targetCol = 3,
+            pointerCenterCol = 6.0f,
+        )
+        assertTrue("Expected RowFullHint, got $fullPlan", fullPlan is RemoteGridEngine.DragDropPlan.RowFullHint)
+
+        val autoFitted3 = RemoteGridEngine.autoFitRow(
+            items = fullRow,
+            targetRow = 0,
+            extraItemId = "kb",
+            insertCenterCol = 6.0f,
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(autoFitted3))
+        assertEquals(0, autoFitted3.first { it.id == "nf" }.row)
+        assertEquals(0, autoFitted3.first { it.id == "kb" }.row)
+        assertEquals(0, autoFitted3.first { it.id == "yt" }.row)
+        assertEquals(4, autoFitted3.first { it.id == "kb" }.col)
+        assertEquals(4, autoFitted3.first { it.id == "kb" }.colSpan)
+        assertEquals(4, autoFitted3.first { it.id == "nf" }.colSpan)
+        assertEquals(4, autoFitted3.first { it.id == "yt" }.colSpan)
+
+        // All 6 models remain valid after autoFitRow and resize
+        RemoteScreenModel.entries.forEach { model ->
+            val modelItems = RemoteGridEngine.itemsForModel(model)
+            val firstSingle = modelItems.firstOrNull { it.rowSpan == 1 && !RemoteGridEngine.isDpadOrPad(it) }
+            if (firstSingle != null) {
+                val r = RemoteGridEngine.resizeItem(modelItems, firstSingle.id, newColSpan = 4, newRowSpan = 1)
+                assertFalse("Model $model overlapped after resize", RemoteGridEngine.hasAnyOverlap(r))
+                val f = RemoteGridEngine.autoFitRow(r, firstSingle.row)
+                assertFalse("Model $model overlapped after autoFitRow", RemoteGridEngine.hasAnyOverlap(f))
+            }
+        }
+    }
+
+    @Test
+    fun `exif orientation maps all 8 exif tags to exact rotation and flip`() {
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(0, flipHorizontal = false),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_NORMAL),
+        )
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(0, flipHorizontal = true),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_FLIP_HORIZONTAL),
+        )
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(180, flipHorizontal = false),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_ROTATE_180),
+        )
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(180, flipHorizontal = true),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_FLIP_VERTICAL),
+        )
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(90, flipHorizontal = true),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_TRANSPOSE),
+        )
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(90, flipHorizontal = false),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_ROTATE_90),
+        )
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(270, flipHorizontal = true),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_TRANSVERSE),
+        )
+        assertEquals(
+            CustomBackgroundImageHelper.ExifTransform(270, flipHorizontal = false),
+            CustomBackgroundImageHelper.exifTransformForOrientation(ExifInterface.ORIENTATION_ROTATE_270),
+        )
+    }
+
+    @Test
+    fun `custom photo rotation framing zoom and 20pct transparency persist and reset cleanly`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = JaasPreferencesStore(context)
+
+        listOf(0, 90, 180, 270).forEach { rot ->
+            val config = CustomBackgroundConfig(
+                mode = RemoteBackgroundMode.CUSTOM_PHOTO,
+                photoPath = "/tmp/portrait.jpg",
+                photoRotationDeg = rot,
+                photoScaleMode = if (rot == 90 || rot == 270) PhotoScaleMode.FIT else PhotoScaleMode.CROP,
+                photoZoom = 1.65f,
+                overlayDim = 0.40f,
+                overlayIsLight = true,
+                buttonGlassOpacity = 0.20f,
+            )
+            store.setCustomBackground(config)
+            val loaded = store.settingsFlow.first().customBackground
+            assertEquals(rot, loaded.photoRotationDeg)
+            assertEquals(config.photoScaleMode, loaded.photoScaleMode)
+            assertEquals(1.65f, loaded.photoZoom, 0.01f)
+            assertEquals(0.40f, loaded.overlayDim, 0.01f)
+            assertTrue(loaded.overlayIsLight)
+            assertEquals(0.20f, loaded.buttonGlassOpacity, 0.01f)
+        }
+
+        val clamped = CustomBackgroundCodec.decode(
+            CustomBackgroundCodec.encode(
+                CustomBackgroundConfig(
+                    mode = RemoteBackgroundMode.CUSTOM_PHOTO,
+                    photoRotationDeg = 45,
+                    photoZoom = 5.0f,
+                    buttonGlassOpacity = 0.05f,
+                ),
+            ),
+        )
+        assertEquals(90, clamped.photoRotationDeg)
+        assertEquals(CustomBackgroundConfig.MAX_PHOTO_ZOOM, clamped.photoZoom, 0.001f)
+        assertEquals(CustomBackgroundConfig.MIN_BUTTON_OPACITY, clamped.buttonGlassOpacity, 0.001f)
+
+        store.clearCustomBackground()
+        val reset = store.settingsFlow.first().customBackground
+        assertEquals(CustomBackgroundConfig(), reset)
+        assertEquals(0, reset.photoRotationDeg)
+        assertEquals(PhotoScaleMode.CROP, reset.photoScaleMode)
+        assertEquals(1.0f, reset.photoZoom, 0.001f)
     }
 }

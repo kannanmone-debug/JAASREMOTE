@@ -331,6 +331,17 @@ enum class GradientDirection(val label: String) {
     }
 }
 
+enum class PhotoScaleMode(val label: String) {
+    CROP("Crop"),
+    FIT("Fit");
+
+    companion object {
+        fun fromStored(raw: String?): PhotoScaleMode =
+            if (raw.isNullOrBlank()) CROP
+            else runCatching { valueOf(raw) }.getOrDefault(CROP)
+    }
+}
+
 /** Persisted Custom Color / Gradient / Photo background settings. */
 data class CustomBackgroundConfig(
     val mode: RemoteBackgroundMode = RemoteBackgroundMode.THEME_DEFAULT,
@@ -339,16 +350,27 @@ data class CustomBackgroundConfig(
     val gradientEndHex: String = "#7C3AED",
     val gradientDirection: GradientDirection = GradientDirection.VERTICAL,
     val photoPath: String? = null,
+    val photoRotationDeg: Int = 0,
+    val photoScaleMode: PhotoScaleMode = PhotoScaleMode.CROP,
+    val photoZoom: Float = 1.0f,
     val overlayDim: Float = 0.25f,
     val overlayIsLight: Boolean = false,
     val buttonGlassOpacity: Float = 0.85f,
 ) {
     fun clamped(): CustomBackgroundConfig = copy(
-        overlayDim = overlayDim.coerceIn(0f, 0.75f),
-        buttonGlassOpacity = buttonGlassOpacity.coerceIn(0.35f, 1.0f),
+        photoRotationDeg = RemoteGridEngine.normalizeRotation(photoRotationDeg),
+        photoZoom = photoZoom.coerceIn(MIN_PHOTO_ZOOM, MAX_PHOTO_ZOOM),
+        overlayDim = overlayDim.coerceIn(0f, MAX_OVERLAY_DIM),
+        buttonGlassOpacity = buttonGlassOpacity.coerceIn(MIN_BUTTON_OPACITY, MAX_BUTTON_OPACITY),
     )
 
     companion object {
+        const val MIN_PHOTO_ZOOM = 1.0f
+        const val MAX_PHOTO_ZOOM = 2.5f
+        const val MAX_OVERLAY_DIM = 0.75f
+        const val MIN_BUTTON_OPACITY = 0.20f
+        const val MAX_BUTTON_OPACITY = 1.0f
+
         val COLOR_PRESETS: List<String> = listOf(
             "#F8FAFC", "#F5EFE6", "#E2F2EE", "#EFE8FB",
             "#000000", "#0F172A", "#081B33", "#1A2E26",
@@ -367,6 +389,9 @@ object CustomBackgroundCodec {
             put("gradEnd", c.gradientEndHex)
             put("gradDir", c.gradientDirection.name)
             c.photoPath?.let { put("photoPath", it) }
+            put("photoRot", c.photoRotationDeg)
+            put("photoScale", c.photoScaleMode.name)
+            put("photoZoom", c.photoZoom.toDouble())
             put("overlayDim", c.overlayDim.toDouble())
             put("overlayLight", c.overlayIsLight)
             put("glassOpacity", c.buttonGlassOpacity.toDouble())
@@ -384,6 +409,9 @@ object CustomBackgroundCodec {
                 gradientEndHex = obj.optString("gradEnd", "#7C3AED").ifBlank { "#7C3AED" },
                 gradientDirection = GradientDirection.fromStored(obj.optString("gradDir")),
                 photoPath = obj.optString("photoPath").takeIf { it.isNotBlank() },
+                photoRotationDeg = obj.optInt("photoRot", 0),
+                photoScaleMode = PhotoScaleMode.fromStored(obj.optString("photoScale")),
+                photoZoom = obj.optDouble("photoZoom", 1.0).toFloat(),
                 overlayDim = obj.optDouble("overlayDim", 0.25).toFloat(),
                 overlayIsLight = obj.optBoolean("overlayLight", false),
                 buttonGlassOpacity = obj.optDouble("glassOpacity", 0.85).toFloat(),
@@ -768,8 +796,66 @@ object RemoteGridEngine {
     }
 
     /**
+     * Returns contiguous free horizontal subcolumn ranges `[startCol..endCol]` on [targetRow]
+     * after subtracting pinned multi-row blockers (and any explicit [pinnedIds]).
+     */
+    private fun openSegmentsOnRow(
+        items: List<RemoteCanvasItem>,
+        targetRow: Int,
+        excludeIds: Set<String> = emptySet(),
+        pinnedIds: Set<String> = emptySet(),
+    ): List<IntRange> {
+        val blocked = BooleanArray(GRID_COLUMNS)
+        items.forEach { item ->
+            if (item.isHidden || item.id in excludeIds) return@forEach
+            val spansRow = item.row <= targetRow && targetRow < item.row + item.rowSpan
+            if (spansRow && (item.rowSpan > 1 || item.id in pinnedIds)) {
+                val start = item.col.coerceIn(0, GRID_COLUMNS - 1)
+                val end = (item.col + item.colSpan - 1).coerceIn(start, GRID_COLUMNS - 1)
+                for (c in start..end) blocked[c] = true
+            }
+        }
+        val segments = mutableListOf<IntRange>()
+        var c = 0
+        while (c < GRID_COLUMNS) {
+            if (blocked[c]) {
+                c++
+                continue
+            }
+            val start = c
+            while (c < GRID_COLUMNS && !blocked[c]) c++
+            segments += start..(c - 1)
+        }
+        return segments
+    }
+
+    /** Packs [orderedItems] tightly from [segment.first] without changing colSpans, or null if too wide. */
+    private fun packSegment(
+        segment: IntRange,
+        targetRow: Int,
+        orderedItems: List<RemoteCanvasItem>,
+    ): List<RemoteCanvasItem>? {
+        val segWidth = segment.last - segment.first + 1
+        if (orderedItems.sumOf { it.colSpan } > segWidth) return null
+        var cursor = segment.first
+        return orderedItems.map { item ->
+            val next = clampItem(
+                item.copy(
+                    row = targetRow,
+                    col = cursor,
+                    widthScale = 1.0f,
+                ),
+            )
+            cursor += next.colSpan
+            next
+        }
+    }
+
+    /**
      * Resizes [itemId] to `(newColSpan, newRowSpan)` cleanly on the 12-subcolumn grid.
-     * Refuses overlap by clamping col inward or relocating to the nearest empty spot if needed.
+     * - Shrinks in place cleanly (freeing subcolumns right beside the button on the same row).
+     * - When expanding on the same row, checks nearby columns and same-row packing before
+     *   relocating to another row.
      */
     fun resizeItem(
         items: List<RemoteCanvasItem>,
@@ -781,15 +867,398 @@ object RemoteGridEngine {
         val cs = newColSpan.coerceIn(MIN_COL_SPAN, GRID_COLUMNS)
         val rs = newRowSpan.coerceIn(1, 4)
         val fitCol = moving.col.coerceIn(0, GRID_COLUMNS - cs)
-        val candidate = clampItem(moving.copy(col = fitCol, colSpan = cs, rowSpan = rs))
+        val candidate = clampItem(
+            moving.copy(
+                col = fitCol,
+                colSpan = cs,
+                rowSpan = rs,
+                widthScale = 1.0f,
+            ),
+        )
         val collides = items.any { !it.isHidden && it.id != moving.id && overlaps(candidate, it) }
-        val resolved = if (!collides) {
-            candidate
-        } else {
-            val spot = firstEmptySpot(items, cs, rs, startRow = moving.row, excludeIds = setOf(moving.id))
-            candidate.copy(row = spot.row, col = spot.col)
+        if (!collides) {
+            return items.map { if (it.id == moving.id) candidate else it }
         }
-        return items.map { if (it.id == moving.id) resolved else it }
+
+        // Try shifting horizontally on the exact same row (nearest column first)
+        val sameRowCols = (0..(GRID_COLUMNS - cs)).sortedBy { kotlin.math.abs(it - moving.col) }
+        for (tryCol in sameRowCols) {
+            val shifted = candidate.copy(col = tryCol)
+            if (items.none { !it.isHidden && it.id != moving.id && overlaps(shifted, it) }) {
+                return items.map { if (it.id == moving.id) shifted else it }
+            }
+        }
+
+        // If single-row item, try packing its row segment cleanly without changing row
+        if (rs == 1 && !moving.isHidden) {
+            val segs = openSegmentsOnRow(items, moving.row, excludeIds = setOf(moving.id))
+            val preferredSeg = segs.firstOrNull { moving.col in it } ?: segs.maxByOrNull { it.last - it.first + 1 }
+            if (preferredSeg != null) {
+                val segItems = items
+                    .filter {
+                        !it.isHidden &&
+                            it.id != moving.id &&
+                            it.row == moving.row &&
+                            it.rowSpan == 1 &&
+                            it.col in preferredSeg
+                    }
+                    .sortedBy { it.col }
+                val insertAt = segItems.indexOfFirst { it.col > moving.col }.let { if (it < 0) segItems.size else it }
+                val reordered = segItems.toMutableList().apply { add(insertAt, candidate) }
+                val packed = packSegment(preferredSeg, moving.row, reordered)
+                if (packed != null) {
+                    val byId = packed.associateBy { it.id }
+                    val next = items.map { byId[it.id] ?: it }
+                    if (!hasAnyOverlap(next)) return next
+                }
+            }
+        }
+
+        val spot = firstEmptySpot(items, cs, rs, startRow = moving.row, excludeIds = setOf(moving.id))
+        val relocated = candidate.copy(row = spot.row, col = spot.col)
+        return items.map { if (it.id == moving.id) relocated else it }
+    }
+
+    sealed interface DragDropPlan {
+        data class FreeDrop(val row: Int, val col: Int, val colSpan: Int) : DragDropPlan
+        data class InsertBetween(
+            val row: Int,
+            val insertCol: Int,
+            val fittedColSpan: Int,
+            val seamSubCol: Int,
+        ) : DragDropPlan
+        data class SwapWith(val targetId: String, val row: Int, val col: Int, val colSpan: Int) : DragDropPlan
+        data class RowFullHint(
+            val row: Int,
+            val seamSubCol: Int,
+            val proposedCount: Int,
+            val proposedColsEach: Int,
+        ) : DragDropPlan
+        data object NoChange : DragDropPlan
+    }
+
+    /**
+     * Evaluates a live drag over `(targetRow, targetCol, pointerCenterCol)` so the UI can show
+     * either an empty slot highlight, a clean between-buttons insertion bar, a swap preview,
+     * or a non-destructive "Row full — Auto-Fit Row" hint.
+     */
+    fun planDragDrop(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        targetRow: Int,
+        targetCol: Int,
+        pointerCenterCol: Float,
+    ): DragDropPlan {
+        val moving = items.firstOrNull { it.id == itemId } ?: return DragDropPlan.NoChange
+        val clampedRow = targetRow.coerceAtLeast(0)
+        val clampedCol = targetCol.coerceIn(0, GRID_COLUMNS - moving.colSpan)
+
+        // Multi-row widgets or D-Pads always use pure empty drop / exact single-item swap
+        if (moving.rowSpan > 1 || isDpadOrPad(moving)) {
+            if (moving.row == clampedRow && moving.col == clampedCol) return DragDropPlan.NoChange
+            val candidate = moving.copy(row = clampedRow, col = clampedCol)
+            val collisions = items.filter { !it.isHidden && it.id != moving.id && overlaps(candidate, it) }
+            if (collisions.isEmpty()) return DragDropPlan.FreeDrop(clampedRow, clampedCol, moving.colSpan)
+            if (collisions.size == 1) {
+                val other = collisions[0]
+                val swappedMoving = moving.copy(
+                    row = other.row.coerceAtLeast(0),
+                    col = other.col.coerceIn(0, GRID_COLUMNS - moving.colSpan),
+                )
+                val swappedOther = other.copy(
+                    row = moving.row.coerceAtLeast(0),
+                    col = moving.col.coerceIn(0, GRID_COLUMNS - other.colSpan),
+                )
+                val next = items.map {
+                    when (it.id) {
+                        moving.id -> swappedMoving
+                        other.id -> swappedOther
+                        else -> it
+                    }
+                }
+                if (!hasAnyOverlap(next)) {
+                    return DragDropPlan.SwapWith(other.id, swappedMoving.row, swappedMoving.col, swappedMoving.colSpan)
+                }
+            }
+            return DragDropPlan.NoChange
+        }
+
+        // Single-row button: inspect contiguous horizontal segment on targetRow containing pointerCenterCol
+        val pointerColInt = pointerCenterCol.toInt().coerceIn(0, GRID_COLUMNS - 1)
+        val segs = openSegmentsOnRow(items, clampedRow, excludeIds = setOf(moving.id))
+        val seg = segs.firstOrNull { pointerColInt in it }
+            ?: segs.minByOrNull { r ->
+                minOf(kotlin.math.abs(pointerColInt - r.first), kotlin.math.abs(pointerColInt - r.last))
+            }
+
+        val candidate = moving.copy(row = clampedRow, col = clampedCol)
+        val collisions = items.filter { !it.isHidden && it.id != moving.id && overlaps(candidate, it) }
+
+        val rowItems = if (seg != null) {
+            items.filter {
+                !it.isHidden &&
+                    it.id != moving.id &&
+                    it.row == clampedRow &&
+                    it.rowSpan == 1 &&
+                    it.col in seg
+            }.sortedBy { it.col }
+        } else {
+            emptyList()
+        }
+
+        // Check if pointer is hovering near the seam between adjacent buttons on this row (within 1.5 subcols)
+        val seamCandidate = findHoveredSeam(rowItems, pointerCenterCol)
+
+        // 1. Clean empty free-drop whenever target rectangle is completely empty (preserves intentional gaps!)
+        if (collisions.isEmpty()) {
+            return if (moving.row == clampedRow && moving.col == clampedCol) {
+                DragDropPlan.NoChange
+            } else {
+                DragDropPlan.FreeDrop(clampedRow, clampedCol, moving.colSpan)
+            }
+        }
+
+        // 2. Smart Insert on this row (near seam, straddling 2+ items, or pointer in open space beside a button)
+        if (seg != null && rowItems.isNotEmpty()) {
+            val segWidth = seg.last - seg.first + 1
+            val usedCols = rowItems.sumOf { it.colSpan }
+            val freeCols = segWidth - usedCols
+            val pointerOutsideCollider = collisions.size == 1 &&
+                (pointerCenterCol < collisions[0].col + 0.5f || pointerCenterCol > collisions[0].col + collisions[0].colSpan - 0.5f)
+            val wantsInsert = seamCandidate != null || collisions.size >= 2 || pointerOutsideCollider
+
+            val insertIdx = seamCandidate?.first ?: rowItems.indexOfFirst {
+                (it.col + it.colSpan / 2f) > pointerCenterCol
+            }.let { if (it < 0) rowItems.size else it }
+
+            val seamSubCol = seamCandidate?.second ?: when {
+                insertIdx == 0 -> rowItems.first().col
+                insertIdx >= rowItems.size -> (rowItems.last().col + rowItems.last().colSpan).coerceAtMost(seg.last + 1)
+                else -> rowItems[insertIdx].col
+            }
+
+            if (wantsInsert && freeCols >= moving.colSpan) {
+                val reordered = rowItems.toMutableList().apply { add(insertIdx, moving) }
+                val packed = packSegment(seg, clampedRow, reordered)
+                val placedMoving = packed?.firstOrNull { it.id == moving.id }
+                if (placedMoving != null) {
+                    return DragDropPlan.InsertBetween(
+                        row = clampedRow,
+                        insertCol = placedMoving.col,
+                        fittedColSpan = placedMoving.colSpan,
+                        seamSubCol = seamSubCol,
+                    )
+                }
+            } else if (wantsInsert && freeCols >= 3) {
+                val fitted = moving.copy(colSpan = freeCols)
+                val reordered = rowItems.toMutableList().apply { add(insertIdx, fitted) }
+                val packed = packSegment(seg, clampedRow, reordered)
+                val placedMoving = packed?.firstOrNull { it.id == moving.id }
+                if (placedMoving != null) {
+                    return DragDropPlan.InsertBetween(
+                        row = clampedRow,
+                        insertCol = placedMoving.col,
+                        fittedColSpan = freeCols,
+                        seamSubCol = seamSubCol,
+                    )
+                }
+            } else if (seamCandidate != null && segWidth / (rowItems.size + 1) >= MIN_COL_SPAN) {
+                return DragDropPlan.RowFullHint(
+                    row = clampedRow,
+                    seamSubCol = seamCandidate.second,
+                    proposedCount = rowItems.size + 1,
+                    proposedColsEach = segWidth / (rowItems.size + 1),
+                )
+            }
+        }
+
+        // 3. Direct swap when hovering squarely over 1 occupied button
+        if (collisions.size == 1) {
+            val other = collisions[0]
+            val swappedMoving = moving.copy(
+                row = other.row.coerceAtLeast(0),
+                col = other.col.coerceIn(0, GRID_COLUMNS - moving.colSpan),
+            )
+            val swappedOther = other.copy(
+                row = moving.row.coerceAtLeast(0),
+                col = moving.col.coerceIn(0, GRID_COLUMNS - other.colSpan),
+            )
+            val next = items.map {
+                when (it.id) {
+                    moving.id -> swappedMoving
+                    other.id -> swappedOther
+                    else -> it
+                }
+            }
+            if (!hasAnyOverlap(next)) {
+                return DragDropPlan.SwapWith(other.id, swappedMoving.row, swappedMoving.col, swappedMoving.colSpan)
+            }
+        }
+
+        return DragDropPlan.NoChange
+    }
+
+    /** Returns `(insertIndex, seamSubCol)` if [pointerCenterCol] hovers near a seam between two buttons on a row. */
+    private fun findHoveredSeam(
+        sortedRowItems: List<RemoteCanvasItem>,
+        pointerCenterCol: Float,
+    ): Pair<Int, Int>? {
+        if (sortedRowItems.size < 2) return null
+        var best: Pair<Int, Int>? = null
+        var bestDist = 1.6f
+        for (i in 0 until sortedRowItems.size - 1) {
+            val left = sortedRowItems[i]
+            val right = sortedRowItems[i + 1]
+            val leftEnd = left.col + left.colSpan
+            val rightStart = right.col
+            val seamCenter = (leftEnd + rightStart) / 2f
+            val dist = kotlin.math.abs(pointerCenterCol - seamCenter)
+            // Either directly in the gap between left & right, or within 1.5 subcols of their shared seam
+            val inOpenGap = rightStart > leftEnd && pointerCenterCol >= leftEnd - 0.5f && pointerCenterCol <= rightStart + 0.5f
+            if (inOpenGap || dist <= bestDist) {
+                bestDist = if (inOpenGap) 0f else dist
+                best = (i + 1) to seamCenter.toInt().coerceIn(0, GRID_COLUMNS)
+            }
+        }
+        return best
+    }
+
+    /**
+     * Inserts [itemId] onto [targetRow] at [pointerCenterCol] (packing neighbors on that row
+     * cleanly around any multi-row blockers, shrinking only [itemId] if `3 <= freeCols < colSpan`),
+     * or falls back cleanly to free drop / swap via [planDragDrop].
+     */
+    fun moveOrInsert(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        targetRow: Int,
+        targetCol: Int,
+        pointerCenterCol: Float = targetCol.toFloat() + (items.firstOrNull { it.id == itemId }?.colSpan ?: 3) / 2f,
+    ): List<RemoteCanvasItem> {
+        val moving = items.firstOrNull { it.id == itemId } ?: return items
+        return when (val plan = planDragDrop(items, itemId, targetRow, targetCol, pointerCenterCol)) {
+            is DragDropPlan.FreeDrop -> moveOrSwap(items, itemId, plan.row, plan.col)
+            is DragDropPlan.SwapWith -> moveOrSwap(items, itemId, plan.row, plan.col)
+            is DragDropPlan.InsertBetween -> insertOnRow(
+                items = items,
+                itemId = itemId,
+                targetRow = plan.row,
+                pointerCenterCol = pointerCenterCol,
+                allowShrinkToFit = true,
+            )
+            is DragDropPlan.RowFullHint, DragDropPlan.NoChange -> items
+        }
+    }
+
+    /**
+     * Explicitly inserts [itemId] between buttons on [targetRow] at [pointerCenterCol].
+     * Never silently bounces [itemId] to another row if the row cannot fit >= 3 subcolumns.
+     */
+    fun insertOnRow(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        targetRow: Int,
+        pointerCenterCol: Float,
+        allowShrinkToFit: Boolean = true,
+    ): List<RemoteCanvasItem> {
+        val moving = items.firstOrNull { it.id == itemId } ?: return items
+        if (moving.rowSpan > 1 || isDpadOrPad(moving)) return items
+        val clampedRow = targetRow.coerceAtLeast(0)
+        val pointerColInt = pointerCenterCol.toInt().coerceIn(0, GRID_COLUMNS - 1)
+        val segs = openSegmentsOnRow(items, clampedRow, excludeIds = setOf(moving.id))
+        val seg = segs.firstOrNull { pointerColInt in it } ?: return items
+
+        val rowItems = items.filter {
+            !it.isHidden &&
+                it.id != moving.id &&
+                it.row == clampedRow &&
+                it.rowSpan == 1 &&
+                it.col in seg
+        }.sortedBy { it.col }
+
+        val insertIdx = rowItems.indexOfFirst {
+            (it.col + it.colSpan / 2f) > pointerCenterCol
+        }.let { if (it < 0) rowItems.size else it }
+
+        val segWidth = seg.last - seg.first + 1
+        val usedCols = rowItems.sumOf { it.colSpan }
+        val freeCols = segWidth - usedCols
+
+        val targetColSpan = when {
+            freeCols >= moving.colSpan -> moving.colSpan
+            allowShrinkToFit && freeCols >= 3 -> freeCols
+            else -> return items
+        }
+
+        val adjustedMoving = moving.copy(colSpan = targetColSpan, widthScale = 1.0f)
+        val reordered = rowItems.toMutableList().apply { add(insertIdx, adjustedMoving) }
+        val packed = packSegment(seg, clampedRow, reordered) ?: return items
+        val byId = packed.associateBy { it.id }
+        val next = items.map { byId[it.id] ?: it }
+        return if (hasAnyOverlap(next)) items else next
+    }
+
+    /**
+     * Evenly redistributes all single-row buttons on [targetRow] (optionally pulling in [extraItemId]
+     * at [insertCenterCol]) across open subcolumns (`12 / count`, e.g., `4+4+4` or `3+3+3+3`).
+     */
+    fun autoFitRow(
+        items: List<RemoteCanvasItem>,
+        targetRow: Int,
+        extraItemId: String? = null,
+        insertCenterCol: Float? = null,
+    ): List<RemoteCanvasItem> {
+        val clampedRow = targetRow.coerceAtLeast(0)
+        val extra = extraItemId?.let { id -> items.firstOrNull { it.id == id && !it.isHidden && it.rowSpan == 1 && !isDpadOrPad(it) } }
+        val excludeSet = if (extra != null) setOf(extra.id) else emptySet()
+        val pointerCol = (insertCenterCol ?: (extra?.let { it.col + it.colSpan / 2f } ?: 6f))
+            .toInt()
+            .coerceIn(0, GRID_COLUMNS - 1)
+
+        val segs = openSegmentsOnRow(items, clampedRow, excludeIds = excludeSet)
+        val seg = segs.firstOrNull { pointerCol in it } ?: segs.maxByOrNull { it.last - it.first + 1 } ?: return items
+        val segWidth = seg.last - seg.first + 1
+
+        val existing = items.filter {
+            !it.isHidden &&
+                it.id !in excludeSet &&
+                it.row == clampedRow &&
+                it.rowSpan == 1 &&
+                it.col in seg
+        }.sortedBy { it.col }.toMutableList()
+
+        if (extra != null) {
+            val idx = if (insertCenterCol != null) {
+                existing.indexOfFirst { (it.col + it.colSpan / 2f) > insertCenterCol }
+                    .let { if (it < 0) existing.size else it }
+            } else {
+                existing.size
+            }
+            existing.add(idx, extra)
+        }
+
+        if (existing.isEmpty()) return items
+        val baseSpan = segWidth / existing.size
+        if (baseSpan < MIN_COL_SPAN) return items
+        val remainder = segWidth % existing.size
+
+        var cursor = seg.first
+        val fitted = existing.mapIndexed { i, item ->
+            val span = baseSpan + if (i < remainder) 1 else 0
+            val next = clampItem(
+                item.copy(
+                    row = clampedRow,
+                    col = cursor,
+                    colSpan = span,
+                    widthScale = 1.0f,
+                ),
+            )
+            cursor += span
+            next
+        }
+        val byId = fitted.associateBy { it.id }
+        val next = items.map { byId[it.id] ?: it }
+        return if (hasAnyOverlap(next)) items else next
     }
 
     /** Updates custom widthScale / heightDp / overallScale with strict clamping. */
@@ -830,14 +1299,58 @@ object RemoteGridEngine {
         return placed
     }
 
+    /** Computes effective inter-tile spacing in dp combining GridSpacingPreset with profile buttonSpacingDp. */
+    fun effectiveGridGapDp(
+        spacingPreset: GridSpacingPreset,
+        customization: RemoteCustomizationConfig,
+    ): Float {
+        val safeBase = customization.buttonSpacingDp.coerceIn(6, 20).toFloat()
+        val factor = spacingPreset.dpValue / GridSpacingPreset.NORMAL.dpValue
+        return (safeBase * factor).coerceIn(2f, 24f)
+    }
+
+    /** Applies [RemoteCustomizationConfig] group toggles and hidden built-in IDs onto grid items. */
+    fun applyCustomizationVisibility(
+        items: List<RemoteCanvasItem>,
+        customization: RemoteCustomizationConfig,
+    ): List<RemoteCanvasItem> = items.map { item ->
+        val builtInId = when {
+            item.action == "CMD:POWER" -> BuiltInButtonId.POWER
+            item.action == NAV_KEYBOARD -> BuiltInButtonId.KEYBOARD_BAR
+            isDpadOrPad(item) -> BuiltInButtonId.DPAD
+            item.action == "CMD:BACK" -> BuiltInButtonId.BACK
+            item.action == "CMD:HOME" -> BuiltInButtonId.HOME
+            item.action == NAV_VOICE || item.action == "CMD:VOICE" -> BuiltInButtonId.VOICE
+            item.action == "CMD:MUTE" -> BuiltInButtonId.MUTE
+            item.action == "CMD:PLAY_PAUSE" -> BuiltInButtonId.PLAY_PAUSE
+            item.action == NAV_VOL_ROCKER ||
+                item.action == NAV_VOL_ROCKER_VERT ||
+                item.action == "CMD:VOLUME_UP" ||
+                item.action == "CMD:VOLUME_DOWN" -> BuiltInButtonId.VOLUME_ROCKER
+            item.isBuiltIn && item.action.startsWith(ACTION_APP_PREFIX) && item.id !in setOf("inp", "settings") ->
+                BuiltInButtonId.FAVORITES_STRIP
+            else -> null
+        }
+        val hiddenByConfig = builtInId != null && !customization.isVisible(builtInId)
+        if (hiddenByConfig && !item.isHidden) item.copy(isHidden = true) else item
+    }
+
     /** Computes per-row pixel/dp heights so custom tall buttons or D-Pads never clip or overlap lower rows. */
-    fun computeRowHeightsDp(items: List<RemoteCanvasItem>, gapDp: Float): List<Float> {
+    fun computeRowHeightsDp(
+        items: List<RemoteCanvasItem>,
+        gapDp: Float,
+        buttonSizeScale: Float = 1.0f,
+        dpadScale: Float = 1.0f,
+    ): List<Float> {
+        val safeBtnScale = buttonSizeScale.coerceIn(0.80f, 1.30f)
+        val safeDpadScale = dpadScale.coerceIn(0.80f, 1.20f)
         val totalRows = maxRowCount(items).coerceAtLeast(1)
-        val rowHeights = MutableList(totalRows) { BASE_ROW_DP }
+        val rowHeights = MutableList(totalRows) { (BASE_ROW_DP * safeBtnScale).coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 1.25f) }
         val visible = items.filterNot { it.isHidden }
 
         visible.filter { it.rowSpan == 1 && !isDpadOrPad(it) }.forEach { item ->
-            val scaledH = (item.heightDp * item.overallScale).coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+            val scaledH = (item.heightDp * item.overallScale * safeBtnScale)
+                .coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 1.30f)
             if (item.row in 0 until totalRows) {
                 rowHeights[item.row] = maxOf(rowHeights[item.row], scaledH)
             }
@@ -850,9 +1363,11 @@ object RemoteGridEngine {
             val currentSpanH = (rStart..rEnd).sumOf { rowHeights[it].toDouble() }.toFloat() +
                 (spanRows - 1).coerceAtLeast(0) * gapDp
             val desiredH = if (isDpadOrPad(item)) {
-                (item.heightDp * item.overallScale).coerceIn(MIN_DPAD_HEIGHT_DP, MAX_DPAD_HEIGHT_DP)
+                (item.heightDp * item.overallScale * safeDpadScale)
+                    .coerceIn(MIN_DPAD_HEIGHT_DP * 0.80f, MAX_DPAD_HEIGHT_DP * 1.20f)
             } else {
-                (item.heightDp * item.overallScale).coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 2)
+                (item.heightDp * item.overallScale * safeBtnScale)
+                    .coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 2f)
             }
             if (desiredH > currentSpanH) {
                 val extraPerRow = (desiredH - currentSpanH) / spanRows.toFloat()

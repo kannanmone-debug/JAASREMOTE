@@ -86,10 +86,20 @@ import com.example.jaasremote.domain.model.KeyboardCustomizationConfig
 import com.example.jaasremote.domain.model.KeyboardLayoutType
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.jaasremote.ui.components.iosLiquidGlassSurface
 import com.example.ui.theme.JaasTheme
+
+private data class KeyboardKeyStyle(
+    val transparency: Float,
+    val keyFillColor: Color?,
+    val iconSize: Dp,
+    val rowWidthFraction: Float,
+    val surfaceStyle: RemoteSurfaceStyle,
+)
 
 /**
  * Advanced Keyboard Studio supporting all 8 requested layouts (A–H):
@@ -148,10 +158,29 @@ fun KeyboardStudioPanel(
     }
 
     val cfg = config.sanitized()
-    val effectiveHeight = if (isFullscreen) (cfg.keyHeightDp + 6).coerceAtMost(60).dp else cfg.keyHeightDp.dp
-    val spacing = cfg.keySpacingDp.dp
+    val heightScale = (0.76f + 0.24f * (cfg.keyboardHeightDp / 310f)).coerceIn(0.82f, 1.35f)
+    val effectiveHeight = ((cfg.keyHeightDp * heightScale) + if (isFullscreen) 6f else 0f)
+        .coerceIn(34f, 82f).dp
+    val spacingScale = if (cfg.keyWidthScale > 1.0f) {
+        (1.0f - (cfg.keyWidthScale - 1.0f) * 1.15f).coerceIn(0.45f, 1.0f)
+    } else {
+        1.0f
+    }
+    val spacing = (cfg.keySpacingDp * spacingScale).coerceIn(1.5f, 14f).dp
     val radius = cfg.cornerRadiusDp.dp
     val fontSize = cfg.fontSizeSp.sp
+    val customKeyFill = if (!colors.isDark && cfg.keyColorHex.equals("#1F2430", ignoreCase = true)) {
+        null
+    } else {
+        parseAccentColor(cfg.keyColorHex, colors.buttonSurface)
+    }
+    val keyStyle = KeyboardKeyStyle(
+        transparency = cfg.transparency,
+        keyFillColor = customKeyFill,
+        iconSize = (22f * cfg.iconSizeScale).coerceIn(16f, 32f).dp,
+        rowWidthFraction = cfg.keyWidthScale.coerceIn(0.82f, 1.0f),
+        surfaceStyle = surfaceStyle,
+    )
 
     val tvLayouts = remember {
         listOf(
@@ -228,6 +257,7 @@ fun KeyboardStudioPanel(
         if (showMiniDpad && !isFullscreen) {
             CompactMiniDpadBar(
                 radius = radius,
+                keyStyle = keyStyle,
                 vibrationEnabled = vibrationEnabled,
                 onCommand = onCommand,
             )
@@ -320,91 +350,106 @@ fun KeyboardStudioPanel(
         }
 
         // Active Keyboard Layout Body (TV-only, PC clutter removed)
-        when (activeLayout) {
-            KeyboardLayoutType.FULL_QWERTY -> FullQwertyLayout(
-                keyHeight = effectiveHeight,
-                spacing = spacing,
-                radius = radius,
-                fontSize = fontSize,
-                transparency = cfg.transparency,
-                shiftOn = shiftOn,
-                capsOn = capsOn,
-                vibrationEnabled = vibrationEnabled,
-                onToggleShift = { shiftOn = !shiftOn },
-                onToggleCaps = { capsOn = !capsOn },
-                onChar = sendHidChar,
-                onUsage = sendHidUsage,
-                onClear = onClearTvField,
-                onCommand = onCommand,
-            )
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth(keyStyle.rowWidthFraction)) {
+                when (activeLayout) {
+                    KeyboardLayoutType.FULL_QWERTY -> FullQwertyLayout(
+                        keyHeight = effectiveHeight,
+                        spacing = spacing,
+                        radius = radius,
+                        fontSize = fontSize,
+                        keyStyle = keyStyle,
+                        shiftOn = shiftOn,
+                        capsOn = capsOn,
+                        vibrationEnabled = vibrationEnabled,
+                        onToggleShift = { shiftOn = !shiftOn },
+                        onToggleCaps = { capsOn = !capsOn },
+                        onChar = sendHidChar,
+                        onUsage = sendHidUsage,
+                        onClear = onClearTvField,
+                        onCommand = onCommand,
+                    )
 
-            KeyboardLayoutType.LARGE_BUTTON -> LargeButtonLayout(
-                keyHeight = (cfg.keyHeightDp.coerceAtLeast(52)).dp,
-                spacing = spacing,
-                radius = radius,
-                fontSize = (cfg.fontSizeSp.coerceAtLeast(18)).sp,
-                shiftOn = shiftOn,
-                vibrationEnabled = vibrationEnabled,
-                onToggleShift = { shiftOn = !shiftOn },
-                onChar = sendHidChar,
-                onUsage = sendHidUsage,
-            )
+                    KeyboardLayoutType.LARGE_BUTTON -> LargeButtonLayout(
+                        keyHeight = (effectiveHeight.value.coerceAtLeast(52f)).dp,
+                        spacing = spacing,
+                        radius = radius,
+                        fontSize = (cfg.fontSizeSp.coerceAtLeast(18)).sp,
+                        keyStyle = keyStyle,
+                        shiftOn = shiftOn,
+                        vibrationEnabled = vibrationEnabled,
+                        onToggleShift = { shiftOn = !shiftOn },
+                        onChar = sendHidChar,
+                        onUsage = sendHidUsage,
+                    )
 
-            KeyboardLayoutType.NUMERIC -> NumericKeyboardLayout(
-                keyHeight = (cfg.keyHeightDp + 6).dp,
-                spacing = spacing,
-                radius = radius,
-                fontSize = (cfg.fontSizeSp + 4).sp,
-                vibrationEnabled = vibrationEnabled,
-                onChar = sendHidChar,
-                onUsage = sendHidUsage,
-                onClear = onClearTvField,
-            )
+                    KeyboardLayoutType.NUMERIC -> NumericKeyboardLayout(
+                        keyHeight = effectiveHeight + 6.dp,
+                        spacing = spacing,
+                        radius = radius,
+                        fontSize = (cfg.fontSizeSp + 4).sp,
+                        keyStyle = keyStyle,
+                        vibrationEnabled = vibrationEnabled,
+                        onChar = sendHidChar,
+                        onUsage = sendHidUsage,
+                        onClear = onClearTvField,
+                    )
 
-            KeyboardLayoutType.SYMBOLS -> SymbolsKeyboardLayout(
-                keyHeight = effectiveHeight,
-                spacing = spacing,
-                radius = radius,
-                fontSize = fontSize,
-                vibrationEnabled = vibrationEnabled,
-                onChar = sendHidChar,
-            )
+                    KeyboardLayoutType.SYMBOLS -> SymbolsKeyboardLayout(
+                        keyHeight = effectiveHeight,
+                        spacing = spacing,
+                        radius = radius,
+                        fontSize = fontSize,
+                        keyStyle = keyStyle,
+                        vibrationEnabled = vibrationEnabled,
+                        onChar = sendHidChar,
+                    )
 
-            KeyboardLayoutType.FUNCTION -> FunctionKeyboardLayout(
-                keyHeight = effectiveHeight,
-                spacing = spacing,
-                radius = radius,
-                fontSize = fontSize,
-                vibrationEnabled = vibrationEnabled,
-                onUsage = sendHidUsage,
-            )
+                    KeyboardLayoutType.FUNCTION -> FunctionKeyboardLayout(
+                        keyHeight = effectiveHeight,
+                        spacing = spacing,
+                        radius = radius,
+                        fontSize = fontSize,
+                        keyStyle = keyStyle,
+                        vibrationEnabled = vibrationEnabled,
+                        onUsage = sendHidUsage,
+                    )
 
-            KeyboardLayoutType.NAVIGATION -> NavigationKeyboardLayout(
-                keyHeight = (cfg.keyHeightDp + 6).dp,
-                spacing = spacing,
-                radius = radius,
-                vibrationEnabled = vibrationEnabled,
-                onUsage = sendHidUsage,
-                onCommand = onCommand,
-            )
+                    KeyboardLayoutType.NAVIGATION -> NavigationKeyboardLayout(
+                        keyHeight = effectiveHeight + 6.dp,
+                        spacing = spacing,
+                        radius = radius,
+                        fontSize = fontSize,
+                        keyStyle = keyStyle,
+                        vibrationEnabled = vibrationEnabled,
+                        onUsage = sendHidUsage,
+                        onCommand = onCommand,
+                    )
 
-            KeyboardLayoutType.MEDIA -> MediaKeyboardLayout(
-                keyHeight = (cfg.keyHeightDp + 8).dp,
-                spacing = spacing,
-                radius = radius,
-                vibrationEnabled = vibrationEnabled,
-                onCommand = onCommand,
-            )
+                    KeyboardLayoutType.MEDIA -> MediaKeyboardLayout(
+                        keyHeight = effectiveHeight + 8.dp,
+                        spacing = spacing,
+                        radius = radius,
+                        keyStyle = keyStyle,
+                        vibrationEnabled = vibrationEnabled,
+                        onCommand = onCommand,
+                    )
 
-            KeyboardLayoutType.MALAYALAM -> MalayalamImeLayout(
-                connectionState = connectionState,
-                imeState = imeState,
-                surfaceStyle = surfaceStyle,
-                vibrationEnabled = vibrationEnabled,
-                onSendText = onSendText,
-                onClearTvField = onClearTvField,
-                onCommand = onCommand,
-            )
+                    KeyboardLayoutType.MALAYALAM -> MalayalamImeLayout(
+                        connectionState = connectionState,
+                        imeState = imeState,
+                        surfaceStyle = surfaceStyle,
+                        keyStyle = keyStyle,
+                        vibrationEnabled = vibrationEnabled,
+                        onSendText = onSendText,
+                        onClearTvField = onClearTvField,
+                        onCommand = onCommand,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(2.dp))
@@ -440,6 +485,7 @@ fun KeyboardStudioPanel(
 @Composable
 private fun CompactMiniDpadBar(
     radius: Dp,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
 ) {
@@ -450,25 +496,25 @@ private fun CompactMiniDpadBar(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StudioIconKey(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+        StudioIconKey(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.weight(1f), 48.dp, radius, keyStyle, vibrationEnabled) {
             onCommand(RemoteCommand.BACK, KeyAction.TAP)
         }
-        StudioIconKey(Icons.Rounded.KeyboardArrowLeft, "Left", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+        StudioIconKey(Icons.Rounded.KeyboardArrowLeft, "Left", Modifier.weight(1f), 48.dp, radius, keyStyle, vibrationEnabled) {
             onCommand(RemoteCommand.LEFT, KeyAction.TAP)
         }
-        StudioIconKey(Icons.Rounded.KeyboardArrowUp, "Up", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+        StudioIconKey(Icons.Rounded.KeyboardArrowUp, "Up", Modifier.weight(1f), 48.dp, radius, keyStyle, vibrationEnabled) {
             onCommand(RemoteCommand.UP, KeyAction.TAP)
         }
-        StudioKey("OK", Modifier.weight(1.1f), 48.dp, radius, 13.sp, 0.96f, accent = true, vibrationEnabled = vibrationEnabled) {
+        StudioKey("OK", Modifier.weight(1.1f), 48.dp, radius, 13.sp, keyStyle, accent = true, vibrationEnabled = vibrationEnabled) {
             onCommand(RemoteCommand.OK, KeyAction.TAP)
         }
-        StudioIconKey(Icons.Rounded.KeyboardArrowDown, "Down", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+        StudioIconKey(Icons.Rounded.KeyboardArrowDown, "Down", Modifier.weight(1f), 48.dp, radius, keyStyle, vibrationEnabled) {
             onCommand(RemoteCommand.DOWN, KeyAction.TAP)
         }
-        StudioIconKey(Icons.Rounded.KeyboardArrowRight, "Right", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+        StudioIconKey(Icons.Rounded.KeyboardArrowRight, "Right", Modifier.weight(1f), 48.dp, radius, keyStyle, vibrationEnabled) {
             onCommand(RemoteCommand.RIGHT, KeyAction.TAP)
         }
-        StudioIconKey(Icons.Rounded.Search, "Search", Modifier.weight(1f), 48.dp, radius, vibrationEnabled) {
+        StudioIconKey(Icons.Rounded.Search, "Search", Modifier.weight(1f), 48.dp, radius, keyStyle, vibrationEnabled) {
             onCommand(RemoteCommand.ENTER, KeyAction.TAP)
         }
     }
@@ -480,7 +526,7 @@ private fun FullQwertyLayout(
     spacing: Dp,
     radius: Dp,
     fontSize: androidx.compose.ui.unit.TextUnit,
-    transparency: Float,
+    keyStyle: KeyboardKeyStyle,
     shiftOn: Boolean,
     capsOn: Boolean,
     vibrationEnabled: Boolean,
@@ -497,39 +543,39 @@ private fun FullQwertyLayout(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 row.forEach { ch ->
                     val label = if (shiftOn xor capsOn) ch.uppercase() else ch.toString()
-                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
+                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                         onChar(ch)
                     }
                 }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("⇧", Modifier.weight(1.3f), keyHeight, radius, fontSize, transparency, active = shiftOn, vibrationEnabled = vibrationEnabled, onClick = onToggleShift)
+            StudioKey("⇧", Modifier.weight(1.3f), keyHeight, radius, fontSize, keyStyle, active = shiftOn, vibrationEnabled = vibrationEnabled, onClick = onToggleShift)
             "zxcvbnm".forEach { ch ->
                 val label = if (shiftOn xor capsOn) ch.uppercase() else ch.toString()
-                StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
+                StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                     onChar(ch)
                 }
             }
-            StudioKey("⌫", Modifier.weight(1.3f), keyHeight, radius, fontSize, transparency, vibrationEnabled = vibrationEnabled) {
+            StudioKey("⌫", Modifier.weight(1.3f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_BACKSPACE)
             }
         }
         // TV Action Row: Search · Clear · Voice · Space · Backspace
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioIconKey(Icons.Rounded.Search, "Search", Modifier.weight(1f), keyHeight, radius, vibrationEnabled, accent = true) {
+            StudioIconKey(Icons.Rounded.Search, "Search", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled, accent = true) {
                 onCommand(RemoteCommand.ENTER, KeyAction.TAP)
             }
-            StudioIconKey(Icons.Rounded.DeleteSweep, "Clear", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) {
+            StudioIconKey(Icons.Rounded.DeleteSweep, "Clear", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) {
                 onClear()
             }
-            StudioIconKey(Icons.Rounded.Mic, "Voice", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) {
+            StudioIconKey(Icons.Rounded.Mic, "Voice", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) {
                 onCommand(RemoteCommand.VOICE, KeyAction.TAP)
             }
-            StudioKey("Space", Modifier.weight(2.2f), keyHeight, radius, fontSize * 0.85f, transparency, vibrationEnabled = vibrationEnabled) {
+            StudioKey("Space", Modifier.weight(2.2f), keyHeight, radius, fontSize * 0.85f, keyStyle, vibrationEnabled = vibrationEnabled) {
                 onChar(' ')
             }
-            StudioIconKey(Icons.AutoMirrored.Rounded.Backspace, "Backspace", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) {
+            StudioIconKey(Icons.AutoMirrored.Rounded.Backspace, "Backspace", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) {
                 onCommand(RemoteCommand.DEL, KeyAction.TAP)
             }
         }
@@ -542,6 +588,7 @@ private fun LargeButtonLayout(
     spacing: Dp,
     radius: Dp,
     fontSize: androidx.compose.ui.unit.TextUnit,
+    keyStyle: KeyboardKeyStyle,
     shiftOn: Boolean,
     vibrationEnabled: Boolean,
     onToggleShift: () -> Unit,
@@ -553,23 +600,23 @@ private fun LargeButtonLayout(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 row.forEach { ch ->
                     val label = if (shiftOn) ch.uppercase() else ch.toString()
-                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, 0.96f, vibrationEnabled = vibrationEnabled) {
+                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                         onChar(ch)
                     }
                 }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("SHIFT", Modifier.weight(1.2f), keyHeight, radius, fontSize * 0.72f, 0.96f, active = shiftOn, vibrationEnabled = vibrationEnabled, onClick = onToggleShift)
-            StudioKey("⌫ DEL", Modifier.weight(1.3f), keyHeight, radius, fontSize * 0.72f, 0.96f, vibrationEnabled = vibrationEnabled) {
+            StudioKey("SHIFT", Modifier.weight(1.2f), keyHeight, radius, fontSize * 0.72f, keyStyle, active = shiftOn, vibrationEnabled = vibrationEnabled, onClick = onToggleShift)
+            StudioKey("⌫ DEL", Modifier.weight(1.3f), keyHeight, radius, fontSize * 0.72f, keyStyle, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_BACKSPACE)
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("SPACE", Modifier.weight(2.2f), keyHeight + 4.dp, radius, fontSize * 0.85f, 0.96f, vibrationEnabled = vibrationEnabled) {
+            StudioKey("SPACE", Modifier.weight(2.2f), keyHeight + 4.dp, radius, fontSize * 0.85f, keyStyle, vibrationEnabled = vibrationEnabled) {
                 onChar(' ')
             }
-            StudioKey("ENTER ↵", Modifier.weight(1.4f), keyHeight + 4.dp, radius, fontSize * 0.8f, 0.96f, accent = true, vibrationEnabled = vibrationEnabled) {
+            StudioKey("ENTER ↵", Modifier.weight(1.4f), keyHeight + 4.dp, radius, fontSize * 0.8f, keyStyle, accent = true, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_ENTER)
             }
         }
@@ -582,6 +629,7 @@ private fun NumericKeyboardLayout(
     spacing: Dp,
     radius: Dp,
     fontSize: androidx.compose.ui.unit.TextUnit,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean,
     onChar: (Char) -> Unit,
     onUsage: (Int) -> Unit,
@@ -591,24 +639,24 @@ private fun NumericKeyboardLayout(
         listOf(listOf("7", "8", "9", "+"), listOf("4", "5", "6", "-"), listOf("1", "2", "3", "*")).forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 row.forEach { label ->
-                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, 0.94f, vibrationEnabled = vibrationEnabled) {
+                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                         onChar(label.first())
                     }
                 }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey(".", Modifier.weight(1f), keyHeight, radius, fontSize, 0.94f, vibrationEnabled = vibrationEnabled) { onChar('.') }
-            StudioKey("0", Modifier.weight(1f), keyHeight, radius, fontSize, 0.94f, vibrationEnabled = vibrationEnabled) { onChar('0') }
-            StudioKey("=", Modifier.weight(1f), keyHeight, radius, fontSize, 0.94f, vibrationEnabled = vibrationEnabled) { onChar('=') }
-            StudioKey("/", Modifier.weight(1f), keyHeight, radius, fontSize, 0.94f, vibrationEnabled = vibrationEnabled) { onChar('/') }
+            StudioKey(".", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) { onChar('.') }
+            StudioKey("0", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) { onChar('0') }
+            StudioKey("=", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) { onChar('=') }
+            StudioKey("/", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) { onChar('/') }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("Clear", Modifier.weight(1f), keyHeight, radius, fontSize * 0.75f, 0.94f, vibrationEnabled = vibrationEnabled, onClick = onClear)
-            StudioKey("⌫", Modifier.weight(1f), keyHeight, radius, fontSize, 0.94f, vibrationEnabled = vibrationEnabled) {
+            StudioKey("Clear", Modifier.weight(1f), keyHeight, radius, fontSize * 0.75f, keyStyle, vibrationEnabled = vibrationEnabled, onClick = onClear)
+            StudioKey("⌫", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_BACKSPACE)
             }
-            StudioKey("Enter ↵", Modifier.weight(1.5f), keyHeight, radius, fontSize * 0.75f, 0.94f, accent = true, vibrationEnabled = vibrationEnabled) {
+            StudioKey("Enter ↵", Modifier.weight(1.5f), keyHeight, radius, fontSize * 0.75f, keyStyle, accent = true, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_ENTER)
             }
         }
@@ -621,6 +669,7 @@ private fun SymbolsKeyboardLayout(
     spacing: Dp,
     radius: Dp,
     fontSize: androidx.compose.ui.unit.TextUnit,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean,
     onChar: (Char) -> Unit,
 ) {
@@ -628,7 +677,7 @@ private fun SymbolsKeyboardLayout(
         listOf("!@#$%^&*()", "[]{}_-+=|\\", ":;\"'<>,.?/", "`~₹€£¥").forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 row.forEach { ch ->
-                    StudioKey(ch.toString(), Modifier.weight(1f), keyHeight, radius, fontSize, 0.94f, vibrationEnabled = vibrationEnabled) {
+                    StudioKey(ch.toString(), Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                         onChar(ch)
                     }
                 }
@@ -648,6 +697,7 @@ private fun FunctionKeyboardLayout(
     spacing: Dp,
     radius: Dp,
     fontSize: androidx.compose.ui.unit.TextUnit,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean,
     onUsage: (Int) -> Unit,
 ) {
@@ -662,7 +712,7 @@ private fun FunctionKeyboardLayout(
         rows.forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 row.forEach { (label, usage) ->
-                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize * 0.9f, 0.94f, vibrationEnabled = vibrationEnabled) {
+                    StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize * 0.9f, keyStyle, vibrationEnabled = vibrationEnabled) {
                         onUsage(usage)
                     }
                 }
@@ -676,41 +726,43 @@ private fun NavigationKeyboardLayout(
     keyHeight: Dp,
     spacing: Dp,
     radius: Dp,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean,
     onUsage: (Int) -> Unit,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(spacing), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("Esc", Modifier.weight(1f), keyHeight, radius, 14.sp, 0.94f, vibrationEnabled = vibrationEnabled) {
+            StudioKey("Esc", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_ESCAPE)
             }
-            StudioKey("Tab", Modifier.weight(1f), keyHeight, radius, 14.sp, 0.94f, vibrationEnabled = vibrationEnabled) {
+            StudioKey("Tab", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_TAB)
             }
-            StudioKey("Enter", Modifier.weight(1f), keyHeight, radius, 14.sp, 0.94f, accent = true, vibrationEnabled = vibrationEnabled) {
+            StudioKey("Enter", Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, accent = true, vibrationEnabled = vibrationEnabled) {
                 onUsage(BluetoothHidReports.KEY_ENTER)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
             Spacer(Modifier.weight(1f))
-            StudioIconKey(Icons.Rounded.KeyboardArrowUp, "Up", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.UP, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.KeyboardArrowUp, "Up", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.UP, KeyAction.TAP) }
             Spacer(Modifier.weight(1f))
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioIconKey(Icons.Rounded.KeyboardArrowLeft, "Left", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.LEFT, KeyAction.TAP) }
-            StudioKey("OK", Modifier.weight(1f), keyHeight, radius, 16.sp, 0.96f, accent = true, vibrationEnabled = vibrationEnabled) { onCommand(RemoteCommand.OK, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.KeyboardArrowRight, "Right", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.RIGHT, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.KeyboardArrowLeft, "Left", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.LEFT, KeyAction.TAP) }
+            StudioKey("OK", Modifier.weight(1f), keyHeight, radius, fontSize * 1.1f, keyStyle, accent = true, vibrationEnabled = vibrationEnabled) { onCommand(RemoteCommand.OK, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.KeyboardArrowRight, "Right", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.RIGHT, KeyAction.TAP) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
             Spacer(Modifier.weight(1f))
-            StudioIconKey(Icons.Rounded.KeyboardArrowDown, "Down", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.DOWN, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.KeyboardArrowDown, "Down", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.DOWN, KeyAction.TAP) }
             Spacer(Modifier.weight(1f))
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioIconKey(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.BACK, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.Home, "Home", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.HOME, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.Menu, "Menu", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.MENU, KeyAction.TAP) }
+            StudioIconKey(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.BACK, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.Home, "Home", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.HOME, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.Menu, "Menu", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.MENU, KeyAction.TAP) }
         }
     }
 }
@@ -720,24 +772,25 @@ private fun MediaKeyboardLayout(
     keyHeight: Dp,
     spacing: Dp,
     radius: Dp,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioIconKey(Icons.Rounded.SkipPrevious, "Previous", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_PREVIOUS, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.PlayArrow, "Play/Pause", Modifier.weight(1.2f), keyHeight, radius, vibrationEnabled, accent = true) { onCommand(RemoteCommand.PLAY_PAUSE, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.SkipNext, "Next", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_NEXT, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.SkipPrevious, "Previous", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_PREVIOUS, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.PlayArrow, "Play/Pause", Modifier.weight(1.2f), keyHeight, radius, keyStyle, vibrationEnabled, accent = true) { onCommand(RemoteCommand.PLAY_PAUSE, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.SkipNext, "Next", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_NEXT, KeyAction.TAP) }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioIconKey(Icons.Rounded.FastRewind, "Rewind", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_REWIND, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.Stop, "Stop", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_STOP, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.FastForward, "Fast Forward", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_FAST_FORWARD, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.FastRewind, "Rewind", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_REWIND, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.Stop, "Stop", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_STOP, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.FastForward, "Fast Forward", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.MEDIA_FAST_FORWARD, KeyAction.TAP) }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioIconKey(Icons.Rounded.Remove, "Volume Down", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.VOLUME_DOWN, KeyAction.TAP) }
-            StudioIconKey(Icons.AutoMirrored.Rounded.VolumeMute, "Mute", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.MUTE, KeyAction.TAP) }
-            StudioIconKey(Icons.Rounded.Add, "Volume Up", Modifier.weight(1f), keyHeight, radius, vibrationEnabled) { onCommand(RemoteCommand.VOLUME_UP, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.Remove, "Volume Down", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.VOLUME_DOWN, KeyAction.TAP) }
+            StudioIconKey(Icons.AutoMirrored.Rounded.VolumeMute, "Mute", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.MUTE, KeyAction.TAP) }
+            StudioIconKey(Icons.Rounded.Add, "Volume Up", Modifier.weight(1f), keyHeight, radius, keyStyle, vibrationEnabled) { onCommand(RemoteCommand.VOLUME_UP, KeyAction.TAP) }
         }
     }
 }
@@ -747,6 +800,7 @@ private fun MalayalamImeLayout(
     connectionState: ConnectionState,
     imeState: ImeSessionState,
     surfaceStyle: RemoteSurfaceStyle,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean,
     onSendText: (String, Boolean) -> Unit,
     onClearTvField: () -> Unit,
@@ -831,11 +885,11 @@ private fun MalayalamImeLayout(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StudioIconKey(Icons.AutoMirrored.Rounded.Backspace, "Backspace", Modifier.weight(1f), 46.dp, 12.dp, vibrationEnabled) {
+            StudioIconKey(Icons.AutoMirrored.Rounded.Backspace, "Backspace", Modifier.weight(1f), 46.dp, 12.dp, keyStyle, vibrationEnabled) {
                 if (draft.isNotEmpty()) draft = draft.dropLast(1)
                 onCommand(RemoteCommand.DEL, KeyAction.TAP)
             }
-            StudioIconKey(Icons.AutoMirrored.Rounded.KeyboardReturn, "Enter", Modifier.weight(1f), 46.dp, 12.dp, vibrationEnabled, accent = true) {
+            StudioIconKey(Icons.AutoMirrored.Rounded.KeyboardReturn, "Enter", Modifier.weight(1f), 46.dp, 12.dp, keyStyle, vibrationEnabled, accent = true) {
                 onCommand(RemoteCommand.ENTER, KeyAction.TAP)
             }
         }
@@ -870,7 +924,7 @@ private fun StudioKey(
     height: Dp = 46.dp,
     radius: Dp = 10.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
-    transparency: Float = 0.90f,
+    keyStyle: KeyboardKeyStyle,
     active: Boolean = false,
     accent: Boolean = false,
     vibrationEnabled: Boolean = true,
@@ -878,6 +932,8 @@ private fun StudioKey(
 ) {
     val colors = JaasTheme.colors
     val shape = RoundedCornerShape(radius)
+    val customFill = keyStyle.keyFillColor
+    val effectiveTransparency = keyStyle.transparency.coerceIn(0.35f, 1.0f)
     RemoteTouchSurface(
         contentDescription = label,
         vibrationEnabled = vibrationEnabled,
@@ -887,21 +943,47 @@ private fun StudioKey(
         val bg = when {
             accent -> colors.accent
             active || pressed -> colors.accent.copy(alpha = 0.25f)
-            else -> colors.buttonSurface.copy(alpha = transparency)
+            else -> (customFill ?: colors.buttonSurface).copy(alpha = effectiveTransparency)
         }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
+        val fgColor = when {
+            accent -> colors.onAccent
+            active -> colors.accent
+            customFill != null -> JaasTheme.onColor(customFill)
+            else -> colors.textPrimary
+        }
+        val surfaceModifier = if (keyStyle.surfaceStyle.isGlass && !accent) {
+            Modifier
+                .fillMaxSize()
+                .iosLiquidGlassSurface(
+                    shape = shape,
+                    transparency = effectiveTransparency.coerceIn(0.20f, 0.90f),
+                    glassBlurDp = keyStyle.surfaceStyle.blurRadiusDp,
+                    glowIntensity = keyStyle.surfaceStyle.glowIntensity,
+                    tintOverride = when {
+                        active || pressed -> colors.accent.copy(alpha = 0.26f)
+                        customFill != null -> customFill
+                        else -> null
+                    },
+                    borderOverride = if (active) colors.accent else null,
+                    pressed = pressed,
+                    borderWidth = 1.dp,
+                )
+        } else {
+            Modifier
                 .fillMaxSize()
                 .clip(shape)
                 .background(bg)
-                .border(1.dp, if (active || accent) colors.accent else colors.buttonBorder, shape),
+                .border(1.dp, if (active || accent) colors.accent else colors.buttonBorder, shape)
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = surfaceModifier,
         ) {
             Text(
                 text = label,
                 fontSize = fontSize,
                 fontWeight = FontWeight.Medium,
-                color = if (accent) colors.onAccent else if (active) colors.accent else colors.textPrimary,
+                color = fgColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -916,31 +998,64 @@ private fun StudioIconKey(
     modifier: Modifier = Modifier,
     height: Dp = 48.dp,
     radius: Dp = 12.dp,
+    keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean = true,
     accent: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = JaasTheme.colors
     val shape = RoundedCornerShape(radius)
+    val customFill = keyStyle.keyFillColor
+    val effectiveTransparency = keyStyle.transparency.coerceIn(0.35f, 1.0f)
     RemoteTouchSurface(
         contentDescription = contentDescription,
         vibrationEnabled = vibrationEnabled,
         onTap = onClick,
         modifier = modifier.height(height).clip(shape),
     ) { pressed ->
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
+        val fgColor = when {
+            accent -> colors.onAccent
+            customFill != null -> JaasTheme.onColor(customFill)
+            else -> colors.textPrimary
+        }
+        val surfaceModifier = if (keyStyle.surfaceStyle.isGlass && !accent) {
+            Modifier
+                .fillMaxSize()
+                .iosLiquidGlassSurface(
+                    shape = shape,
+                    transparency = effectiveTransparency.coerceIn(0.20f, 0.90f),
+                    glassBlurDp = keyStyle.surfaceStyle.blurRadiusDp,
+                    glowIntensity = keyStyle.surfaceStyle.glowIntensity,
+                    tintOverride = when {
+                        pressed -> colors.accent.copy(alpha = 0.24f)
+                        customFill != null -> customFill
+                        else -> null
+                    },
+                    pressed = pressed,
+                    borderWidth = 1.dp,
+                )
+        } else {
+            Modifier
                 .fillMaxSize()
                 .clip(shape)
-                .background(if (accent) colors.accent else if (pressed) colors.accent.copy(alpha = 0.2f) else colors.buttonSurface)
-                .border(1.dp, if (accent) colors.accent else colors.buttonBorder, shape),
+                .background(
+                    when {
+                        accent -> colors.accent
+                        pressed -> colors.accent.copy(alpha = 0.22f)
+                        else -> (customFill ?: colors.buttonSurface).copy(alpha = effectiveTransparency)
+                    },
+                )
+                .border(1.dp, if (accent) colors.accent else colors.buttonBorder, shape)
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = surfaceModifier,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (accent) colors.onAccent else colors.textPrimary,
-                modifier = Modifier.size(22.dp),
+                tint = fgColor,
+                modifier = Modifier.size(keyStyle.iconSize),
             )
         }
     }

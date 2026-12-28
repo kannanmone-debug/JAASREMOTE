@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -67,7 +66,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
 import com.example.jaasremote.domain.model.BuiltInButtonId
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
@@ -81,6 +79,7 @@ import com.example.jaasremote.domain.model.KeyboardLayoutType
 import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
+import com.example.jaasremote.domain.model.RemoteBackgroundMode
 import com.example.jaasremote.domain.model.RemoteBackgroundStyle
 import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCommand
@@ -90,11 +89,13 @@ import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvAppItem
+import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.CompactRemoteStatusBar
 import com.example.jaasremote.ui.components.FreeformEditToolbar
 import com.example.jaasremote.ui.components.FreeformRemoteCanvas
 import com.example.jaasremote.ui.components.GlassLensContainer
 import com.example.jaasremote.ui.components.ModeSelectorBar
+import com.example.jaasremote.ui.components.RemoteBackgroundPhotoLayer
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
@@ -179,20 +180,22 @@ fun LiquidGlassRemoteScreen(
     modifier: Modifier = Modifier,
 ) {
     val baseColors = JaasTheme.colors
-    val context = LocalContext.current
     val density = LocalDensity.current
     val hazeState = rememberHazeState()
     val supportsHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val vibration = uiState.settings.vibrationEnabled
     val deviceTitle = uiState.selectedDevice?.name ?: stringResource(R.string.status_no_tv)
-    val cfg = uiState.activeProfile.customization
+    val cfg = uiState.activeProfile.customization.sanitized()
     val selectedModel = uiState.settings.remoteScreenModel
     val surfaceTheme = uiState.settings.remoteSurfaceTheme
-    val palette = resolvedPalette ?: rememberResolvedRemotePalette(
+    val basePalette = resolvedPalette ?: rememberResolvedRemotePalette(
         surfaceTheme = surfaceTheme,
         customBackground = customBackground,
         baseColors = baseColors,
     )
+    val palette = remember(basePalette, cfg.accentColorHex, surfaceTheme) {
+        basePalette.withProfileAccent(cfg.accentColorHex, surfaceTheme)
+    }
     val activeGridItems = remember(freeformItems, selectedModel, uiState.allInstalledApps) {
         freeformItems.ifEmpty {
             RemoteGridEngine.itemsForModel(
@@ -202,19 +205,21 @@ fun LiquidGlassRemoteScreen(
             )
         }
     }
-    val resolvedAlpha = if (customBackground.mode != com.example.jaasremote.domain.model.RemoteBackgroundMode.THEME_DEFAULT) {
-        customBackground.buttonGlassOpacity.coerceIn(0.35f, 0.96f)
+    val resolvedAlpha = if (customBackground.mode != RemoteBackgroundMode.THEME_DEFAULT) {
+        customBackground.buttonGlassOpacity.coerceIn(0.20f, 1.0f)
     } else {
         cfg.buttonTransparency.coerceIn(0.15f, 0.90f)
     }
     val resolvedBlur = cfg.glassBlurDp.coerceIn(8, 36)
-    val surfaceStyle = remember(hazeState, supportsHardwareBlur, resolvedAlpha, resolvedBlur) {
+    val resolvedGlow = cfg.glowIntensity.coerceIn(0f, 1f)
+    val surfaceStyle = remember(hazeState, supportsHardwareBlur, resolvedAlpha, resolvedBlur, resolvedGlow) {
         RemoteSurfaceStyle(
             isGlass = true,
             hazeState = hazeState,
             supportsHardwareBlur = supportsHardwareBlur,
             glassAlpha = resolvedAlpha,
             blurRadiusDp = resolvedBlur,
+            glowIntensity = resolvedGlow,
         )
     }
     var topBandHeightPx by remember { mutableIntStateOf(0) }
@@ -258,15 +263,9 @@ fun LiquidGlassRemoteScreen(
                 .hazeSource(state = hazeState),
         ) {
             if (photoFile != null) {
-                val cacheKey = "${photoFile.absolutePath}_${photoFile.lastModified()}"
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(photoFile)
-                        .memoryCacheKey(cacheKey)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                RemoteBackgroundPhotoLayer(
+                    photoFile = photoFile,
+                    config = customBackground,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (palette.gradientStops.size >= 2) {
@@ -286,7 +285,7 @@ fun LiquidGlassRemoteScreen(
                 )
             } else if (isDark && cfg.backgroundStyle == RemoteBackgroundStyle.AURORA_GLASS &&
                 surfaceTheme == RemoteSurfaceTheme.MIDNIGHT_OLED &&
-                customBackground.mode == com.example.jaasremote.domain.model.RemoteBackgroundMode.THEME_DEFAULT
+                customBackground.mode == RemoteBackgroundMode.THEME_DEFAULT
             ) {
                 AsyncImage(
                     model = R.drawable.img_liquid_glass_bg,
@@ -295,6 +294,15 @@ fun LiquidGlassRemoteScreen(
                     error = previewPainter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                )
+            } else if (isDark && customBackground.mode == RemoteBackgroundMode.THEME_DEFAULT &&
+                surfaceTheme == RemoteSurfaceTheme.MIDNIGHT_OLED &&
+                cfg.backgroundStyle != RemoteBackgroundStyle.AMOLED_BLACK
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(colors = cfg.backgroundStyle.backdropColors())),
                 )
             } else if (!isDark) {
                 Box(
@@ -351,9 +359,10 @@ fun LiquidGlassRemoteScreen(
                     x = size.width * (0.45f + 0.18f * (1f - drift)),
                     y = size.height * 0.85f,
                 )
-                val glowAlphaA = if (isDark) 0.28f else 0.22f
-                val glowAlphaB = if (isDark) 0.26f else 0.18f
-                val glowAlphaC = if (isDark) 0.20f else 0.20f
+                val glowFactor = (0.55f + 0.45f * resolvedGlow).coerceIn(0.45f, 1.15f)
+                val glowAlphaA = ((if (isDark) 0.28f else 0.22f) * glowFactor).coerceIn(0f, 0.45f)
+                val glowAlphaB = ((if (isDark) 0.26f else 0.18f) * glowFactor).coerceIn(0f, 0.45f)
+                val glowAlphaC = ((if (isDark) 0.20f else 0.20f) * glowFactor).coerceIn(0f, 0.40f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(glass.ambientC.copy(alpha = glowAlphaA), Color.Transparent),
@@ -418,6 +427,8 @@ fun LiquidGlassRemoteScreen(
                                 shape = CircleShape,
                                 alpha = resolvedAlpha,
                                 blurRadius = resolvedBlur.dp,
+                                glowIntensity = resolvedGlow,
+                                accentColor = resolvedAccent,
                                 modifier = Modifier.size(48.dp),
                             ) {
                                 IconButton(
@@ -441,6 +452,8 @@ fun LiquidGlassRemoteScreen(
                                 shape = RoundedCornerShape(24.dp),
                                 alpha = resolvedAlpha,
                                 blurRadius = resolvedBlur.dp,
+                                glowIntensity = resolvedGlow,
+                                accentColor = resolvedAccent,
                                 modifier = Modifier
                                     .weight(1f, fill = false)
                                     .padding(horizontal = 10.dp),
@@ -482,6 +495,8 @@ fun LiquidGlassRemoteScreen(
                                     shape = CircleShape,
                                     alpha = resolvedAlpha,
                                     blurRadius = resolvedBlur.dp,
+                                    glowIntensity = resolvedGlow,
+                                    accentColor = resolvedAccent,
                                     tintOverride = if (isFreeformEditMode) resolvedAccent.copy(alpha = 0.24f) else null,
                                     borderOverride = if (isFreeformEditMode) resolvedAccent else null,
                                     modifier = Modifier.size(48.dp),
@@ -522,6 +537,9 @@ fun LiquidGlassRemoteScreen(
                                         shape = CircleShape,
                                         alpha = resolvedAlpha,
                                         blurRadius = resolvedBlur.dp,
+                                        glowIntensity = resolvedGlow,
+                                        pressed = pressed,
+                                        accentColor = resolvedAccent,
                                         tintOverride = if (pressed) colors.error.copy(alpha = 0.24f) else null,
                                         borderOverride = if (pressed) colors.error.copy(alpha = 0.8f) else null,
                                         modifier = Modifier.fillMaxSize(),
@@ -646,6 +664,11 @@ fun LiquidGlassRemoteScreen(
                                     onExecuteAction = onExecuteAction,
                                     showModelsSheet = showModelsSheet,
                                     onDismissModelsSheet = onDismissModelsSheet,
+                                    customization = cfg,
+                                    uiStyle = UiStyle.LIQUID_GLASS,
+                                    customButtons = uiState.customButtons,
+                                    onCustomButtonAction = onCustomButtonAction,
+                                    surfaceStyle = surfaceStyle,
                                 )
                             }
 

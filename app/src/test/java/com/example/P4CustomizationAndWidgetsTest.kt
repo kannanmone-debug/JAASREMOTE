@@ -21,9 +21,14 @@ import com.example.jaasremote.domain.model.CustomButtonAction
 import com.example.jaasremote.domain.model.CustomButtonDefinition
 import com.example.jaasremote.domain.model.CustomButtonIcon
 import com.example.jaasremote.domain.model.CustomButtonShape
+import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.LiquidGlassOpticTokens
+import com.example.jaasremote.domain.model.RemoteBackgroundStyle
 import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.RemoteCustomizationConfig
+import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteProfile
+import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSectionSlot
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.WidgetAppearance
@@ -428,5 +433,93 @@ class P4CustomizationAndWidgetsTest {
         assertNotNull(tile)
         assertEquals(Color.parseColor("#22D3EE"), JaasWidgetHelper.parseAccentInt("not-a-color"))
         assertEquals(Color.parseColor("#34D399"), JaasWidgetHelper.parseAccentInt("#34D399"))
+    }
+
+    @Test
+    fun liquidGlassOpticTokens_respectBoundsAndScaleWithOpticSliders() {
+        val low = LiquidGlassOpticTokens.compute(
+            transparency = 0.15f,
+            glassBlurDp = 8,
+            glowIntensity = 0f,
+            isDark = true,
+            pressed = false,
+        )
+        val high = LiquidGlassOpticTokens.compute(
+            transparency = 0.90f,
+            glassBlurDp = 36,
+            glowIntensity = 1.0f,
+            isDark = true,
+            pressed = false,
+        )
+        val pressed = LiquidGlassOpticTokens.compute(
+            transparency = 0.50f,
+            glassBlurDp = 22,
+            glowIntensity = 0.45f,
+            isDark = false,
+            pressed = true,
+        )
+        assertTrue(high.fillTopAlpha > low.fillTopAlpha)
+        assertTrue(high.rimTopAlpha > low.rimTopAlpha)
+        assertTrue(high.upperSheenAlpha > low.upperSheenAlpha)
+        assertTrue(high.ambientGlowAlpha > low.ambientGlowAlpha)
+        assertTrue(pressed.fillTopAlpha in 0f..1f)
+        assertTrue(pressed.rimTopAlpha in 0f..1f)
+    }
+
+    @Test
+    fun remoteGridEngine_wiresVisibilityEffectiveGapAndButtonDpadScaling() {
+        val baseItems = RemoteGridEngine.itemsForModel(
+            model = RemoteScreenModel.REAL_TV_REMOTE,
+            installedApps = emptyList(),
+            isGlassStyle = true,
+        )
+        val hiddenCfg = RemoteCustomizationConfig(
+            dpadEnabled = false,
+            navRowEnabled = false,
+            audioRowEnabled = false,
+            hiddenButtons = setOf(BuiltInButtonId.POWER),
+            buttonSpacingDp = 18,
+            buttonSizeScale = 1.25f,
+            dpadScale = 0.85f,
+        )
+        val filtered = RemoteGridEngine.applyCustomizationVisibility(baseItems, hiddenCfg)
+        assertTrue(filtered.filter { it.action == "CMD:POWER" || RemoteGridEngine.isDpadOrPad(it) }.all { it.isHidden })
+        assertTrue(filtered.filter { it.action == "CMD:BACK" || it.action == "CMD:HOME" }.all { it.isHidden })
+
+        val normalGap = RemoteGridEngine.effectiveGridGapDp(GridSpacingPreset.NORMAL, RemoteCustomizationConfig(buttonSpacingDp = 10))
+        val widerGap = RemoteGridEngine.effectiveGridGapDp(GridSpacingPreset.NORMAL, RemoteCustomizationConfig(buttonSpacingDp = 18))
+        assertTrue(widerGap > normalGap)
+
+        val defaultHeights = RemoteGridEngine.computeRowHeightsDp(baseItems, normalGap, buttonSizeScale = 1.0f, dpadScale = 1.0f)
+        val scaledHeights = RemoteGridEngine.computeRowHeightsDp(baseItems, normalGap, buttonSizeScale = 1.25f, dpadScale = 1.18f)
+        assertTrue(scaledHeights.sum() > defaultHeights.sum())
+    }
+
+    @Test
+    fun backgroundStyles_exposeThreeStopPalettes_andActiveCustomizationUpdatesSelectedProfile() = runTest {
+        RemoteBackgroundStyle.entries.forEach { style ->
+            assertEquals(3, style.backdropColors().size)
+        }
+
+        repo.ensureBuiltInProfilesSeeded()
+        repo.selectProfile(RemoteProfile.ID_COMPACT)
+        repo.updateActiveCustomization { profile ->
+            profile.copy(
+                customization = profile.customization.copy(
+                    buttonSizeScale = 1.18f,
+                    dpadScale = 0.86f,
+                    glowIntensity = 0.82f,
+                    backgroundStyle = RemoteBackgroundStyle.MIDNIGHT_BLUE,
+                    accentColorHex = "#34D399",
+                ),
+            )
+        }
+
+        val reloadedCompact = requireNotNull(repo.profilesFlow.first().firstOrNull { it.id == RemoteProfile.ID_COMPACT })
+        assertEquals(1.18f, reloadedCompact.customization.buttonSizeScale, 0.001f)
+        assertEquals(0.86f, reloadedCompact.customization.dpadScale, 0.001f)
+        assertEquals(0.82f, reloadedCompact.customization.glowIntensity, 0.001f)
+        assertEquals(RemoteBackgroundStyle.MIDNIGHT_BLUE, reloadedCompact.customization.backgroundStyle)
+        assertEquals("#34D399", reloadedCompact.customization.accentColorHex)
     }
 }

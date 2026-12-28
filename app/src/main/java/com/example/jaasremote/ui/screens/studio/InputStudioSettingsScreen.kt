@@ -36,8 +36,13 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +78,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.jaasremote.domain.model.InputCustomAction
@@ -201,12 +207,23 @@ fun InputStudioSettingsScreen(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (active) Color.White else colors.textPrimary,
+                                color = if (active) colors.onAccent else colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                }
+
+                // Sticky Live Preview for Keyboard & Mouse Studio tabs
+                if (selectedTab == 1) {
+                    LiveKeycapPreviewCard(
+                        profile = uiState.activeProfile,
+                    )
+                } else if (selectedTab == 2) {
+                    LiveTrackpadPreviewCard(
+                        profile = uiState.activeProfile,
+                    )
                 }
 
                 Column(
@@ -405,7 +422,10 @@ private fun KeyboardTab(
     onUpdate: ((com.example.jaasremote.domain.model.KeyboardCustomizationConfig) -> com.example.jaasremote.domain.model.KeyboardCustomizationConfig) -> Unit,
 ) {
     val colors = JaasTheme.colors
-    val cfg = profile.keyboardConfig
+    val cfg = profile.keyboardConfig.sanitized()
+    var tintExpanded by remember { mutableStateOf(false) }
+    var essentialsExpanded by remember { mutableStateOf(false) }
+    var advancedExpanded by remember { mutableStateOf(false) }
 
     StudioCard("Default Keyboard Layout") {
         Row(
@@ -417,7 +437,7 @@ private fun KeyboardTab(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) colors.accent else colors.surfaceElevated)
                         .border(1.dp, if (selected) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
@@ -434,26 +454,43 @@ private fun KeyboardTab(
         }
     }
 
-    var advancedExpanded by remember { mutableStateOf(false) }
-
-    StudioCard("Key Tint") {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    StudioAccordionCard(
+        title = "Key Tint",
+        subtitle = "Swatch ${cfg.keyColorHex}",
+        icon = Icons.Rounded.Palette,
+        expanded = tintExpanded,
+        onToggle = { tintExpanded = !tintExpanded },
+        testTag = "keyboard_tint_toggle",
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             KEY_COLOR_SWATCHES.forEach { hex ->
                 val swatchColor = parseAccentColor(hex) ?: colors.buttonSurface
                 val selected = cfg.keyColorHex.equals(hex, ignoreCase = true)
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .border(if (selected) 2.5.dp else 1.dp, if (selected) colors.accent else colors.buttonBorder, CircleShape)
+                        .padding(6.dp)
                         .clip(CircleShape)
                         .background(swatchColor)
-                        .border(if (selected) 2.5.dp else 1.dp, if (selected) colors.accent else colors.buttonBorder, CircleShape)
                         .clickable { onUpdate { it.copy(keyColorHex = hex) } },
                 )
             }
         }
     }
 
-    StudioCard("Essential Controls") {
+    StudioAccordionCard(
+        title = "Essential Controls",
+        subtitle = "${cfg.keyHeightDp}dp height • ${cfg.fontSizeSp}sp • ${(cfg.transparency * 100).roundToInt()}% tint",
+        icon = Icons.Rounded.Tune,
+        expanded = essentialsExpanded,
+        onToggle = { essentialsExpanded = !essentialsExpanded },
+        testTag = "keyboard_essentials_toggle",
+    ) {
         LabeledSlider("Key Height", "${cfg.keyHeightDp} dp", cfg.keyHeightDp.toFloat(), 36f..72f) { v ->
             onUpdate { it.copy(keyHeightDp = v.roundToInt()) }
         }
@@ -465,7 +502,10 @@ private fun KeyboardTab(
         }
     }
 
-    CollapsibleAdvancedCard(
+    StudioAccordionCard(
+        title = "Advanced",
+        subtitle = "${cfg.keySpacingDp}dp gap • ${cfg.cornerRadiusDp}dp rad • ${cfg.keyboardHeightDp}dp h",
+        icon = Icons.Rounded.Tune,
         expanded = advancedExpanded,
         onToggle = { advancedExpanded = !advancedExpanded },
         testTag = "keyboard_advanced_toggle",
@@ -495,8 +535,17 @@ private fun MouseTab(
     onUpdate: ((com.example.jaasremote.domain.model.MouseCustomizationConfig) -> com.example.jaasremote.domain.model.MouseCustomizationConfig) -> Unit,
 ) {
     val colors = JaasTheme.colors
-    val cfg = profile.mouseConfig
+    val cfg = profile.mouseConfig.sanitized()
+    var essentialsExpanded by remember { mutableStateOf(false) }
+    var gesturesExpanded by remember { mutableStateOf(false) }
     var advancedExpanded by remember { mutableStateOf(false) }
+
+    val gestureSummary = buildList {
+        if (cfg.leftHandedMode) add("Left-Hand")
+        if (cfg.tapToClick) add("Tap")
+        if (cfg.twoFingerScroll) add("2F Scroll")
+        if (cfg.holdToDrag) add("Drag")
+    }.ifEmpty { listOf("None") }.joinToString(" • ")
 
     StudioCard("Default Mouse Mode") {
         Row(
@@ -508,7 +557,7 @@ private fun MouseTab(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) colors.accent else colors.surfaceElevated)
                         .border(1.dp, if (selected) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
@@ -518,14 +567,21 @@ private fun MouseTab(
                     Text(
                         mode.shortLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) Color.White else colors.textPrimary,
+                        color = if (selected) colors.onAccent else colors.textPrimary,
                     )
                 }
             }
         }
     }
 
-    StudioCard("Essential Controls") {
+    StudioAccordionCard(
+        title = "Essential Controls",
+        subtitle = "${String.format("%.1f", cfg.pointerSensitivity)}× ptr • ${String.format("%.1f", cfg.scrollSpeed)}× scroll • ${(cfg.pointerAcceleration * 100).roundToInt()}% accel",
+        icon = Icons.Rounded.Mouse,
+        expanded = essentialsExpanded,
+        onToggle = { essentialsExpanded = !essentialsExpanded },
+        testTag = "mouse_essentials_toggle",
+    ) {
         LabeledSlider("Scroll Speed", "${String.format("%.2f", cfg.scrollSpeed)}x", cfg.scrollSpeed, 0.4f..2.5f) { v ->
             onUpdate { it.copy(scrollSpeed = v) }
         }
@@ -537,7 +593,14 @@ private fun MouseTab(
         }
     }
 
-    StudioCard("Mouse Gestures") {
+    StudioAccordionCard(
+        title = "Mouse Gestures",
+        subtitle = gestureSummary,
+        icon = Icons.Rounded.TouchApp,
+        expanded = gesturesExpanded,
+        onToggle = { gesturesExpanded = !gesturesExpanded },
+        testTag = "mouse_gestures_toggle",
+    ) {
         StudioToggle("Left-Handed Mode", cfg.leftHandedMode) { checked ->
             onUpdate { it.copy(leftHandedMode = checked) }
         }
@@ -555,7 +618,10 @@ private fun MouseTab(
         }
     }
 
-    CollapsibleAdvancedCard(
+    StudioAccordionCard(
+        title = "Advanced",
+        subtitle = "${(cfg.touchpadSizeFraction * 100).roundToInt()}% pad • ${cfg.clickAreaHeightDp}dp bar • ${cfg.buttonSpacingDp}dp gap",
+        icon = Icons.Rounded.Tune,
         expanded = advancedExpanded,
         onToggle = { advancedExpanded = !advancedExpanded },
         testTag = "mouse_advanced_toggle",
@@ -703,7 +769,185 @@ private fun LabeledSlider(
 }
 
 @Composable
-private fun CollapsibleAdvancedCard(
+private fun LiveKeycapPreviewCard(profile: InputStudioProfile) {
+    val colors = JaasTheme.colors
+    val cfg = profile.keyboardConfig.sanitized()
+    val customFill = if (!colors.isDark && cfg.keyColorHex.equals("#1F2430", ignoreCase = true)) {
+        null
+    } else {
+        parseAccentColor(cfg.keyColorHex, colors.buttonSurface)
+    }
+    val keyFill = (customFill ?: colors.buttonSurface).copy(alpha = cfg.transparency)
+    val keyFg = customFill?.let { JaasTheme.onColor(it) } ?: colors.textPrimary
+    val radius = cfg.cornerRadiusDp.dp
+    val shape = RoundedCornerShape(radius)
+    val spacing = (cfg.keySpacingDp * if (cfg.keyWidthScale > 1.0f) {
+        (1.0f - (cfg.keyWidthScale - 1.0f) * 1.1f).coerceIn(0.45f, 1.0f)
+    } else 1.0f).coerceIn(2f, 14f).dp
+    val keyHeight = (cfg.keyHeightDp * 0.86f).coerceIn(32f, 58f).dp
+    val iconSize = (19f * cfg.iconSizeScale).coerceIn(14f, 28f).dp
+    val widthFrac = cfg.keyWidthScale.coerceIn(0.82f, 1.0f)
+    val cardHeight = (78f + (cfg.keyboardHeightDp - 220) * 0.14f).coerceIn(78f, 118f).dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.buttonBorder, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("studio_live_keyboard_preview"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Live Keycap Preview",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textSecondary,
+            )
+            Text(
+                text = "${profile.activeKeyboardLayout.shortLabel} • ${cfg.keyHeightDp}dp",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.accent,
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = cardHeight - 28.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(widthFrac),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("Q" to 1f, "W" to 1f, "Space" to 1.9f).forEach { (lbl, w) ->
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(w)
+                            .height(keyHeight)
+                            .clip(shape)
+                            .background(keyFill)
+                            .border(1.dp, colors.buttonBorder, shape),
+                    ) {
+                        Text(
+                            text = lbl,
+                            fontSize = (if (lbl == "Space") cfg.fontSizeSp * 0.85f else cfg.fontSizeSp.toFloat()).sp,
+                            fontWeight = FontWeight.Medium,
+                            color = keyFg,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(keyHeight)
+                        .clip(shape)
+                        .background(colors.accent)
+                        .border(1.dp, colors.accent, shape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTrackpadPreviewCard(profile: InputStudioProfile) {
+    val colors = JaasTheme.colors
+    val cfg = profile.mouseConfig.sanitized()
+    val padHeight = (46f + 38f * ((cfg.touchpadSizeFraction - 0.40f) / 0.50f).coerceIn(0f, 1f)).dp
+    val clickBarHeight = (cfg.clickAreaHeightDp * 0.60f).coerceIn(28f, 44f).dp
+    val gap = (cfg.buttonSpacingDp * 0.60f).coerceIn(3f, 12f).dp
+    val leftLabel = if (cfg.leftHandedMode) "Right" else "Left"
+    val rightLabel = if (cfg.leftHandedMode) "Left" else "Right"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.buttonBorder, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("studio_live_mouse_preview"),
+        verticalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Live Trackpad & Click Preview",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textSecondary,
+            )
+            Text(
+                text = "${profile.activeMouseMode.shortLabel} • ${String.format("%.1f", cfg.pointerSensitivity)}×",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.accent,
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(padHeight)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.surfaceElevated)
+                .border(1.dp, colors.buttonBorder, RoundedCornerShape(14.dp)),
+        ) {
+            Text(
+                text = buildList {
+                    if (cfg.tapToClick) add("Tap")
+                    if (cfg.twoFingerScroll) add("2F Scroll")
+                    if (cfg.holdToDrag) add("Drag")
+                }.ifEmpty { listOf("Trackpad") }.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            listOf(leftLabel to 1.2f, "Mid" to 0.8f, rightLabel to 1.2f).forEach { (lbl, w) ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(w)
+                        .height(clickBarHeight)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.buttonSurface)
+                        .border(1.dp, colors.buttonBorder, RoundedCornerShape(10.dp)),
+                ) {
+                    Text(lbl, style = MaterialTheme.typography.labelSmall, color = colors.textPrimary, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioAccordionCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     expanded: Boolean,
     onToggle: () -> Unit,
     testTag: String,
@@ -720,19 +964,46 @@ private fun CollapsibleAdvancedCard(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
+                .defaultMinSize(minHeight = 60.dp)
                 .clickable(onClick = onToggle)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Text(
-                text = "Advanced",
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (expanded) colors.accent.copy(alpha = 0.14f) else colors.surfaceElevated),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (expanded) colors.accent else colors.textPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!expanded) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = null,
@@ -887,7 +1158,7 @@ private fun CustomButtonEditorDialog(
                             Text(
                                 text = text,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (active) Color.White else colors.textPrimary,
+                                color = if (active) colors.onAccent else colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
