@@ -140,33 +140,68 @@ class BluetoothHidManager private constructor(
     }
 
     private fun flushPendingMouseDelta() {
-        val dx = pendingMouseDx.getAndSet(0)
-        val dy = pendingMouseDy.getAndSet(0)
-        val wheel = pendingMouseWheel.getAndSet(0)
-        if (dx == 0 && dy == 0 && wheel == 0) return
-
         val snap = _state.value
         val host = snap.connectedHost ?: return
         if (!snap.isReadyForCommands) return
+        if (!reportMutex.tryLock()) return
+        try {
+            val rawDx = pendingMouseDx.getAndSet(0)
+            val rawDy = pendingMouseDy.getAndSet(0)
+            val rawWheel = pendingMouseWheel.getAndSet(0)
+            if (rawDx == 0 && rawDy == 0 && rawWheel == 0) return
 
-        val now = System.currentTimeMillis()
-        if (shouldSendWakePulse(now)) {
-            val wake = BluetoothHidReports.encodeMouseReport(buttons = activeButtonsMask)
-            backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, wake)
-            runCatching { Thread.sleep(WAKE_PULSE_SETTLE_MS) }
-        }
-        val report = BluetoothHidReports.encodeMouseReport(
-            buttons = activeButtonsMask,
-            dx = dx,
-            dy = dy,
-            wheel = wheel,
-        )
-        if (backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, report)) {
-            lastReportSentMs = System.currentTimeMillis()
+            val sendDx = rawDx.coerceIn(-127, 127)
+            val sendDy = rawDy.coerceIn(-127, 127)
+            val sendWheel = rawWheel.coerceIn(-127, 127)
+            if (rawDx != sendDx) pendingMouseDx.addAndGet(rawDx - sendDx)
+            if (rawDy != sendDy) pendingMouseDy.addAndGet(rawDy - sendDy)
+            if (rawWheel != sendWheel) pendingMouseWheel.addAndGet(rawWheel - sendWheel)
+
+            val now = System.currentTimeMillis()
+            if (shouldSendWakePulse(now)) {
+                val wake = BluetoothHidReports.encodeMouseReport(buttons = activeButtonsMask)
+                val wakeOk = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, wake)
+                if (!wakeOk) {
+                    logger.w(TAG, "HID mouse wake pulse returned false for ${host.address}")
+                }
+                runCatching { Thread.sleep(WAKE_PULSE_SETTLE_MS) }
+            }
+
+            if (sendDx != 0 || sendDy != 0) {
+                val moveReport = BluetoothHidReports.encodeMouseReport(
+                    buttons = activeButtonsMask,
+                    dx = sendDx,
+                    dy = sendDy,
+                    wheel = 0,
+                )
+                val moveOk = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, moveReport)
+                if (moveOk) {
+                    lastReportSentMs = System.currentTimeMillis()
+                } else {
+                    logger.w(TAG, "HID mouse move sendReport failed (dx=$sendDx, dy=$sendDy, btn=$activeButtonsMask)")
+                }
+            }
+
+            if (sendWheel != 0) {
+                val wheelReport = BluetoothHidReports.encodeMouseReport(
+                    buttons = activeButtonsMask,
+                    dx = 0,
+                    dy = 0,
+                    wheel = sendWheel,
+                )
+                val wheelOk = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, wheelReport)
+                if (wheelOk) {
+                    lastReportSentMs = System.currentTimeMillis()
+                } else {
+                    logger.w(TAG, "HID mouse scroll sendReport failed (wheel=$sendWheel)")
+                }
+            }
+        } finally {
+            reportMutex.unlock()
         }
     }
 
-    /** Queues relative mouse movement/scroll onto the 125 Hz background thread (non-blocking). */
+    /** Queues relative mouse movement/scroll onto the 60 Hz background thread (non-blocking). */
     fun enqueueMouseMove(dx: Int, dy: Int, wheel: Int = 0) {
         if (!useMouseThread) {
             scope.launch { sendMouseMove(dx, dy, wheel) }
@@ -539,19 +574,20 @@ class BluetoothHidManager private constructor(
         if (!_state.value.isReadyForCommands || host == null) {
             return CommandResult.NotConnected("Bluetooth not connected.")
         }
-        val report = BluetoothHidReports.encodeMouseReport(
-            buttons = activeButtonsMask,
-            dx = dx,
-            dy = dy,
-            wheel = wheel,
-        )
         return reportMutex.withLock {
             sendWakePulseIfIdle(host.address)
+            val report = BluetoothHidReports.encodeMouseReport(
+                buttons = activeButtonsMask,
+                dx = dx,
+                dy = dy,
+                wheel = wheel,
+            )
             val ok = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, report)
             if (ok) {
                 lastReportSentMs = System.currentTimeMillis()
                 CommandResult.Success()
             } else {
+                logger.w(TAG, "sendMouseMove failed (dx=$dx, dy=$dy, wheel=$wheel)")
                 CommandResult.Error("Mouse report failed.")
             }
         }
@@ -564,32 +600,50 @@ class BluetoothHidManager private constructor(
         }
         return reportMutex.withLock {
             sendWakePulseIfIdle(host.address)
-            val downReport = BluetoothHidReports.encodeMouseReport(buttons = button)
-            val sentDown = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, downReport)
-            if (!sentDown) return@withLock CommandResult.Error("Mouse click failed.")
-            delay(20L)
-            val upReport = BluetoothHidReports.encodeMouseReport(buttons = HidMouseButton.NONE)
-            backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, upReport)
-            activeButtonsMask = HidMouseButton.NONE
-            lastReportSentMs = System.currentTimeMillis()
-            CommandResult.Success()
+            val priorButtons = activeButtonsMask
+            val downMask = priorButtons or button
+            activeButtonsMask = downMask
+            var sentDown = false
+            try {
+                val downReport = BluetoothHidReports.encodeMouseReport(buttons = downMask)
+                sentDown = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, downReport)
+                if (!sentDown) {
+                    logger.w(TAG, "sendMouseClick DOWN failed for button=$button")
+                    return@withLock CommandResult.Error("Mouse click failed.")
+                }
+                delay(CLICK_HOLD_DELAY_MS)
+                CommandResult.Success()
+            } finally {
+                val releaseMask = priorButtons and button.inv()
+                activeButtonsMask = releaseMask
+                if (sentDown) {
+                    val upReport = BluetoothHidReports.encodeMouseReport(buttons = releaseMask)
+                    val sentUp = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, upReport)
+                    if (!sentUp) {
+                        logger.w(TAG, "sendMouseClick UP failed for button=$button")
+                    }
+                    lastReportSentMs = System.currentTimeMillis()
+                }
+            }
         }
     }
 
     suspend fun setMouseButtonHeld(button: Int, held: Boolean): CommandResult {
         val host = _state.value.connectedHost
         if (!_state.value.isReadyForCommands || host == null) {
+            if (!held) activeButtonsMask = activeButtonsMask and button.inv()
             return CommandResult.NotConnected("Bluetooth not connected.")
         }
-        activeButtonsMask = if (held) activeButtonsMask or button else activeButtonsMask and button.inv()
-        val report = BluetoothHidReports.encodeMouseReport(buttons = activeButtonsMask)
         return reportMutex.withLock {
             sendWakePulseIfIdle(host.address)
+            activeButtonsMask = if (held) activeButtonsMask or button else activeButtonsMask and button.inv()
+            val report = BluetoothHidReports.encodeMouseReport(buttons = activeButtonsMask)
             val ok = backend.sendReport(host.address, BluetoothHidReports.REPORT_ID_MOUSE, report)
             if (ok) {
                 lastReportSentMs = System.currentTimeMillis()
                 CommandResult.Success()
             } else {
+                logger.w(TAG, "setMouseButtonHeld failed (button=$button, held=$held)")
                 CommandResult.Error("Mouse button failed.")
             }
         }
@@ -765,24 +819,32 @@ class BluetoothHidManager private constructor(
         if (registered) {
             persistAvailability(true)
             val bonded = backend.getBondedHosts()
+            val alreadyConnected = backend.getConnectedHosts().firstOrNull()
             val pending = pendingConnectHostAddress ?: lastHostAddress?.takeIf { pluggedHost != null }
             _state.update {
+                val effectiveConnected = it.connectedHost ?: alreadyConnected
                 it.copy(
                     oemHidSupported = true,
                     isRegistered = true,
+                    connectedHost = effectiveConnected,
                     pairedHosts = bonded,
                     status = when {
-                        it.isConnected -> BluetoothHidStatus.CONNECTED
+                        effectiveConnected != null -> BluetoothHidStatus.CONNECTED
                         pendingConnectHostAddress != null -> BluetoothHidStatus.CONNECTING
                         else -> BluetoothHidStatus.REGISTERED_DISCONNECTED
                     },
                     statusMessage = when {
-                        it.isConnected -> "Connected · ${it.connectedHost?.name}"
+                        effectiveConnected != null -> "Connected · ${effectiveConnected.name}"
                         pendingConnectHostAddress != null -> "Connecting…"
                         else -> "Standby"
                     },
                     errorDetail = null,
                 )
+            }
+            if (alreadyConnected != null) {
+                pendingConnectHostAddress = null
+                lastHostAddress = alreadyConnected.address
+                lastHostName = alreadyConnected.name
             }
             // Automatically connect to pendingConnectHostAddress after registration completes!
             val targetAddr = pendingConnectHostAddress
@@ -957,7 +1019,8 @@ class BluetoothHidManager private constructor(
 
     companion object {
         private const val TAG = "BtHidMgr"
-        const val MOUSE_REPORT_INTERVAL_MS = 8L // ~125 Hz
+        const val MOUSE_REPORT_INTERVAL_MS = 16L // ~60 Hz BT HID mouse dispatch
+        const val CLICK_HOLD_DELAY_MS = 40L
         const val IDLE_WAKE_THRESHOLD_MS = 2_500L
         const val WAKE_PULSE_SETTLE_MS = 12L
         val CONNECT_BACKOFF_DELAYS_MS = listOf(800L, 1_800L)

@@ -47,7 +47,7 @@ object DualTransportRouter {
             if (bluetoothReady) {
                 RouteDecision.UseBluetoothHid("Mouse reports require Bluetooth HID.")
             } else {
-                RouteDecision.Unavailable("Connect Bluetooth Remote in Settings to use the mouse pointer.")
+                RouteDecision.Unavailable("Bluetooth required for mouse pointer.")
             }
         }
 

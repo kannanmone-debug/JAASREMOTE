@@ -1,0 +1,2055 @@
+package com.example.jaasremote.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.KeyAction
+import com.example.jaasremote.domain.model.QuadCornerButton
+import com.example.jaasremote.domain.model.QuadCornerCodec
+import com.example.jaasremote.domain.model.QuadCornerSlot
+import com.example.jaasremote.domain.model.RemoteButtonOrientation
+import com.example.jaasremote.domain.model.RemoteCanvasAppearance
+import com.example.jaasremote.domain.model.RemoteCanvasItem
+import com.example.jaasremote.domain.model.RemoteCanvasLabelMode
+import com.example.jaasremote.domain.model.RemoteCanvasShape
+import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
+import com.example.jaasremote.domain.model.TvAppItem
+import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.ui.theme.JaasTheme
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.sin
+
+/**
+ * Minimal top Edit toolbar showing ONLY `Done`, `+ Add`, and a compact `⋮` overflow menu
+ * (`Look / Model / Theme`, `Snap to Grid`, `Reset Layout`).
+ */
+@Composable
+fun FreeformEditToolbar(
+    snapEnabled: Boolean,
+    onDone: () -> Unit,
+    onAdd: () -> Unit,
+    onToggleSnap: () -> Unit,
+    onOpenModels: () -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    var menuExpanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(18.dp)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface.copy(alpha = 0.96f))
+            .border(1.dp, colors.accent.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .testTag("freeform_edit_toolbar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        TextButton(
+            onClick = onDone,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = colors.accent),
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("freeform_done_button"),
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Done", style = MaterialTheme.typography.labelLarge)
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = onAdd,
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.textPrimary),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("freeform_add_button"),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Add", style = MaterialTheme.typography.labelLarge)
+            }
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("freeform_more_menu_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "More layout options",
+                        tint = colors.textPrimary,
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Look, Theme & Model") },
+                        leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenModels()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (snapEnabled) "Snap to Grid: ON" else "Snap to Grid: OFF") },
+                        leadingIcon = { Icon(Icons.Rounded.GridOn, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onToggleSnap()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Reset Layout", color = colors.error) },
+                        leadingIcon = { Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = colors.error) },
+                        onClick = {
+                            menuExpanded = false
+                            onReset()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class EditBottomTab(val label: String, val icon: ImageVector) {
+    MOVE("Move", Icons.Rounded.OpenWith),
+    SIZE("Size", Icons.Rounded.AspectRatio),
+    STYLE("Style", Icons.Rounded.Style),
+    LOOK("Look", Icons.Rounded.Dashboard),
+}
+
+private val OvalTileShape: Shape = GenericShape { size, _ ->
+    addOval(Rect(0f, 0f, size.width, size.height))
+}
+
+private val SquircleTileShape: Shape = GenericShape { size, _ ->
+    val rx = size.width / 2f
+    val ry = size.height / 2f
+    val cx = rx
+    val cy = ry
+    val exponent = 2.0 / 3.4
+    val steps = 64
+    for (i in 0..steps) {
+        val theta = (2.0 * PI * i) / steps
+        val cosT = cos(theta)
+        val sinT = sin(theta)
+        val x = cx + rx * abs(cosT).pow(exponent).toFloat() * sign(cosT).toFloat()
+        val y = cy + ry * abs(sinT).pow(exponent).toFloat() * sign(sinT).toFloat()
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+private fun resolveTileShape(item: RemoteCanvasItem): Shape = when (item.shape) {
+    RemoteCanvasShape.CIRCLE -> CircleShape
+    RemoteCanvasShape.OVAL -> OvalTileShape
+    RemoteCanvasShape.SQUARE -> RoundedCornerShape(4.dp)
+    RemoteCanvasShape.ROUNDED_SQUARE -> RoundedCornerShape(item.cornerRadiusDp.dp)
+    RemoteCanvasShape.PILL -> RoundedCornerShape(50)
+    RemoteCanvasShape.SQUIRCLE -> SquircleTileShape
+}
+
+/**
+ * Collision-free 12-subcolumn integer grid editor & live remote renderer.
+ *
+ * Supports:
+ * - Zero-overlap integer subcell placement & variable per-row heights (`computeRowHeightsDp`)
+ * - Selectable grid spacing (`Tight 2dp`, `Compact 4dp`, `Normal 8dp`, `Spacious 12dp`)
+ * - Quick span presets + custom Width Scale / Height / Overall Scale + 2-finger pinch-to-resize
+ * - All 6 shapes (Round, Oval, Square, Rounded, Pill, Squircle) + Orientation + Rotation (0/90/180/270)
+ */
+@Composable
+fun FreeformRemoteCanvas(
+    items: List<RemoteCanvasItem>,
+    isEditMode: Boolean,
+    snapEnabled: Boolean,
+    surfaceTheme: RemoteSurfaceTheme,
+    selectedModel: RemoteScreenModel,
+    onSelectModel: (RemoteScreenModel) -> Unit,
+    onSelectTheme: (RemoteSurfaceTheme) -> Unit,
+    installedApps: List<TvAppItem>,
+    savedMacros: List<InputCustomButton>,
+    onItemsChange: (List<RemoteCanvasItem>) -> Unit,
+    onExecuteItem: (RemoteCanvasItem) -> Unit,
+    onCommand: (RemoteCommand, KeyAction) -> Unit,
+    showAddSheet: Boolean,
+    onDismissAddSheet: () -> Unit,
+    dPadStyle: DPadStyle = DPadStyle.CLASSIC_CIRCLE,
+    quadCornerButtons: List<QuadCornerButton> = QuadCornerButton.defaults(),
+    onSelectDPadStyle: (DPadStyle) -> Unit = {},
+    onUpdateQuadCornerButtons: (List<QuadCornerButton>) -> Unit = {},
+    gridSpacing: GridSpacingPreset = GridSpacingPreset.NORMAL,
+    customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+    onGridSpacingChange: (GridSpacingPreset) -> Unit = {},
+    onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
+    onClearCustomBackground: () -> Unit = {},
+    onExecuteAction: (String, String) -> Unit = { _, _ -> },
+    showModelsSheet: Boolean = false,
+    onDismissModelsSheet: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    val density = LocalDensity.current
+    val baseSafeItems = remember(items) { RemoteGridEngine.resolveNonOverlapping(items) }
+    val safeItems = remember(baseSafeItems, dPadStyle, quadCornerButtons) {
+        RemoteGridEngine.adjustBottomControlsForDPadStyle(baseSafeItems, dPadStyle, quadCornerButtons)
+    }
+    val normalizedCorners = remember(quadCornerButtons) { QuadCornerCodec.normalize(quadCornerButtons) }
+    var selectedId by remember(isEditMode) { mutableStateOf<String?>(null) }
+    var selectedCornerSlot by remember(isEditMode) { mutableStateOf<QuadCornerSlot?>(null) }
+    var swapModeForId by remember { mutableStateOf<String?>(null) }
+    var swapCornerSlot by remember { mutableStateOf<QuadCornerSlot?>(null) }
+    var activeTab by remember(isEditMode) { mutableStateOf<EditBottomTab?>(null) }
+
+    val selectedItem = remember(safeItems, selectedId) { safeItems.firstOrNull { it.id == selectedId } }
+    val selectedCorner = remember(normalizedCorners, selectedCornerSlot) {
+        selectedCornerSlot?.let { slot -> normalizedCorners.firstOrNull { it.slot == slot } }
+    }
+    val hiddenItems = remember(safeItems) { safeItems.filter { it.isHidden } }
+
+    val gapVal = gridSpacing.dpValue
+    val gapDp = gapVal.dp
+    val rowHeightsDp = remember(safeItems, gapVal) {
+        RemoteGridEngine.computeRowHeightsDp(safeItems, gapVal)
+    }
+    val rowOffsetsDp = remember(rowHeightsDp, gapVal) {
+        buildList(rowHeightsDp.size) {
+            var acc = 0f
+            rowHeightsDp.forEach { h ->
+                add(acc)
+                acc += h + gapVal
+            }
+        }
+    }
+    val totalRows = rowHeightsDp.size.coerceAtLeast(1)
+    val gridHeightDp = remember(rowHeightsDp, gapVal) {
+        val totalH = rowHeightsDp.sum() + gapVal * (rowHeightsDp.size - 1).coerceAtLeast(0)
+        totalH.dp
+    }
+
+    val themeAccent = colors.accent
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    bottom = when {
+                        !isEditMode -> 8.dp
+                        activeTab == EditBottomTab.LOOK -> 310.dp
+                        activeTab == EditBottomTab.SIZE -> 270.dp
+                        activeTab == EditBottomTab.STYLE -> 286.dp
+                        activeTab != null -> 224.dp
+                        else -> 68.dp
+                    },
+                ),
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(gridHeightDp)
+                    .then(
+                        if (isEditMode) {
+                            Modifier.clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClick = {
+                                    selectedId = null
+                                    selectedCornerSlot = null
+                                },
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .testTag("freeform_remote_canvas"),
+            ) {
+                val totalWidthPx = with(density) { maxWidth.toPx() }
+                val gapPx = with(density) { gapDp.toPx() }
+                val subColUnitPx = ((totalWidthPx + gapPx) / RemoteGridEngine.GRID_COLUMNS.toFloat())
+                    .coerceAtLeast(1f)
+                val rowHeightsPx = remember(rowHeightsDp, density) {
+                    rowHeightsDp.map { with(density) { it.dp.toPx() } }
+                }
+                val rowOffsetsPx = remember(rowOffsetsDp, density) {
+                    rowOffsetsDp.map { with(density) { it.dp.toPx() } }
+                }
+
+                var draggingId by remember { mutableStateOf<String?>(null) }
+                var previewRow by remember { mutableIntStateOf(-1) }
+                var previewCol by remember { mutableIntStateOf(-1) }
+
+                // Subtle 12-subcolumn grid guides when editing + snap guides enabled
+                if (isEditMode && snapEnabled) {
+                    val slotColor = themeAccent.copy(alpha = 0.08f)
+                    val borderColor = themeAccent.copy(alpha = 0.20f)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        for (r in 0 until totalRows) {
+                            val y = rowOffsetsPx.getOrElse(r) { 0f }
+                            val h = rowHeightsPx.getOrElse(r) { with(density) { RemoteGridEngine.BASE_ROW_DP.dp.toPx() } }
+                            // Draw 4 main columns cleanly (3 subcolumns each) for uncluttered visual guidance
+                            for (mainCol in 0 until 4) {
+                                val x = mainCol * 3 * subColUnitPx
+                                val w = (3 * subColUnitPx - gapPx).coerceAtLeast(1f)
+                                drawRoundRect(
+                                    color = slotColor,
+                                    topLeft = Offset(x, y),
+                                    size = Size(w, h),
+                                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                                )
+                                drawRoundRect(
+                                    color = borderColor,
+                                    topLeft = Offset(x, y),
+                                    size = Size(w, h),
+                                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Target cell highlight shown while dragging
+                val activeDragItem = draggingId?.let { id -> safeItems.firstOrNull { it.id == id } }
+                if (isEditMode && activeDragItem != null && previewRow >= 0 && previewCol >= 0) {
+                    val tx = previewCol * subColUnitPx
+                    val ty = rowOffsetsPx.getOrElse(previewRow) { 0f }
+                    val tw = (activeDragItem.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
+                    val endRow = (previewRow + activeDragItem.rowSpan - 1).coerceIn(0, totalRows - 1)
+                    val th = ((rowOffsetsPx.getOrElse(endRow) { ty } + rowHeightsPx.getOrElse(endRow) { 0f }) - ty)
+                        .coerceAtLeast(1f)
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(tx.roundToInt(), ty.roundToInt()) }
+                            .size(
+                                width = with(density) { tw.toDp() },
+                                height = with(density) { th.toDp() },
+                            )
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(themeAccent.copy(alpha = 0.20f))
+                            .border(2.dp, themeAccent, RoundedCornerShape(16.dp)),
+                    )
+                }
+
+                safeItems.filterNot { it.isHidden }.forEach { item ->
+                    val isSelected = isEditMode && selectedId == item.id
+                    val isDragging = draggingId == item.id
+
+                    val startRow = item.row.coerceIn(0, totalRows - 1)
+                    val endRow = (item.row + item.rowSpan - 1).coerceIn(startRow, totalRows - 1)
+                    val slotXPx = item.col * subColUnitPx
+                    val slotYPx = rowOffsetsPx.getOrElse(startRow) { 0f }
+                    val slotWPx = (item.colSpan * subColUnitPx - gapPx).coerceAtLeast(1f)
+                    val slotHPx = ((rowOffsetsPx.getOrElse(endRow) { slotYPx } + rowHeightsPx.getOrElse(endRow) { 0f }) - slotYPx)
+                        .coerceAtLeast(1f)
+
+                    val desiredHPx = with(density) {
+                        val rawH = if (RemoteGridEngine.isDpadOrPad(item)) {
+                            (item.heightDp * item.overallScale).coerceIn(
+                                RemoteGridEngine.MIN_DPAD_HEIGHT_DP,
+                                RemoteGridEngine.MAX_DPAD_HEIGHT_DP,
+                            )
+                        } else {
+                            (item.heightDp * item.overallScale).coerceIn(
+                                RemoteGridEngine.MIN_BUTTON_HEIGHT_DP,
+                                RemoteGridEngine.MAX_BUTTON_HEIGHT_DP,
+                            )
+                        }
+                        rawH.dp.toPx()
+                    }
+                    val rawWPx = (slotWPx * item.widthScale * item.overallScale)
+                        .coerceAtLeast(with(density) { 36.dp.toPx() })
+                    val finalHPx = desiredHPx.coerceAtLeast(with(density) { 36.dp.toPx() })
+
+                    // Enforce true 1:1 circle aspect ratio for CIRCLE shape on normal buttons & D-Pads
+                    val isCircleSquare = item.shape == RemoteCanvasShape.CIRCLE
+                    val renderWPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else rawWPx
+                    val renderHPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else finalHPx
+
+                    val baseXPx = (slotXPx + (slotWPx - renderWPx) / 2f)
+                        .coerceIn(0f, (totalWidthPx - renderWPx).coerceAtLeast(0f))
+                    val baseYPx = (slotYPx + (slotHPx - renderHPx) / 2f).coerceAtLeast(0f)
+
+                    var liveDx by remember(item.id, item.row, item.col) { mutableFloatStateOf(0f) }
+                    var liveDy by remember(item.id, item.row, item.col) { mutableFloatStateOf(0f) }
+                    var livePinchScale by remember(item.id, item.overallScale) { mutableFloatStateOf(1f) }
+
+                    val pinchMod = if (isEditMode) {
+                        Modifier.pointerInput(item.id, item.overallScale, safeItems) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                var cumulativeZoom = 1f
+                                var pinching = false
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val pressedCount = event.changes.count { it.pressed }
+                                    if (pressedCount >= 2) {
+                                        if (!pinching) {
+                                            pinching = true
+                                            selectedCornerSlot = null
+                                            selectedId = item.id
+                                            draggingId = null
+                                            liveDx = 0f
+                                            liveDy = 0f
+                                        }
+                                        val zoomDelta = event.calculateZoom()
+                                        if (zoomDelta != 1f) {
+                                            cumulativeZoom = (cumulativeZoom * zoomDelta)
+                                                .coerceIn(0.45f, 2.2f)
+                                            livePinchScale = cumulativeZoom
+                                        }
+                                        event.changes.forEach { it.consume() }
+                                    } else if (pressedCount == 0) {
+                                        if (pinching) {
+                                            val newScale = (item.overallScale * cumulativeZoom)
+                                                .coerceIn(RemoteGridEngine.MIN_OVERALL_SCALE, RemoteGridEngine.MAX_OVERALL_SCALE)
+                                            livePinchScale = 1f
+                                            onItemsChange(
+                                                RemoteGridEngine.updateItemDimensions(
+                                                    items = safeItems,
+                                                    itemId = item.id,
+                                                    overallScale = newScale,
+                                                ),
+                                            )
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+
+                    val dragMod = if (isEditMode) {
+                        Modifier.pointerInput(
+                            item.id,
+                            subColUnitPx,
+                            rowOffsetsPx,
+                            rowHeightsPx,
+                            item.colSpan,
+                            item.rowSpan,
+                            safeItems,
+                        ) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    selectedCornerSlot = null
+                                    selectedId = item.id
+                                    draggingId = item.id
+                                    previewRow = item.row
+                                    previewCol = item.col
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    liveDx += dragAmount.x
+                                    liveDy += dragAmount.y
+                                    val targetCol = ((slotXPx + liveDx) / subColUnitPx)
+                                        .roundToInt()
+                                        .coerceIn(0, RemoteGridEngine.GRID_COLUMNS - item.colSpan)
+                                    val draggedCenterY = slotYPx + liveDy + slotHPx / 2f
+                                    var bestRow = 0
+                                    var bestDist = Float.MAX_VALUE
+                                    val maxStartRow = (totalRows - item.rowSpan).coerceAtLeast(0)
+                                    for (r in 0..maxStartRow) {
+                                        val rCenter = rowOffsetsPx[r] + rowHeightsPx[r] / 2f
+                                        val dist = abs(draggedCenterY - rCenter)
+                                        if (dist < bestDist) {
+                                            bestDist = dist
+                                            bestRow = r
+                                        }
+                                    }
+                                    previewCol = targetCol
+                                    previewRow = bestRow
+                                },
+                                onDragEnd = {
+                                    val tRow = previewRow
+                                    val tCol = previewCol
+                                    liveDx = 0f
+                                    liveDy = 0f
+                                    draggingId = null
+                                    previewRow = -1
+                                    previewCol = -1
+                                    if (tRow >= 0 && tCol >= 0) {
+                                        onItemsChange(RemoteGridEngine.moveOrSwap(safeItems, item.id, tRow, tCol))
+                                    }
+                                },
+                                onDragCancel = {
+                                    liveDx = 0f
+                                    liveDy = 0f
+                                    draggingId = null
+                                    previewRow = -1
+                                    previewCol = -1
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .zIndex(if (isDragging) 10f else if (isSelected) 2f else 0f)
+                            .offset {
+                                IntOffset(
+                                    x = (baseXPx + liveDx).roundToInt(),
+                                    y = (baseYPx + liveDy).roundToInt(),
+                                )
+                            }
+                            .size(
+                                width = with(density) { renderWPx.toDp() },
+                                height = with(density) { renderHPx.toDp() },
+                            )
+                            .graphicsLayer {
+                                scaleX = livePinchScale
+                                scaleY = livePinchScale
+                            }
+                            .then(pinchMod)
+                            .then(dragMod)
+                            .testTag("canvas_item_${item.id}"),
+                    ) {
+                        GridControlTile(
+                            item = item,
+                            dPadStyle = dPadStyle,
+                            quadCornerButtons = normalizedCorners,
+                            selectedCornerSlot = selectedCornerSlot,
+                            isEditMode = isEditMode,
+                            isSelected = isSelected,
+                            onTap = {
+                                if (isEditMode) {
+                                    selectedCornerSlot = null
+                                    selectedId = item.id
+                                } else {
+                                    onExecuteItem(item)
+                                }
+                            },
+                            onCornerTap = { corner ->
+                                if (isEditMode) {
+                                    selectedId = null
+                                    selectedCornerSlot = corner.slot
+                                    activeTab = EditBottomTab.STYLE
+                                } else {
+                                    onExecuteAction(corner.action, corner.label)
+                                }
+                            },
+                            onCommand = onCommand,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Slim overlay bottom bar (collapsed by default — NEVER squishes the grid!)
+        if (isEditMode) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.surface.copy(alpha = 0.96f))
+                    .border(1.dp, themeAccent.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("freeform_inspector_bar"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = activeTab != null,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        when (activeTab) {
+                            EditBottomTab.MOVE -> {
+                                if (selectedItem == null) {
+                                    Text(
+                                        text = "Tap, drag, or pinch-zoom any button",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = selectedItem.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        IconButton(onClick = { swapModeForId = selectedItem.id }) {
+                                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap action", tint = themeAccent, modifier = Modifier.size(20.dp))
+                                        }
+                                        IconButton(onClick = {
+                                            onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(isHidden = true) else it })
+                                            selectedId = null
+                                        }) {
+                                            Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide button", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+                                        }
+                                        IconButton(onClick = {
+                                            onItemsChange(safeItems.filterNot { it.id == selectedItem.id })
+                                            selectedId = null
+                                        }) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete button", tint = colors.error, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        NudgeChip(Icons.Rounded.KeyboardArrowLeft, "Left") {
+                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, -1))
+                                        }
+                                        NudgeChip(Icons.Rounded.KeyboardArrowUp, "Up") {
+                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, -1, 0))
+                                        }
+                                        NudgeChip(Icons.Rounded.KeyboardArrowDown, "Down") {
+                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, 1, 0))
+                                        }
+                                        NudgeChip(Icons.Rounded.KeyboardArrowRight, "Right") {
+                                            onItemsChange(RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, 1))
+                                        }
+                                    }
+                                }
+                            }
+
+                            EditBottomTab.SIZE -> {
+                                // Grid Spacing selector (always available)
+                                Text(
+                                    text = "Spacing",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    GridSpacingPreset.entries.forEach { preset ->
+                                        CompactOptionChip(
+                                            label = preset.label,
+                                            selected = gridSpacing == preset,
+                                            accent = themeAccent,
+                                            onClick = { onGridSpacingChange(preset) },
+                                            modifier = Modifier.testTag("spacing_chip_${preset.name.lowercase()}"),
+                                        )
+                                    }
+                                }
+
+                                if (selectedItem == null) {
+                                    Text(
+                                        text = "Tap any button to resize width, height & scale",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                    )
+                                } else {
+                                    val isDpad = RemoteGridEngine.isDpadOrPad(selectedItem)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        listOf(
+                                            Triple("1×1", 3, 1),
+                                            Triple("2×1", 6, 1),
+                                            Triple("4×1", 12, 1),
+                                            Triple("2×2", 6, 2),
+                                        ).forEach { (label, cs, rs) ->
+                                            val active = selectedItem.colSpan == cs && selectedItem.rowSpan == rs
+                                            CompactOptionChip(
+                                                label = label,
+                                                selected = active,
+                                                accent = themeAccent,
+                                                onClick = { onItemsChange(RemoteGridEngine.resizeItem(safeItems, selectedItem.id, cs, rs)) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(132.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        DimensionStepperSlider(
+                                            label = "Width Scale",
+                                            valueLabel = "${(selectedItem.widthScale * 100f).roundToInt()}%",
+                                            value = selectedItem.widthScale,
+                                            valueRange = RemoteGridEngine.MIN_WIDTH_SCALE..RemoteGridEngine.MAX_WIDTH_SCALE,
+                                            step = 0.05f,
+                                            accent = themeAccent,
+                                            onValueChange = { next ->
+                                                onItemsChange(
+                                                    RemoteGridEngine.updateItemDimensions(
+                                                        items = safeItems,
+                                                        itemId = selectedItem.id,
+                                                        widthScale = next,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                        val hMin = if (isDpad) RemoteGridEngine.MIN_DPAD_HEIGHT_DP else RemoteGridEngine.MIN_BUTTON_HEIGHT_DP
+                                        val hMax = if (isDpad) RemoteGridEngine.MAX_DPAD_HEIGHT_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP
+                                        DimensionStepperSlider(
+                                            label = "Height",
+                                            valueLabel = "${selectedItem.heightDp.roundToInt()}dp",
+                                            value = selectedItem.heightDp.coerceIn(hMin, hMax),
+                                            valueRange = hMin..hMax,
+                                            step = 4f,
+                                            accent = themeAccent,
+                                            onValueChange = { next ->
+                                                onItemsChange(
+                                                    RemoteGridEngine.updateItemDimensions(
+                                                        items = safeItems,
+                                                        itemId = selectedItem.id,
+                                                        heightDp = next,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                        DimensionStepperSlider(
+                                            label = "Overall Scale",
+                                            valueLabel = "${(selectedItem.overallScale * 100f).roundToInt()}%",
+                                            value = selectedItem.overallScale,
+                                            valueRange = RemoteGridEngine.MIN_OVERALL_SCALE..RemoteGridEngine.MAX_OVERALL_SCALE,
+                                            step = 0.05f,
+                                            accent = themeAccent,
+                                            onValueChange = { next ->
+                                                onItemsChange(
+                                                    RemoteGridEngine.updateItemDimensions(
+                                                        items = safeItems,
+                                                        itemId = selectedItem.id,
+                                                        overallScale = next,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            EditBottomTab.STYLE -> {
+                                // D-Pad Shape Picker (always visible in Style tab!)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    DPadStyle.entries.forEach { style ->
+                                        CompactOptionChip(
+                                            label = style.displayName,
+                                            selected = dPadStyle == style,
+                                            accent = themeAccent,
+                                            onClick = { onSelectDPadStyle(style) },
+                                            modifier = Modifier.testTag("style_dpad_${style.name.lowercase()}"),
+                                        )
+                                    }
+                                }
+
+                                if (selectedCorner != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "${selectedCorner.slot.displayName}: ${selectedCorner.label}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        CompactOptionChip(
+                                            label = "Swap",
+                                            selected = false,
+                                            accent = themeAccent,
+                                            onClick = { swapCornerSlot = selectedCorner.slot },
+                                            modifier = Modifier.testTag("corner_swap_button"),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        IconButton(
+                                            onClick = {
+                                                val updated = normalizedCorners.map {
+                                                    if (it.slot == selectedCorner.slot) it.copy(isVisible = !it.isVisible) else it
+                                                }
+                                                onUpdateQuadCornerButtons(updated)
+                                            },
+                                            modifier = Modifier.testTag("corner_visibility_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selectedCorner.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                                contentDescription = if (selectedCorner.isVisible) "Hide corner" else "Show corner",
+                                                tint = if (selectedCorner.isVisible) themeAccent else colors.textSecondary,
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RemoteGridEngine.COLOR_SWATCHES.forEach { (name, hex) ->
+                                            val isAuto = hex.isEmpty()
+                                            val active = if (isAuto) selectedCorner.accentColorHex.isNullOrBlank()
+                                            else selectedCorner.accentColorHex.equals(hex, true)
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isAuto) colors.buttonElevated else parseAccentColor(hex))
+                                                    .border(if (active) 2.dp else 1.dp, if (active) themeAccent else colors.buttonBorder, CircleShape)
+                                                    .clickable {
+                                                        val updated = normalizedCorners.map {
+                                                            if (it.slot == selectedCorner.slot) it.copy(accentColorHex = if (isAuto) null else hex) else it
+                                                        }
+                                                        onUpdateQuadCornerButtons(updated)
+                                                    }
+                                                    .testTag("corner_swatch_${name.lowercase()}"),
+                                            ) {
+                                                if (isAuto) Text("A", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+                                            }
+                                        }
+                                    }
+                                } else if (selectedItem == null) {
+                                    Text(
+                                        text = if (dPadStyle == DPadStyle.QUAD_CORNER) {
+                                            "Tap any button or D-Pad corner to style"
+                                        } else {
+                                            "Tap any button to style shape, orientation & color"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                    )
+                                } else {
+                                    // Shapes row (all 6 shapes) + Apply All & Reset
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        RemoteCanvasShape.entries.forEach { shape ->
+                                            CompactOptionChip(
+                                                label = shape.label,
+                                                selected = selectedItem.shape == shape,
+                                                accent = themeAccent,
+                                                onClick = { onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(shape = shape) else it }) },
+                                                modifier = Modifier.testTag("shape_chip_${shape.name.lowercase()}"),
+                                            )
+                                        }
+                                        CompactOptionChip(
+                                            label = "Apply All",
+                                            selected = false,
+                                            accent = themeAccent,
+                                            onClick = {
+                                                onItemsChange(
+                                                    safeItems.map { item ->
+                                                        if (RemoteGridEngine.isDpadOrPad(item)) item
+                                                        else item.copy(shape = selectedItem.shape)
+                                                    },
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("apply_shape_all_button"),
+                                        )
+                                        CompactOptionChip(
+                                            label = "Reset",
+                                            selected = false,
+                                            accent = colors.error,
+                                            onClick = {
+                                                onItemsChange(
+                                                    safeItems.map { item ->
+                                                        if (item.id == selectedItem.id) {
+                                                            RemoteGridEngine.clampItem(
+                                                                item.copy(
+                                                                    shape = RemoteCanvasShape.ROUNDED_SQUARE,
+                                                                    orientation = RemoteButtonOrientation.HORIZONTAL,
+                                                                    rotationDeg = 0,
+                                                                    widthScale = 1.0f,
+                                                                    overallScale = 1.0f,
+                                                                    heightDp = if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.DEFAULT_DPAD_HEIGHT_DP else RemoteGridEngine.BASE_ROW_DP,
+                                                                    accentColorHex = null,
+                                                                    iconColorHex = null,
+                                                                    textColorHex = null,
+                                                                    opacity = 1.0f,
+                                                                ),
+                                                            )
+                                                        } else {
+                                                            item
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("reset_item_style_button"),
+                                        )
+                                    }
+
+                                    // Orientation & Rotation row
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RemoteButtonOrientation.entries.forEach { orient ->
+                                            CompactOptionChip(
+                                                label = orient.label,
+                                                selected = selectedItem.orientation == orient,
+                                                accent = themeAccent,
+                                                onClick = {
+                                                    onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(orientation = orient) else it })
+                                                },
+                                                modifier = Modifier.testTag("orient_${orient.name.lowercase()}"),
+                                            )
+                                        }
+                                        listOf(0, 90, 180, 270).forEach { deg ->
+                                            CompactOptionChip(
+                                                label = "${deg}°",
+                                                selected = selectedItem.rotationDeg == deg,
+                                                accent = themeAccent,
+                                                onClick = {
+                                                    onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(rotationDeg = deg) else it })
+                                                },
+                                                modifier = Modifier.testTag("rot_$deg"),
+                                            )
+                                        }
+                                    }
+
+                                    // Appearance & Label mode row
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        RemoteCanvasAppearance.entries.forEach { look ->
+                                            CompactOptionChip(
+                                                label = look.label,
+                                                selected = selectedItem.appearance == look,
+                                                accent = themeAccent,
+                                                onClick = { onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(appearance = look) else it }) },
+                                            )
+                                        }
+                                        RemoteCanvasLabelMode.entries.forEach { lm ->
+                                            CompactOptionChip(
+                                                label = lm.label,
+                                                selected = selectedItem.labelMode == lm,
+                                                accent = themeAccent,
+                                                onClick = { onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(labelMode = lm) else it }) },
+                                            )
+                                        }
+                                    }
+
+                                    // Swatches row
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RemoteGridEngine.COLOR_SWATCHES.forEach { (name, hex) ->
+                                            val isAuto = hex.isEmpty()
+                                            val active = if (isAuto) selectedItem.accentColorHex.isNullOrBlank() else selectedItem.accentColorHex.equals(hex, true)
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isAuto) colors.buttonElevated else parseAccentColor(hex))
+                                                    .border(if (active) 2.dp else 1.dp, if (active) themeAccent else colors.buttonBorder, CircleShape)
+                                                    .clickable {
+                                                        onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(accentColorHex = if (isAuto) null else hex) else it })
+                                                    }
+                                                    .testTag("style_swatch_${name.lowercase()}"),
+                                            ) {
+                                                if (isAuto) Text("A", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            EditBottomTab.LOOK -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(232.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    RemoteModelsAndThemesPicker(
+                                        selectedModel = selectedModel,
+                                        selectedTheme = surfaceTheme,
+                                        selectedDPadStyle = dPadStyle,
+                                        onSelectModel = onSelectModel,
+                                        onSelectTheme = onSelectTheme,
+                                        onSelectDPadStyle = onSelectDPadStyle,
+                                        customBackground = customBackground,
+                                        onCustomBackgroundChange = onCustomBackgroundChange,
+                                        onClearCustomBackground = onClearCustomBackground,
+                                    )
+                                }
+                            }
+
+                            null -> Unit
+                        }
+                    }
+                }
+
+                // Single-row slim tab strip with collapse handle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    EditBottomTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) themeAccent.copy(alpha = 0.20f) else Color.Transparent)
+                                .clickable { activeTab = if (selected) null else tab }
+                                .padding(horizontal = 4.dp)
+                                .testTag("edit_tab_${tab.name.lowercase()}"),
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) themeAccent else colors.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) themeAccent else colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (activeTab != null) {
+                        IconButton(
+                            onClick = { activeTab = null },
+                            modifier = Modifier.testTag("edit_panel_collapse_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Collapse panel",
+                                tint = colors.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showModelsSheet) {
+        RemoteModelsSheet(
+            selectedModel = selectedModel,
+            selectedTheme = surfaceTheme,
+            selectedDPadStyle = dPadStyle,
+            onSelectModel = onSelectModel,
+            onSelectTheme = onSelectTheme,
+            onSelectDPadStyle = onSelectDPadStyle,
+            customBackground = customBackground,
+            onCustomBackgroundChange = onCustomBackgroundChange,
+            onClearCustomBackground = onClearCustomBackground,
+            onDismiss = onDismissModelsSheet,
+        )
+    }
+
+    if (showAddSheet || swapModeForId != null || swapCornerSlot != null) {
+        val swapTarget = swapModeForId?.let { id -> safeItems.firstOrNull { it.id == id } }
+        val activeCornerTarget = swapCornerSlot?.let { slot -> normalizedCorners.firstOrNull { it.slot == slot } }
+        FreeformAddOrSwapSheet(
+            title = when {
+                activeCornerTarget != null -> "${activeCornerTarget.slot.displayName} Corner"
+                swapTarget != null -> "Replace ${swapTarget.label}"
+                else -> "Add Button or App"
+            },
+            installedApps = installedApps,
+            savedMacros = savedMacros,
+            hiddenItems = if (swapTarget == null && activeCornerTarget == null) hiddenItems else emptyList(),
+            excludeFullWidgets = activeCornerTarget != null,
+            onPickShortcut = { label, action, iconKey, colSpan, rowSpan, shape, accentHex ->
+                if (activeCornerTarget != null) {
+                    val updatedCorners = normalizedCorners.map {
+                        if (it.slot == activeCornerTarget.slot) {
+                            it.copy(
+                                label = label,
+                                action = action,
+                                iconKey = iconKey,
+                                accentColorHex = accentHex ?: it.accentColorHex,
+                                isVisible = true,
+                            )
+                        } else {
+                            it
+                        }
+                    }
+                    onUpdateQuadCornerButtons(updatedCorners)
+                } else if (swapTarget != null) {
+                    onItemsChange(
+                        safeItems.map {
+                            if (it.id == swapTarget.id) {
+                                it.copy(
+                                    label = label,
+                                    action = action,
+                                    iconKey = iconKey,
+                                    accentColorHex = accentHex ?: it.accentColorHex,
+                                )
+                            } else {
+                                it
+                            }
+                        },
+                    )
+                } else {
+                    val spot = RemoteGridEngine.firstEmptySpot(safeItems, colSpan, rowSpan)
+                    val newId = "custom_${System.currentTimeMillis()}"
+                    val added = RemoteGridEngine.clampItem(
+                        RemoteCanvasItem(
+                            id = newId,
+                            label = label,
+                            action = action,
+                            iconKey = iconKey,
+                            row = spot.row,
+                            col = spot.col,
+                            colSpan = colSpan,
+                            rowSpan = rowSpan,
+                            shape = shape,
+                            appearance = if (surfaceTheme == RemoteSurfaceTheme.SLATE_GLASS) {
+                                RemoteCanvasAppearance.LIQUID_GLASS
+                            } else {
+                                RemoteCanvasAppearance.SOLID
+                            },
+                            accentColorHex = accentHex,
+                            isBuiltIn = false,
+                        ),
+                    )
+                    onItemsChange(RemoteGridEngine.resolveNonOverlapping(safeItems + added))
+                    selectedId = newId
+                }
+            },
+            onUnhideItem = { unhideId ->
+                val unhidden = safeItems.map { if (it.id == unhideId) it.copy(isHidden = false) else it }
+                onItemsChange(RemoteGridEngine.resolveNonOverlapping(unhidden))
+                selectedId = unhideId
+            },
+            onDismiss = {
+                swapModeForId = null
+                swapCornerSlot = null
+                onDismissAddSheet()
+            },
+        )
+    }
+}
+
+@Composable
+private fun DimensionStepperSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    step: Float,
+    accent: Color,
+    onValueChange: (Float) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Text(valueLabel, style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(colors.buttonSurface)
+                    .border(1.dp, colors.buttonBorder, CircleShape)
+                    .clickable {
+                        onValueChange((value - step).coerceIn(valueRange.start, valueRange.endInclusive))
+                    },
+            ) {
+                Icon(Icons.Rounded.Remove, contentDescription = "Decrease $label", tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+            }
+            Slider(
+                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                onValueChange = { onValueChange(it.coerceIn(valueRange.start, valueRange.endInclusive)) },
+                valueRange = valueRange,
+                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(colors.buttonSurface)
+                    .border(1.dp, colors.buttonBorder, CircleShape)
+                    .clickable {
+                        onValueChange((value + step).coerceIn(valueRange.start, valueRange.endInclusive))
+                    },
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Increase $label", tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NudgeChip(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(colors.buttonSurface)
+            .border(1.dp, colors.buttonBorder, CircleShape),
+    ) {
+        Icon(icon, contentDescription = description, tint = colors.textPrimary)
+    }
+}
+
+@Composable
+private fun CompactOptionChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accent.copy(alpha = 0.22f) else colors.buttonSurface)
+            .border(1.dp, if (selected) accent else colors.buttonBorder, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) accent else colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun GridControlTile(
+    item: RemoteCanvasItem,
+    dPadStyle: DPadStyle,
+    quadCornerButtons: List<QuadCornerButton>,
+    selectedCornerSlot: QuadCornerSlot?,
+    isEditMode: Boolean,
+    isSelected: Boolean,
+    onTap: () -> Unit,
+    onCornerTap: (QuadCornerButton) -> Unit,
+    onCommand: (RemoteCommand, KeyAction) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    val themeBtn = colors.buttonSurface
+    val themeBorder = colors.buttonBorder
+    val themeText = colors.textPrimary
+    val themeAccent = item.accentColorHex?.let { parseAccentColor(it) } ?: colors.accent
+    val iconColor = item.iconColorHex?.let { parseAccentColor(it) } ?: if (item.accentColorHex != null) themeAccent else themeText
+    val textColor = item.textColorHex?.let { parseAccentColor(it) } ?: themeText
+    val shape = resolveTileShape(item)
+
+    val bgColor = when (item.appearance) {
+        RemoteCanvasAppearance.LIQUID_GLASS -> themeBtn.copy(alpha = (themeBtn.alpha * 0.72f * item.opacity).coerceIn(0.25f, 0.96f))
+        RemoteCanvasAppearance.SOLID -> themeBtn.copy(alpha = (themeBtn.alpha * item.opacity).coerceIn(0.30f, 1.0f))
+        RemoteCanvasAppearance.OUTLINE -> Color.Transparent
+        RemoteCanvasAppearance.MINIMAL -> Color.Transparent
+    }
+    val borderColor = when {
+        isSelected -> colors.accent
+        item.appearance == RemoteCanvasAppearance.OUTLINE -> themeAccent.copy(alpha = 0.80f)
+        item.appearance == RemoteCanvasAppearance.MINIMAL -> Color.Transparent
+        else -> themeBorder
+    }
+    val borderWidth = if (isSelected) 2.dp else 1.dp
+
+    when (item.action) {
+        RemoteGridEngine.NAV_DPAD -> {
+            DPadClusterTile(
+                item = item,
+                dPadStyle = dPadStyle,
+                quadCornerButtons = quadCornerButtons,
+                selectedCornerSlot = selectedCornerSlot,
+                bgColor = bgColor,
+                borderColor = borderColor,
+                borderWidth = borderWidth,
+                themeText = themeText,
+                themeAccent = themeAccent,
+                isEditMode = isEditMode,
+                onTap = onTap,
+                onCornerTap = onCornerTap,
+                onCommand = onCommand,
+            )
+        }
+
+        RemoteGridEngine.NAV_TRACKPAD -> {
+            BoxWithConstraints(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(item.opacity)
+                    .clip(shape)
+                    .background(bgColor)
+                    .border(borderWidth, borderColor, shape)
+                    .then(
+                        if (isEditMode) {
+                            Modifier.clickable(onClick = onTap)
+                        } else {
+                            Modifier
+                                .pointerInput(Unit) {
+                                    detectTapGestures { onCommand(RemoteCommand.OK, KeyAction.TAP) }
+                                }
+                                .pointerInput(Unit) {
+                                    var totalX = 0f
+                                    var totalY = 0f
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            totalX = 0f
+                                            totalY = 0f
+                                        },
+                                        onDrag = { change, drag ->
+                                            change.consume()
+                                            totalX += drag.x
+                                            totalY += drag.y
+                                        },
+                                        onDragEnd = {
+                                            val threshold = 48f
+                                            if (abs(totalX) > abs(totalY) && abs(totalX) > threshold) {
+                                                onCommand(if (totalX > 0f) RemoteCommand.RIGHT else RemoteCommand.LEFT, KeyAction.TAP)
+                                            } else if (abs(totalY) > threshold) {
+                                                onCommand(if (totalY > 0f) RemoteCommand.DOWN else RemoteCommand.UP, KeyAction.TAP)
+                                            }
+                                        },
+                                    )
+                                }
+                        },
+                    ),
+            ) {
+                val iconDp = RemoteGridEngine.computeProportionalIconDp(maxWidth.value, maxHeight.value, item.overallScale).dp
+                val fontSp = RemoteGridEngine.computeProportionalFontSp(maxWidth.value, maxHeight.value, item.overallScale).sp
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(
+                        Icons.Rounded.TouchApp,
+                        contentDescription = "Swipe pad",
+                        tint = themeAccent,
+                        modifier = Modifier
+                            .size(iconDp)
+                            .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
+                    )
+                    Text(
+                        text = "Swipe · Tap OK",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSp),
+                        color = themeText.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        RemoteGridEngine.NAV_VOL_ROCKER,
+        RemoteGridEngine.NAV_VOL_ROCKER_VERT,
+        RemoteGridEngine.NAV_CH_ROCKER,
+        RemoteGridEngine.NAV_CH_ROCKER_VERT -> {
+            val isVol = item.action == RemoteGridEngine.NAV_VOL_ROCKER || item.action == RemoteGridEngine.NAV_VOL_ROCKER_VERT
+            val downCmd = if (isVol) RemoteCommand.VOLUME_DOWN else RemoteCommand.DOWN
+            val upCmd = if (isVol) RemoteCommand.VOLUME_UP else RemoteCommand.UP
+            val baseVertical = item.action == RemoteGridEngine.NAV_VOL_ROCKER_VERT ||
+                item.action == RemoteGridEngine.NAV_CH_ROCKER_VERT ||
+                item.orientation == RemoteButtonOrientation.VERTICAL
+            val effectiveVertical = if (item.rotationDeg == 90 || item.rotationDeg == 270) !baseVertical else baseVertical
+            val reverseEnds = item.rotationDeg == 180 || item.rotationDeg == 270
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(item.opacity)
+                    .clip(shape)
+                    .background(bgColor)
+                    .border(borderWidth, borderColor, shape),
+            ) {
+                val iconDp = RemoteGridEngine.computeProportionalIconDp(maxWidth.value, maxHeight.value, item.overallScale).dp
+                val fontSp = RemoteGridEngine.computeProportionalFontSp(maxWidth.value, maxHeight.value, item.overallScale).sp
+                val labelText = if (isVol) "VOL" else "CH"
+
+                if (effectiveVertical) {
+                    val topIsUp = !reverseEnds
+                    val topCmd = if (topIsUp) upCmd else downCmd
+                    val bottomCmd = if (topIsUp) downCmd else upCmd
+                    val topIcon = if (topIsUp) Icons.Rounded.Add else Icons.Rounded.Remove
+                    val bottomIcon = if (topIsUp) Icons.Rounded.Remove else Icons.Rounded.Add
+                    val topDesc = if (topIsUp) (if (isVol) "Volume up" else "Channel up") else (if (isVol) "Volume down" else "Channel down")
+                    val bottomDesc = if (topIsUp) (if (isVol) "Volume down" else "Channel down") else (if (isVol) "Volume up" else "Channel up")
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.weight(1f).fillMaxWidth().clickable { if (isEditMode) onTap() else onCommand(topCmd, KeyAction.TAP) },
+                        ) {
+                            Icon(topIcon, contentDescription = topDesc, tint = themeText, modifier = Modifier.size(iconDp))
+                        }
+                        Text(labelText, style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSp), color = themeText.copy(alpha = 0.65f))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.weight(1f).fillMaxWidth().clickable { if (isEditMode) onTap() else onCommand(bottomCmd, KeyAction.TAP) },
+                        ) {
+                            Icon(bottomIcon, contentDescription = bottomDesc, tint = themeText, modifier = Modifier.size(iconDp))
+                        }
+                    }
+                } else {
+                    val leftIsDown = !reverseEnds
+                    val leftCmd = if (leftIsDown) downCmd else upCmd
+                    val rightCmd = if (leftIsDown) upCmd else downCmd
+                    val leftIcon = if (leftIsDown) Icons.Rounded.Remove else Icons.Rounded.Add
+                    val rightIcon = if (leftIsDown) Icons.Rounded.Add else Icons.Rounded.Remove
+                    val leftDesc = if (leftIsDown) (if (isVol) "Volume down" else "Channel down") else (if (isVol) "Volume up" else "Channel up")
+                    val rightDesc = if (leftIsDown) (if (isVol) "Volume up" else "Channel up") else (if (isVol) "Volume down" else "Channel down")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.weight(1f).fillMaxSize().clickable { if (isEditMode) onTap() else onCommand(leftCmd, KeyAction.TAP) },
+                        ) {
+                            Icon(leftIcon, contentDescription = leftDesc, tint = themeText, modifier = Modifier.size(iconDp))
+                        }
+                        Text(labelText, style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSp), color = themeText.copy(alpha = 0.65f))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.weight(1f).fillMaxSize().clickable { if (isEditMode) onTap() else onCommand(rightCmd, KeyAction.TAP) },
+                        ) {
+                            Icon(rightIcon, contentDescription = rightDesc, tint = themeText, modifier = Modifier.size(iconDp))
+                        }
+                    }
+                }
+            }
+        }
+
+        else -> {
+            BoxWithConstraints(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(item.opacity)
+                    .clip(shape)
+                    .background(bgColor)
+                    .border(borderWidth, borderColor, shape)
+                    .clickable(onClick = onTap),
+            ) {
+                val widthDp = maxWidth.value
+                val heightDp = maxHeight.value
+                val isNarrow = widthDp < 88f
+                val stackVertical = (item.orientation == RemoteButtonOrientation.VERTICAL) ||
+                    (isNarrow && heightDp >= 56f && item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT)
+                val horizPad = if (isNarrow) 4.dp else 8.dp
+                val iconDp = RemoteGridEngine.computeProportionalIconDp(widthDp, heightDp, item.overallScale).dp
+                val baseFontSp = RemoteGridEngine.computeProportionalFontSp(widthDp, heightDp, item.overallScale)
+                val fittedFontSp = if (isNarrow && item.label.length >= 6) {
+                    (baseFontSp * 0.88f).coerceAtLeast(10f).sp
+                } else {
+                    baseFontSp.sp
+                }
+                val iconSpacing = if (isNarrow) 3.dp else 6.dp
+
+                if (stackVertical) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = horizPad, vertical = 2.dp),
+                    ) {
+                        if (item.labelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
+                            Icon(
+                                imageVector = canvasIconForKey(item.iconKey),
+                                contentDescription = item.label,
+                                tint = iconColor,
+                                modifier = Modifier
+                                    .size(iconDp)
+                                    .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
+                            )
+                        }
+                        if (item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+                            Spacer(Modifier.height(2.dp))
+                        }
+                        if (item.labelMode != RemoteCanvasLabelMode.ICON_ONLY) {
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = horizPad),
+                    ) {
+                        if (item.labelMode != RemoteCanvasLabelMode.TEXT_ONLY) {
+                            Icon(
+                                imageVector = canvasIconForKey(item.iconKey),
+                                contentDescription = item.label,
+                                tint = iconColor,
+                                modifier = Modifier
+                                    .size(iconDp)
+                                    .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
+                            )
+                        }
+                        if (item.labelMode == RemoteCanvasLabelMode.ICON_AND_TEXT) {
+                            Spacer(Modifier.width(iconSpacing))
+                        }
+                        if (item.labelMode != RemoteCanvasLabelMode.ICON_ONLY) {
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DPadClusterTile(
+    item: RemoteCanvasItem,
+    dPadStyle: DPadStyle,
+    quadCornerButtons: List<QuadCornerButton>,
+    selectedCornerSlot: QuadCornerSlot?,
+    bgColor: Color,
+    borderColor: Color,
+    borderWidth: androidx.compose.ui.unit.Dp,
+    themeText: Color,
+    themeAccent: Color,
+    isEditMode: Boolean,
+    onTap: () -> Unit,
+    onCornerTap: (QuadCornerButton) -> Unit,
+    onCommand: (RemoteCommand, KeyAction) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    val themeBorder = colors.buttonBorder
+    val themeSurface = colors.surface
+
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .alpha(item.opacity)
+            .testTag("dpad_cluster_${dPadStyle.name.lowercase()}"),
+    ) {
+        val minSide = minOf(maxWidth, maxHeight)
+        val scaleFactor = (minSide.value / RemoteGridEngine.DEFAULT_DPAD_HEIGHT_DP).coerceIn(0.68f, 1.45f) *
+            item.overallScale.coerceIn(0.75f, 1.35f)
+        when (dPadStyle) {
+            DPadStyle.CLASSIC_CIRCLE -> {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(minSide)
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .border(borderWidth, borderColor, CircleShape)
+                        .then(if (isEditMode) Modifier.clickable(onClick = onTap) else Modifier),
+                ) {
+                    CircularDPadCore(
+                        okSize = (minSide * 0.36f).coerceIn(48.dp, 86.dp),
+                        scaleFactor = scaleFactor,
+                        themeText = themeText,
+                        themeAccent = themeAccent,
+                        isEditMode = isEditMode,
+                        onSelectTile = onTap,
+                        onCommand = onCommand,
+                    )
+                }
+            }
+
+            DPadStyle.QUAD_CORNER -> {
+                val outerShape = RoundedCornerShape(28.dp)
+                val isCompactDpad = minSide < 150.dp
+                val innerCircleSize = if (isCompactDpad) {
+                    (minSide * 0.80f).coerceAtLeast(88.dp)
+                } else {
+                    (minSide * 0.88f).coerceAtLeast(112.dp)
+                }
+                val cornersBySlot = quadCornerButtons.associateBy { it.slot }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(outerShape)
+                        .background(themeSurface.copy(alpha = 0.88f))
+                        .border(borderWidth, borderColor, outerShape)
+                        .then(if (isEditMode) Modifier.clickable(onClick = onTap) else Modifier),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(innerCircleSize)
+                            .clip(CircleShape)
+                            .background(bgColor)
+                            .border(1.dp, themeBorder.copy(alpha = 0.85f), CircleShape),
+                    ) {
+                        CircularDPadCore(
+                            okSize = if (isCompactDpad) 38.dp else (innerCircleSize * 0.36f).coerceIn(48.dp, 80.dp),
+                            scaleFactor = scaleFactor,
+                            compact = isCompactDpad,
+                            themeText = themeText,
+                            themeAccent = themeAccent,
+                            isEditMode = isEditMode,
+                            onSelectTile = onTap,
+                            onCommand = onCommand,
+                        )
+                    }
+
+                    QuadCornerSlot.entries.forEach { slot ->
+                        val corner = cornersBySlot[slot] ?: QuadCornerButton(slot = slot)
+                        if (corner.isVisible || isEditMode) {
+                            val alignment = when (slot) {
+                                QuadCornerSlot.TOP_LEFT -> Alignment.TopStart
+                                QuadCornerSlot.TOP_RIGHT -> Alignment.TopEnd
+                                QuadCornerSlot.BOTTOM_LEFT -> Alignment.BottomStart
+                                QuadCornerSlot.BOTTOM_RIGHT -> Alignment.BottomEnd
+                            }
+                            val cornerShape = when (slot) {
+                                QuadCornerSlot.TOP_LEFT -> RoundedCornerShape(topStart = 22.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 20.dp)
+                                QuadCornerSlot.TOP_RIGHT -> RoundedCornerShape(topStart = 12.dp, topEnd = 22.dp, bottomStart = 20.dp, bottomEnd = 12.dp)
+                                QuadCornerSlot.BOTTOM_LEFT -> RoundedCornerShape(topStart = 12.dp, topEnd = 20.dp, bottomStart = 22.dp, bottomEnd = 12.dp)
+                                QuadCornerSlot.BOTTOM_RIGHT -> RoundedCornerShape(topStart = 20.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 22.dp)
+                            }
+                            QuadCornerActionChip(
+                                corner = corner,
+                                shape = cornerShape,
+                                bgColor = bgColor,
+                                defaultBorder = themeBorder,
+                                defaultText = themeText,
+                                themeAccent = themeAccent,
+                                isEditMode = isEditMode,
+                                isSelected = isEditMode && selectedCornerSlot == slot,
+                                compact = isCompactDpad,
+                                scaleFactor = scaleFactor,
+                                onClick = { onCornerTap(corner) },
+                                modifier = Modifier
+                                    .align(alignment)
+                                    .padding(if (isCompactDpad) 3.dp else 6.dp)
+                                    .testTag("quad_corner_${slot.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            DPadStyle.SQUIRCLE_TRACKPAD -> {
+                val squircleShape = SquircleTileShape
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(squircleShape)
+                        .background(bgColor)
+                        .border(borderWidth, borderColor, squircleShape)
+                        .then(
+                            if (isEditMode) {
+                                Modifier.clickable(onClick = onTap)
+                            } else {
+                                Modifier
+                                    .pointerInput(Unit) {
+                                        detectTapGestures { onCommand(RemoteCommand.OK, KeyAction.TAP) }
+                                    }
+                                    .pointerInput(Unit) {
+                                        var totalX = 0f
+                                        var totalY = 0f
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                totalX = 0f
+                                                totalY = 0f
+                                            },
+                                            onDrag = { change, drag ->
+                                                change.consume()
+                                                totalX += drag.x
+                                                totalY += drag.y
+                                            },
+                                            onDragEnd = {
+                                                val threshold = 44f
+                                                if (abs(totalX) > abs(totalY) && abs(totalX) > threshold) {
+                                                    onCommand(if (totalX > 0f) RemoteCommand.RIGHT else RemoteCommand.LEFT, KeyAction.TAP)
+                                                } else if (abs(totalY) > threshold) {
+                                                    onCommand(if (totalY > 0f) RemoteCommand.DOWN else RemoteCommand.UP, KeyAction.TAP)
+                                                }
+                                            },
+                                        )
+                                    }
+                            },
+                        ),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val arcColor = themeAccent.copy(alpha = 0.25f)
+                        val stroke = 2.dp.toPx()
+                        val cornerLen = 18.dp.toPx()
+                        val pad = 12.dp.toPx()
+                        drawLine(arcColor, Offset(pad, pad), Offset(pad + cornerLen, pad), strokeWidth = stroke)
+                        drawLine(arcColor, Offset(pad, pad), Offset(pad, pad + cornerLen), strokeWidth = stroke)
+                        drawLine(arcColor, Offset(size.width - pad, pad), Offset(size.width - pad - cornerLen, pad), strokeWidth = stroke)
+                        drawLine(arcColor, Offset(size.width - pad, pad), Offset(size.width - pad, pad + cornerLen), strokeWidth = stroke)
+                        drawLine(arcColor, Offset(pad, size.height - pad), Offset(pad + cornerLen, size.height - pad), strokeWidth = stroke)
+                        drawLine(arcColor, Offset(pad, size.height - pad), Offset(pad, size.height - pad - cornerLen), strokeWidth = stroke)
+                        drawLine(arcColor, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - cornerLen, size.height - pad), strokeWidth = stroke)
+                        drawLine(arcColor, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - cornerLen), strokeWidth = stroke)
+                    }
+                    CircularDPadCore(
+                        okSize = (minSide * 0.34f).coerceIn(48.dp, 76.dp),
+                        scaleFactor = scaleFactor,
+                        themeText = themeText.copy(alpha = 0.78f),
+                        themeAccent = themeAccent,
+                        isEditMode = isEditMode,
+                        onSelectTile = onTap,
+                        onCommand = onCommand,
+                    )
+                }
+            }
+
+            DPadStyle.CROSS_PLUS -> {
+                val crossSize = minSide
+                val armThickness = (crossSize * 0.34f).coerceIn(52.dp, 86.dp)
+                val armShape = RoundedCornerShape(24.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(crossSize)
+                        .then(if (isEditMode) Modifier.clickable(onClick = onTap) else Modifier),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = armThickness, height = crossSize)
+                            .clip(armShape)
+                            .background(bgColor)
+                            .border(borderWidth, borderColor, armShape),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = crossSize, height = armThickness)
+                            .clip(armShape)
+                            .background(bgColor)
+                            .border(borderWidth, borderColor, armShape),
+                    )
+                    CircularDPadCore(
+                        okSize = (armThickness * 0.92f).coerceIn(48.dp, 76.dp),
+                        scaleFactor = scaleFactor,
+                        themeText = themeText,
+                        themeAccent = themeAccent,
+                        isEditMode = isEditMode,
+                        onSelectTile = onTap,
+                        onCommand = onCommand,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircularDPadCore(
+    okSize: androidx.compose.ui.unit.Dp,
+    themeText: Color,
+    themeAccent: Color,
+    isEditMode: Boolean,
+    onSelectTile: () -> Unit,
+    onCommand: (RemoteCommand, KeyAction) -> Unit,
+    compact: Boolean = false,
+    scaleFactor: Float = 1f,
+) {
+    val arrowBoxSize = if (compact) 30.dp else (42f * scaleFactor).coerceIn(34f, 56f).dp
+    val arrowIconSize = if (compact) 20.dp else (24f * scaleFactor).coerceIn(18f, 34f).dp
+    val arrowPadding = if (compact) 2.dp else 4.dp
+    val okFontSp = (if (compact) 11f else (14f * scaleFactor).coerceIn(11f, 20f)).sp
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = arrowPadding)
+                .minimumInteractiveComponentSize()
+                .size(arrowBoxSize)
+                .clip(CircleShape)
+                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.UP, KeyAction.TAP) }
+                .testTag("dpad_arrow_up"),
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Up", tint = themeText, modifier = Modifier.size(arrowIconSize))
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = arrowPadding)
+                .minimumInteractiveComponentSize()
+                .size(arrowBoxSize)
+                .clip(CircleShape)
+                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.DOWN, KeyAction.TAP) }
+                .testTag("dpad_arrow_down"),
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Down", tint = themeText, modifier = Modifier.size(arrowIconSize))
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = arrowPadding)
+                .minimumInteractiveComponentSize()
+                .size(arrowBoxSize)
+                .clip(CircleShape)
+                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.LEFT, KeyAction.TAP) }
+                .testTag("dpad_arrow_left"),
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowLeft, contentDescription = "Left", tint = themeText, modifier = Modifier.size(arrowIconSize))
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = arrowPadding)
+                .minimumInteractiveComponentSize()
+                .size(arrowBoxSize)
+                .clip(CircleShape)
+                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.RIGHT, KeyAction.TAP) }
+                .testTag("dpad_arrow_right"),
+        ) {
+            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = "Right", tint = themeText, modifier = Modifier.size(arrowIconSize))
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(okSize)
+                .clip(CircleShape)
+                .background(themeAccent.copy(alpha = 0.24f))
+                .border(1.2.dp, themeAccent.copy(alpha = 0.72f), CircleShape)
+                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.OK, KeyAction.TAP) }
+                .testTag("dpad_center_ok"),
+        ) {
+            Text(
+                text = "OK",
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = okFontSp),
+                fontWeight = FontWeight.Bold,
+                color = themeText,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuadCornerActionChip(
+    corner: QuadCornerButton,
+    shape: Shape,
+    bgColor: Color,
+    defaultBorder: Color,
+    defaultText: Color,
+    themeAccent: Color,
+    isEditMode: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    scaleFactor: Float = 1f,
+) {
+    val tint = corner.accentColorHex?.let { parseAccentColor(it) } ?: defaultText
+    val border = if (isSelected) themeAccent else defaultBorder
+    val chipAlpha = if (corner.isVisible) 1f else 0.36f
+    val chipVisualSize = if (compact) 34.dp else (44f * scaleFactor).coerceIn(36f, 56f).dp
+    val cornerIconSize = if (compact) 16.dp else (20f * scaleFactor).coerceIn(16f, 28f).dp
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(chipVisualSize)
+            .alpha(chipAlpha)
+            .clip(shape)
+            .background(bgColor)
+            .border(if (isSelected) 2.dp else 1.dp, border, shape)
+            .clickable(onClick = onClick),
+    ) {
+        Icon(
+            imageVector = if (!corner.isVisible && isEditMode) Icons.Rounded.VisibilityOff else canvasIconForKey(corner.iconKey),
+            contentDescription = corner.label,
+            tint = if (isSelected) themeAccent else tint,
+            modifier = Modifier.size(cornerIconSize),
+        )
+    }
+}

@@ -16,8 +16,11 @@ import com.example.jaasremote.domain.model.AppSettings
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.CommandResult
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.CustomButtonAction
 import com.example.jaasremote.domain.model.CustomButtonDefinition
+import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.HidKeyModifier
 import com.example.jaasremote.domain.model.HidMouseButton
 import com.example.jaasremote.domain.model.ImeSessionState
@@ -27,13 +30,19 @@ import com.example.jaasremote.domain.model.InputStudioProfile
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.KeyboardLayoutType
 import com.example.jaasremote.domain.model.MouseModeType
+import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
+import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteProfile
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.TvDevice
+import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,6 +79,7 @@ data class RemoteUiState(
     val activeProfile: RemoteProfile = RemoteProfile.builtInDefaults().first(),
     val customButtons: List<CustomButtonDefinition> = emptyList(),
     val activeInputProfile: InputStudioProfile = InputStudioProfile.builtInDefaults().first(),
+    val canvasItems: List<RemoteCanvasItem> = emptyList(),
 ) {
     val activeTransport: RemoteTransport
         get() = settings.preferredTransport
@@ -142,9 +152,14 @@ class RemoteViewModel @Inject constructor(
             RemoteUiExtras(err, mode, ime, favs, launching)
         },
     ) { state, extras ->
+        val safeMode = RemoteMode.resolveVisibleMode(
+            mode = extras.activeMode,
+            showMediaTab = state.settings.showMediaTab,
+            showNumpadTab = state.settings.showNumpadTab,
+        )
         state.copy(
             pairingError = extras.pairingError,
-            activeMode = extras.activeMode,
+            activeMode = safeMode,
             imeState = extras.imeState,
             favoriteApps = extras.favoriteApps,
             launchingAppPackage = extras.launchingAppPackage,
@@ -161,6 +176,8 @@ class RemoteViewModel @Inject constructor(
         state.copy(activeInputProfile = inputProfile)
     }.combine(allTvAppsFlow) { state, allApps ->
         state.copy(allInstalledApps = allApps.filter { it.isInstalled })
+    }.combine(repository.remoteCanvasLayout) { state, canvasItems ->
+        state.copy(canvasItems = canvasItems)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -221,6 +238,19 @@ class RemoteViewModel @Inject constructor(
                 .collect { anyConnected ->
                     if (!anyConnected) cancelActiveMacro()
                 }
+        }
+        // Fall back cleanly to Remote if Media or Numpad tab is hidden while active.
+        viewModelScope.launch {
+            repository.settings.collect { settings ->
+                val resolved = RemoteMode.resolveVisibleMode(
+                    mode = _activeMode.value,
+                    showMediaTab = settings.showMediaTab,
+                    showNumpadTab = settings.showNumpadTab,
+                )
+                if (resolved != _activeMode.value) {
+                    _activeMode.value = resolved
+                }
+            }
         }
     }
 
@@ -497,6 +527,33 @@ class RemoteViewModel @Inject constructor(
         repository.enqueueBluetoothMouseMove(0, 0, wheelDelta)
     }
 
+    fun connectBluetoothForMouse() {
+        viewModelScope.launch {
+            val bt = repository.refreshBluetoothCapability()
+            if (!bt.hasBluetoothHardware) {
+                _messages.tryEmit("Bluetooth unavailable on this device.")
+                return@launch
+            }
+            if (!bt.hasPermissions) {
+                _messages.tryEmit("Bluetooth permission required — open Settings.")
+                return@launch
+            }
+            if (!bt.isBluetoothEnabled) {
+                _messages.tryEmit("Turn on Bluetooth for mouse pointer.")
+                return@launch
+            }
+            val res = repository.ensureBluetoothRegisteredAndConnect()
+            if (res.isFailure) {
+                _messages.tryEmit(res.exceptionOrNull()?.message ?: "Pair TV in Bluetooth Settings.")
+            } else {
+                val updated = repository.bluetoothState.value
+                if (updated.pairedHosts.isEmpty() && updated.lastHostAddress.isNullOrBlank()) {
+                    _messages.tryEmit("Pair your TV in Bluetooth Settings first.")
+                }
+            }
+        }
+    }
+
     fun sendBluetoothKeyboardKey(usage: Int, modifiers: Int = HidKeyModifier.NONE) {
         val decision = decideRoute(CommandRouteCategory.PHYSICAL_KEY_REPORT)
         if (decision is RouteDecision.Unavailable) {
@@ -592,6 +649,104 @@ class RemoteViewModel @Inject constructor(
         viewModelScope.launch {
             _pairingError.value = null
             repository.cancelPairing()
+        }
+    }
+
+    fun saveCanvasLayout(items: List<RemoteCanvasItem>) {
+        viewModelScope.launch {
+            repository.saveRemoteCanvasLayout(RemoteGridEngine.resolveNonOverlapping(items))
+        }
+    }
+
+    fun selectRemoteModel(model: RemoteScreenModel) {
+        viewModelScope.launch {
+            val isGlass = uiState.value.settings.uiStyle == UiStyle.LIQUID_GLASS
+            val modelItems = RemoteGridEngine.itemsForModel(
+                model = model,
+                installedApps = uiState.value.allInstalledApps,
+                isGlassStyle = isGlass,
+            )
+            repository.setRemoteScreenModel(model)
+            repository.saveRemoteCanvasLayout(modelItems)
+        }
+    }
+
+    fun selectRemoteTheme(theme: RemoteSurfaceTheme) {
+        viewModelScope.launch {
+            repository.setRemoteSurfaceTheme(theme)
+        }
+    }
+
+    fun selectDPadStyle(style: DPadStyle) {
+        viewModelScope.launch {
+            repository.setDPadStyle(style)
+        }
+    }
+
+    fun updateQuadCornerButtons(corners: List<QuadCornerButton>) {
+        viewModelScope.launch {
+            repository.setQuadCornerButtons(corners)
+        }
+    }
+
+    fun setGridSpacing(preset: GridSpacingPreset) {
+        viewModelScope.launch {
+            repository.setGridSpacing(preset)
+        }
+    }
+
+    fun setCustomBackground(config: CustomBackgroundConfig) {
+        viewModelScope.launch {
+            repository.setCustomBackground(config)
+        }
+    }
+
+    fun clearCustomBackground() {
+        viewModelScope.launch {
+            repository.clearCustomBackground()
+        }
+    }
+
+    fun resetCanvasLayout() {
+        viewModelScope.launch {
+            repository.setRemoteScreenModel(RemoteScreenModel.CLASSIC_TV)
+            repository.setDPadStyle(DPadStyle.CLASSIC_CIRCLE)
+            repository.setQuadCornerButtons(QuadCornerButton.defaults())
+            repository.setGridSpacing(GridSpacingPreset.NORMAL)
+            repository.clearRemoteCanvasLayout()
+        }
+    }
+
+    fun executeCanvasItem(item: RemoteCanvasItem, onOpenAppsLibrary: () -> Unit) {
+        executeCanvasAction(item.action, item.label, onOpenAppsLibrary)
+    }
+
+    fun executeCanvasAction(action: String, label: String, onOpenAppsLibrary: () -> Unit) {
+        when {
+            action.startsWith(RemoteGridEngine.ACTION_CMD_PREFIX) -> {
+                val cmdName = action.removePrefix(RemoteGridEngine.ACTION_CMD_PREFIX)
+                val cmd = runCatching { RemoteCommand.valueOf(cmdName) }.getOrNull() ?: return
+                sendCommand(cmd, KeyAction.TAP)
+            }
+            action == RemoteGridEngine.NAV_KEYBOARD -> onKeyboardClicked()
+            action == RemoteGridEngine.NAV_APPS -> onOpenAppsLibrary()
+            action == RemoteGridEngine.NAV_TOUCHPAD -> setMode(RemoteMode.TOUCHPAD)
+            action == RemoteGridEngine.NAV_MEDIA -> setMode(RemoteMode.MEDIA)
+            action == RemoteGridEngine.NAV_NUMPAD -> setMode(RemoteMode.NUMPAD)
+            action == RemoteGridEngine.NAV_VOICE -> onVoiceClicked()
+            action.startsWith(RemoteGridEngine.ACTION_MACRO_PREFIX) -> {
+                val macroId = action.removePrefix(RemoteGridEngine.ACTION_MACRO_PREFIX)
+                val macro = uiState.value.activeInputProfile.customButtons.firstOrNull { it.id == macroId }
+                if (macro != null && macro.isMacro) {
+                    executeMacro(macro)
+                } else {
+                    _messages.tryEmit("Macro not found.")
+                }
+            }
+            action.startsWith(RemoteGridEngine.ACTION_APP_PREFIX) -> {
+                val pkg = action.removePrefix(RemoteGridEngine.ACTION_APP_PREFIX)
+                launchAppByPackage(pkg, label)
+            }
         }
     }
 }

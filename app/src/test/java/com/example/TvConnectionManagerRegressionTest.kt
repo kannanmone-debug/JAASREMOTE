@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
+import com.example.jaasremote.data.discovery.TvDiscoveryManager
 import com.example.jaasremote.data.network.NetworkMonitor
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
 import com.example.jaasremote.data.protocol.androidtv.AndroidTvRemoteCodec
@@ -27,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,12 +78,14 @@ class TvConnectionManagerRegressionTest {
         fakeMiLink = FakeTvConnection(ActiveProtocol.MILINK)
         fakeAtvV2 = FakeTvConnection(ActiveProtocol.ANDROID_TV_REMOTE_V2)
         logger = RecordingLogger()
+        val discoveryManager = TvDiscoveryManager(context)
         manager = TvConnectionManager(
             miLinkConnection = fakeMiLink,
             androidTvRemoteConnection = fakeAtvV2,
             networkMonitor = networkMonitor,
             preferencesStore = prefsStore,
             logger = logger,
+            discoveryManager = discoveryManager,
         )
     }
 
@@ -207,6 +211,52 @@ class TvConnectionManagerRegressionTest {
         assertTrue((featureMask and AndroidTvRemoteCodec.FEATURE_VOLUME) != 0)
     }
 
+    @Test
+    fun `H - Repeated onAppResumed calls keep single-flight direct connect and never start NSD discovery`() = runBlocking {
+        val discoveryManager = TvDiscoveryManager(context)
+        val mgr = TvConnectionManager(
+            miLinkConnection = fakeMiLink,
+            androidTvRemoteConnection = fakeAtvV2,
+            networkMonitor = networkMonitor,
+            preferencesStore = prefsStore,
+            logger = logger,
+            discoveryManager = discoveryManager,
+        )
+        fakeMiLink.failConnect = true
+        fakeAtvV2.connectDelayMs = 180L
+        val savedPaired = miBox.copy(host = "192.168.1.251", isPaired = true)
+
+        mgr.connect(savedPaired, resetBackoff = true, reason = "launch")
+        mgr.onAppResumed()
+        mgr.onAppResumed()
+        mgr.onAppResumed()
+
+        awaitCondition(timeoutMs = 2000L) { mgr.snapshot.value.isReadyForCommands }
+        assertEquals(1, fakeAtvV2.connectAttempts.get())
+        assertFalse("Silent resume must never trigger NSD scan", discoveryManager.isScanning.value)
+    }
+
+    @Test
+    fun `I - Auto-reconnect transitions smoothly to Reconnecting without transient Failed flicker`() = runBlocking {
+        fakeMiLink.failConnect = true
+        fakeAtvV2.failConnect = true
+        val observedStates = Collections.synchronizedList(mutableListOf<ConnectionState>())
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            manager.connectionState.collect { observedStates.add(it) }
+        }
+        try {
+            manager.connect(miBox.copy(isPaired = true), resetBackoff = true, reason = "initial_auto")
+            awaitCondition(timeoutMs = 2000L) {
+                observedStates.any { it is ConnectionState.Reconnecting }
+            }
+            val firstReconnectingIdx = observedStates.indexOfFirst { it is ConnectionState.Reconnecting }
+            val failedBeforeReconnect = observedStates.take(firstReconnectingIdx).any { it is ConnectionState.Failed }
+            assertFalse("Auto-reconnect should not emit transient Failed flicker before Reconnecting: $observedStates", failedBeforeReconnect)
+        } finally {
+            job.cancel()
+        }
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 2000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -231,6 +281,7 @@ class TvConnectionManagerRegressionTest {
         @Volatile var requirePairingOnNextConnect = false
         @Volatile var sessionReady = false
         @Volatile var commandDelayMs = 0L
+        @Volatile var connectDelayMs = 0L
         @Volatile var concurrentWriteDetected = false
         private var lastDevice: TvDevice? = null
 
@@ -239,6 +290,7 @@ class TvConnectionManagerRegressionTest {
         override suspend fun connect(device: TvDevice): Result<ActiveProtocol> {
             connectAttempts.incrementAndGet()
             lastDevice = device
+            if (connectDelayMs > 0) delay(connectDelayMs)
             if (failConnect) {
                 sessionReady = false
                 val msg = "${protocol.shortLabel} refused"

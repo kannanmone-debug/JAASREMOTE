@@ -184,8 +184,8 @@ fun ConnectionStatusBar(
     val btActive = bluetoothState.isConnected
     val wifiShortLabel = when (connectionState) {
         is ConnectionState.Connected -> "Wi-Fi · ${connectionState.protocol.shortLabel}"
-        is ConnectionState.Connecting -> "Wi-Fi · Connecting"
-        is ConnectionState.Reconnecting -> "Wi-Fi · Retry"
+        is ConnectionState.Connecting,
+        is ConnectionState.Reconnecting -> "Wi-Fi · Connecting"
         is ConnectionState.PairingRequired, is ConnectionState.PairingInProgress -> "Wi-Fi · Pair"
         is ConnectionState.Failed -> "Wi-Fi · Failed"
         ConnectionState.Disconnected -> "Wi-Fi · Off"
@@ -501,8 +501,9 @@ fun CompactRemoteStatusBar(
             !hasSavedDevice -> "Setup"
             connectionState is ConnectionState.Connected ->
                 connectionState.latencyMs?.let { "${it}ms" } ?: "Live"
-            connectionState is ConnectionState.Connecting -> "Connecting…"
-            connectionState is ConnectionState.Reconnecting -> "Retry"
+            connectionState is ConnectionState.Connecting ||
+                connectionState is ConnectionState.Reconnecting -> "Connecting…"
+            connectionState is ConnectionState.Failed -> "Retry"
             connectionState is ConnectionState.PairingRequired -> "Code"
             connectionState is ConnectionState.PairingInProgress -> "…"
             !isWifiOnline -> "Offline"

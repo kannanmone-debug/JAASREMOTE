@@ -1,0 +1,470 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.test.core.app.ApplicationProvider
+import com.example.jaasremote.data.preferences.JaasPreferencesStore
+import com.example.jaasremote.domain.model.CustomBackgroundCodec
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.GradientDirection
+import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.QuadCornerButton
+import com.example.jaasremote.domain.model.QuadCornerCodec
+import com.example.jaasremote.domain.model.QuadCornerSlot
+import com.example.jaasremote.domain.model.RemoteBackgroundMode
+import com.example.jaasremote.domain.model.RemoteButtonOrientation
+import com.example.jaasremote.domain.model.RemoteCanvasAppearance
+import com.example.jaasremote.domain.model.RemoteCanvasCodec
+import com.example.jaasremote.domain.model.RemoteCanvasItem
+import com.example.jaasremote.domain.model.RemoteCanvasLabelMode
+import com.example.jaasremote.domain.model.RemoteCanvasShape
+import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
+import com.example.jaasremote.domain.model.ThemeCategory
+import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.ui.theme.resolveEffectiveRemoteDark
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class RemoteCanvasLayoutTest {
+
+    @Test
+    fun `all six remote screen models have zero cell overlaps and stay within 12 subcolumns`() {
+        RemoteScreenModel.entries.forEach { model ->
+            val items = RemoteGridEngine.itemsForModel(model)
+            assertTrue("Model $model should not be empty", items.isNotEmpty())
+            assertFalse(
+                "Model $model must have zero overlapping cells",
+                RemoteGridEngine.hasAnyOverlap(items),
+            )
+            items.forEach { item ->
+                assertTrue("row >= 0 for ${item.id} in $model", item.row >= 0)
+                assertTrue("col >= 0 for ${item.id} in $model", item.col >= 0)
+                assertTrue(
+                    "col + colSpan <= 12 for ${item.id} in $model",
+                    item.col + item.colSpan <= RemoteGridEngine.GRID_COLUMNS,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `move swap nudge and resize preserve non-overlapping 12-subcolumn invariant`() {
+        val grid = listOf(
+            RemoteCanvasItem("a", "A", "CMD:BACK", "back", row = 0, col = 0, colSpan = 3, rowSpan = 1),
+            RemoteCanvasItem("b", "B", "CMD:HOME", "home", row = 0, col = 3, colSpan = 3, rowSpan = 1),
+            RemoteCanvasItem("c", "C", "CMD:MUTE", "mute", row = 1, col = 0, colSpan = 6, rowSpan = 1),
+        )
+
+        // Move to empty cell moves ONLY that item
+        val moved = RemoteGridEngine.moveOrSwap(grid, itemId = "a", targetRow = 0, targetCol = 9)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(moved))
+        assertEquals(0, moved.first { it.id == "a" }.row)
+        assertEquals(9, moved.first { it.id == "a" }.col)
+        assertEquals(3, moved.first { it.id == "b" }.col)
+
+        // Move onto single occupied cell swaps cleanly
+        val swapped = RemoteGridEngine.moveOrSwap(grid, itemId = "a", targetRow = 0, targetCol = 3)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(swapped))
+        assertEquals(3, swapped.first { it.id == "a" }.col)
+        assertEquals(0, swapped.first { it.id == "b" }.col)
+
+        // Nudge right swaps A & B cleanly
+        val nudged = RemoteGridEngine.nudge(grid, itemId = "a", dRow = 0, dCol = 3)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(nudged))
+        assertEquals(3, nudged.first { it.id == "a" }.col)
+
+        // Resize across subcolumn presets (1x1=3, 2x1=6, 4x1=12, 2x2=6x2, slim=2)
+        listOf(3 to 1, 6 to 1, 12 to 1, 6 to 2, 2 to 1).forEach { (cs, rs) ->
+            val resized = RemoteGridEngine.resizeItem(grid, itemId = "a", newColSpan = cs, newRowSpan = rs)
+            assertFalse("Resize ($cs x $rs) must never overlap", RemoteGridEngine.hasAnyOverlap(resized))
+            val a = resized.first { it.id == "a" }
+            assertEquals(cs, a.colSpan)
+            assertEquals(rs, a.rowSpan)
+        }
+    }
+
+    @Test
+    fun `schema v3 json persists all 6 shapes orientation rotation scaling and upgrades schema v2`() {
+        val original = listOf(
+            RemoteCanvasItem(
+                id = "custom_yt",
+                label = "YouTube",
+                action = "APP:com.google.android.youtube.tv",
+                iconKey = "play",
+                row = 0,
+                col = 0,
+                colSpan = 6,
+                rowSpan = 1,
+                heightDp = 76f,
+                widthScale = 1.25f,
+                overallScale = 1.15f,
+                orientation = RemoteButtonOrientation.VERTICAL,
+                rotationDeg = 90,
+                shape = RemoteCanvasShape.SQUIRCLE,
+                appearance = RemoteCanvasAppearance.OUTLINE,
+                labelMode = RemoteCanvasLabelMode.ICON_AND_TEXT,
+                iconColorHex = "#EF4444",
+                textColorHex = "#F8FAFC",
+                accentColorHex = "#EF4444",
+                cornerRadiusDp = 14f,
+                opacity = 0.85f,
+                isHidden = false,
+                isBuiltIn = false,
+            ),
+            RemoteCanvasItem(
+                id = "btn_back",
+                label = "Back",
+                action = "CMD:BACK",
+                iconKey = "back",
+                row = 1,
+                col = 6,
+                colSpan = 3,
+                rowSpan = 1,
+                shape = RemoteCanvasShape.OVAL,
+                appearance = RemoteCanvasAppearance.LIQUID_GLASS,
+                labelMode = RemoteCanvasLabelMode.ICON_ONLY,
+                rotationDeg = 270,
+                cornerRadiusDp = 24f,
+                opacity = 0.70f,
+                isHidden = true,
+                isBuiltIn = true,
+            ),
+        )
+
+        val encoded = RemoteCanvasCodec.encode(original)
+        val decoded = RemoteCanvasCodec.decode(encoded)
+
+        assertEquals(2, decoded.size)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(decoded))
+        val first = decoded[0]
+        assertEquals("custom_yt", first.id)
+        assertEquals(0, first.row)
+        assertEquals(0, first.col)
+        assertEquals(6, first.colSpan)
+        assertEquals(1, first.rowSpan)
+        assertEquals(76f, first.heightDp, 0.01f)
+        assertEquals(1.25f, first.widthScale, 0.01f)
+        assertEquals(1.15f, first.overallScale, 0.01f)
+        assertEquals(RemoteButtonOrientation.VERTICAL, first.orientation)
+        assertEquals(90, first.rotationDeg)
+        assertEquals(RemoteCanvasShape.SQUIRCLE, first.shape)
+        assertEquals(RemoteCanvasAppearance.OUTLINE, first.appearance)
+        assertEquals(RemoteCanvasLabelMode.ICON_AND_TEXT, first.labelMode)
+        assertEquals("#EF4444", first.iconColorHex)
+        assertEquals("#F8FAFC", first.textColorHex)
+        assertEquals("#EF4444", first.accentColorHex)
+        assertEquals(14f, first.cornerRadiusDp, 0.01f)
+        assertEquals(0.85f, first.opacity, 0.001f)
+        assertFalse(first.isHidden)
+        assertFalse(first.isBuiltIn)
+
+        val second = decoded[1]
+        assertTrue(second.isHidden)
+        assertEquals(RemoteCanvasShape.OVAL, second.shape)
+        assertEquals(270, second.rotationDeg)
+        assertEquals(RemoteCanvasAppearance.LIQUID_GLASS, second.appearance)
+        assertEquals(RemoteCanvasLabelMode.ICON_ONLY, second.labelMode)
+
+        // All 6 shapes survive codec round-trip cleanly
+        RemoteCanvasShape.entries.forEach { shape ->
+            val roundTrip = RemoteCanvasCodec.decode(
+                RemoteCanvasCodec.encode(listOf(first.copy(id = "s_${shape.name}", shape = shape))),
+            )
+            assertEquals(shape, roundTrip.first().shape)
+        }
+
+        // Schema v2 (4-column) automatically scales col & colSpan x3 to 12-subcolumn grid
+        val schemaV2Payload = """{"schema":2,"items":[{"id":"yt","label":"YouTube","action":"APP:yt","iconKey":"play","row":0,"col":1,"colSpan":2,"rowSpan":1,"shape":"RECTANGLE"}]}"""
+        val upgradedV2 = RemoteCanvasCodec.decode(schemaV2Payload)
+        assertEquals(1, upgradedV2.size)
+        assertEquals(3, upgradedV2[0].col)
+        assertEquals(6, upgradedV2[0].colSpan)
+        assertEquals(RemoteCanvasShape.ROUNDED_SQUARE, upgradedV2[0].shape)
+
+        // Legacy v1 bare array or schema < 2 resets cleanly to emptyList()
+        val legacyBareArray = """[{"id":"old","label":"Old","action":"CMD:OK","iconKey":"ok","x":0.5,"y":0.5}]"""
+        val legacySchemaOne = """{"schema":1,"items":[{"id":"old","label":"Old","action":"CMD:OK","iconKey":"ok"}]}"""
+        assertTrue(RemoteCanvasCodec.decode(legacyBareArray).isEmpty())
+        assertTrue(RemoteCanvasCodec.decode(legacySchemaOne).isEmpty())
+        assertTrue(RemoteCanvasCodec.decode("").isEmpty())
+        assertTrue(RemoteCanvasCodec.decode("{invalid").isEmpty())
+    }
+
+    @Test
+    fun `13 surface themes have balanced light dark dynamic and gradient luminance`() {
+        assertEquals(13, RemoteSurfaceTheme.entries.size)
+        assertEquals(2, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.DYNAMIC })
+        assertEquals(4, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.LIGHT })
+        assertEquals(3, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.DARK })
+        assertEquals(4, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.GRADIENT })
+
+        // All 4 dedicated Light themes have genuine airy background luminance > 0.7f
+        listOf(
+            RemoteSurfaceTheme.LIGHT_FROST,
+            RemoteSurfaceTheme.WARM_SAND,
+            RemoteSurfaceTheme.MINT_BREEZE,
+            RemoteSurfaceTheme.LAVENDER_MIST,
+        ).forEach { lightTheme ->
+            assertFalse("$lightTheme must have isDark = false", lightTheme.isDark)
+            assertTrue(
+                "$lightTheme bgHex luminance should be > 0.7f",
+                parseAccentColor(lightTheme.bgHex).luminance() > 0.7f,
+            )
+            assertFalse(resolveEffectiveRemoteDark(lightTheme, CustomBackgroundConfig()))
+        }
+
+        // Midnight OLED stays pure black #000000
+        assertEquals("#000000", RemoteSurfaceTheme.MIDNIGHT_OLED.bgHex)
+        assertTrue(resolveEffectiveRemoteDark(RemoteSurfaceTheme.MIDNIGHT_OLED, CustomBackgroundConfig()))
+
+        // Custom Color / Gradient / Photo override dark/light polarity cleanly
+        assertFalse(
+            resolveEffectiveRemoteDark(
+                RemoteSurfaceTheme.MIDNIGHT_OLED,
+                CustomBackgroundConfig(mode = RemoteBackgroundMode.CUSTOM_COLOR, colorHex = "#F8FAFC"),
+            ),
+        )
+        assertTrue(
+            resolveEffectiveRemoteDark(
+                RemoteSurfaceTheme.LIGHT_FROST,
+                CustomBackgroundConfig(mode = RemoteBackgroundMode.CUSTOM_COLOR, colorHex = "#0F172A"),
+            ),
+        )
+        assertFalse(
+            resolveEffectiveRemoteDark(
+                RemoteSurfaceTheme.MIDNIGHT_OLED,
+                CustomBackgroundConfig(mode = RemoteBackgroundMode.CUSTOM_PHOTO, overlayIsLight = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `proportional scaling clamps icon font height and computes non-overlapping row heights`() {
+        val grid = listOf(
+            RemoteCanvasItem("tall", "Tall", "CMD:HOME", "home", row = 0, col = 0, colSpan = 6, heightDp = 110f),
+            RemoteCanvasItem("short", "Short", "CMD:BACK", "back", row = 0, col = 6, colSpan = 6, heightDp = 40f),
+            RemoteCanvasItem("dpad", "D-Pad", RemoteGridEngine.NAV_DPAD, "dpad", row = 1, col = 0, colSpan = 12, rowSpan = 3, heightDp = 280f),
+        )
+        val clamped = RemoteGridEngine.updateItemDimensions(
+            items = grid,
+            itemId = "tall",
+            widthScale = 2.0f,
+            heightDp = 140f,
+            overallScale = 2.0f,
+        ).first { it.id == "tall" }
+        assertEquals(RemoteGridEngine.MAX_WIDTH_SCALE, clamped.widthScale, 0.001f)
+        assertEquals(RemoteGridEngine.MAX_BUTTON_HEIGHT_DP, clamped.heightDp, 0.001f)
+        assertEquals(RemoteGridEngine.MAX_OVERALL_SCALE, clamped.overallScale, 0.001f)
+
+        val dpadClamped = RemoteGridEngine.updateItemDimensions(
+            items = grid,
+            itemId = "dpad",
+            heightDp = 100f,
+        ).first { it.id == "dpad" }
+        assertEquals(RemoteGridEngine.MIN_DPAD_HEIGHT_DP, dpadClamped.heightDp, 0.001f)
+
+        val rowHeights = RemoteGridEngine.computeRowHeightsDp(grid, gapDp = 8f)
+        assertTrue(rowHeights[0] >= 110f)
+        assertTrue(rowHeights.subList(1, 4).sum() + 16f >= 280f)
+
+        val smallIcon = RemoteGridEngine.computeProportionalIconDp(48f, 36f, 0.6f)
+        val largeIcon = RemoteGridEngine.computeProportionalIconDp(200f, 120f, 1.6f)
+        assertTrue(smallIcon >= RemoteGridEngine.MIN_ICON_DP)
+        assertTrue(largeIcon <= RemoteGridEngine.MAX_ICON_DP)
+        assertTrue(largeIcon > smallIcon)
+
+        val smallFont = RemoteGridEngine.computeProportionalFontSp(48f, 36f, 0.6f)
+        val largeFont = RemoteGridEngine.computeProportionalFontSp(200f, 120f, 1.6f)
+        assertTrue(smallFont >= RemoteGridEngine.MIN_FONT_SP)
+        assertTrue(largeFont <= RemoteGridEngine.MAX_FONT_SP)
+        assertTrue(largeFont > smallFont)
+
+        assertEquals(0, RemoteGridEngine.normalizeRotation(360))
+        assertEquals(90, RemoteGridEngine.normalizeRotation(85))
+        assertEquals(180, RemoteGridEngine.normalizeRotation(180))
+        assertEquals(270, RemoteGridEngine.normalizeRotation(-90))
+    }
+
+    @Test
+    fun `remote screen model and surface theme enum fallback cleanly`() {
+        RemoteScreenModel.entries.forEach { model ->
+            assertEquals(model, RemoteScreenModel.fromStored(model.name))
+        }
+        assertEquals(RemoteScreenModel.CLASSIC_TV, RemoteScreenModel.fromStored(null))
+        assertEquals(RemoteScreenModel.CLASSIC_TV, RemoteScreenModel.fromStored("UNKNOWN_MODEL"))
+
+        RemoteSurfaceTheme.entries.forEach { theme ->
+            assertEquals(theme, RemoteSurfaceTheme.fromStored(theme.name))
+        }
+        assertEquals(RemoteSurfaceTheme.MIDNIGHT_OLED, RemoteSurfaceTheme.fromStored(null))
+        assertEquals(RemoteSurfaceTheme.MIDNIGHT_OLED, RemoteSurfaceTheme.fromStored("UNKNOWN_THEME"))
+    }
+
+    @Test
+    fun `dpad style enum falls back cleanly to classic circle`() {
+        DPadStyle.entries.forEach { style ->
+            assertEquals(style, DPadStyle.fromStored(style.name))
+        }
+        assertEquals(DPadStyle.CLASSIC_CIRCLE, DPadStyle.fromStored(null))
+        assertEquals(DPadStyle.CLASSIC_CIRCLE, DPadStyle.fromStored("BAD_STYLE"))
+    }
+
+    @Test
+    fun `quad corner buttons codec round trips swaps tints visibility and falls back safely`() {
+        val defaults = QuadCornerButton.defaults()
+        assertEquals(4, defaults.size)
+        assertEquals("CMD:BACK", defaults.first { it.slot == QuadCornerSlot.TOP_LEFT }.action)
+        assertEquals("CMD:HOME", defaults.first { it.slot == QuadCornerSlot.TOP_RIGHT }.action)
+        assertEquals("CMD:MUTE", defaults.first { it.slot == QuadCornerSlot.BOTTOM_LEFT }.action)
+        assertEquals(RemoteGridEngine.NAV_VOICE, defaults.first { it.slot == QuadCornerSlot.BOTTOM_RIGHT }.action)
+
+        val customized = defaults.map { corner ->
+            when (corner.slot) {
+                QuadCornerSlot.TOP_RIGHT -> corner.copy(
+                    label = "Netflix",
+                    action = "APP:com.netflix.ninja",
+                    iconKey = "movie",
+                    accentColorHex = "#E50914",
+                )
+                QuadCornerSlot.BOTTOM_RIGHT -> corner.copy(isVisible = false)
+                else -> corner
+            }
+        }
+        val decoded = QuadCornerCodec.decode(QuadCornerCodec.encode(customized))
+        assertEquals(4, decoded.size)
+        val topRight = decoded.first { it.slot == QuadCornerSlot.TOP_RIGHT }
+        assertEquals("Netflix", topRight.label)
+        assertEquals("APP:com.netflix.ninja", topRight.action)
+        assertEquals("movie", topRight.iconKey)
+        assertEquals("#E50914", topRight.accentColorHex)
+        assertFalse(decoded.first { it.slot == QuadCornerSlot.BOTTOM_RIGHT }.isVisible)
+
+        assertEquals(QuadCornerButton.defaults(), QuadCornerCodec.decode(""))
+        assertEquals(QuadCornerButton.defaults(), QuadCornerCodec.decode("not-json"))
+    }
+
+    @Test
+    fun `quad corner deduplicates and compacts bottom row without overlaps`() {
+        val classic = RemoteGridEngine.itemsForModel(RemoteScreenModel.CLASSIC_TV)
+        assertEquals(8, RemoteGridEngine.maxRowCount(classic))
+
+        val adjusted = RemoteGridEngine.adjustBottomControlsForDPadStyle(
+            items = classic,
+            dPadStyle = DPadStyle.QUAD_CORNER,
+            cornerButtons = QuadCornerButton.defaults(),
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(adjusted))
+        assertFalse(adjusted.any { it.action == "CMD:BACK" })
+        assertFalse(adjusted.any { it.action == "CMD:HOME" })
+        assertFalse(adjusted.any { it.action == "CMD:MUTE" })
+        assertFalse(adjusted.any { it.action == RemoteGridEngine.NAV_VOICE })
+        val play = adjusted.first { it.action == "CMD:PLAY_PAUSE" }
+        val vol = adjusted.first { it.action == RemoteGridEngine.NAV_VOL_ROCKER }
+        assertEquals(play.row, vol.row)
+        assertEquals(6, play.colSpan)
+        assertEquals(6, vol.colSpan)
+        assertEquals(7, RemoteGridEngine.maxRowCount(adjusted))
+
+        val unadjusted = RemoteGridEngine.adjustBottomControlsForDPadStyle(
+            items = classic,
+            dPadStyle = DPadStyle.CLASSIC_CIRCLE,
+            cornerButtons = QuadCornerButton.defaults(),
+        )
+        assertEquals(classic, unadjusted)
+    }
+
+    @Test
+    fun `cinema night model allocates comfortable 3-row dpad and stays overlap-free with quad corner`() {
+        val cinema = RemoteGridEngine.itemsForModel(RemoteScreenModel.CINEMA_NIGHT)
+        val dpad = cinema.first { it.action == RemoteGridEngine.NAV_DPAD }
+        assertTrue("Cinema Night D-Pad should have rowSpan >= 3 for arrow visibility", dpad.rowSpan >= 3)
+        val adjusted = RemoteGridEngine.adjustBottomControlsForDPadStyle(
+            items = cinema,
+            dPadStyle = DPadStyle.QUAD_CORNER,
+            cornerButtons = QuadCornerButton.defaults(),
+        )
+        assertFalse(RemoteGridEngine.hasAnyOverlap(adjusted))
+    }
+
+    @Test
+    fun `preferences store round trips model theme spacing custom background dpad style and schema v3 layout`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = JaasPreferencesStore(context)
+
+        store.setRemoteScreenModel(RemoteScreenModel.TILE_DASHBOARD)
+        store.setRemoteSurfaceTheme(RemoteSurfaceTheme.LIGHT_FROST)
+        store.setGridSpacing(GridSpacingPreset.TIGHT)
+        store.setCustomBackground(
+            CustomBackgroundConfig(
+                mode = RemoteBackgroundMode.CUSTOM_GRADIENT,
+                gradientStartHex = "#0EA5E9",
+                gradientEndHex = "#1E1B4B",
+                gradientDirection = GradientDirection.DIAGONAL,
+                overlayDim = 0.35f,
+                overlayIsLight = false,
+                buttonGlassOpacity = 0.72f,
+            ),
+        )
+        store.setDPadStyle(DPadStyle.QUAD_CORNER)
+        val corners = QuadCornerButton.defaults().map {
+            if (it.slot == QuadCornerSlot.TOP_LEFT) it.copy(label = "Menu", action = "CMD:MENU", iconKey = "menu")
+            else it
+        }
+        store.setQuadCornerButtons(corners)
+        val layout = RemoteGridEngine.itemsForModel(RemoteScreenModel.TILE_DASHBOARD)
+        store.saveRemoteCanvasLayout(layout)
+
+        val loadedSettings = store.settingsFlow.first()
+        val loadedLayout = store.remoteCanvasLayoutFlow.first()
+
+        assertEquals(RemoteScreenModel.TILE_DASHBOARD, loadedSettings.remoteScreenModel)
+        assertEquals(RemoteSurfaceTheme.LIGHT_FROST, loadedSettings.remoteSurfaceTheme)
+        assertEquals(GridSpacingPreset.TIGHT, loadedSettings.gridSpacing)
+        assertEquals(RemoteBackgroundMode.CUSTOM_GRADIENT, loadedSettings.customBackground.mode)
+        assertEquals(GradientDirection.DIAGONAL, loadedSettings.customBackground.gradientDirection)
+        assertEquals(0.35f, loadedSettings.customBackground.overlayDim, 0.01f)
+        assertEquals(0.72f, loadedSettings.customBackground.buttonGlassOpacity, 0.01f)
+        assertEquals(DPadStyle.QUAD_CORNER, loadedSettings.dPadStyle)
+        assertEquals("CMD:MENU", loadedSettings.quadCornerButtons.first { it.slot == QuadCornerSlot.TOP_LEFT }.action)
+        assertEquals(layout.size, loadedLayout.size)
+        assertFalse(RemoteGridEngine.hasAnyOverlap(loadedLayout))
+        assertFalse(loadedSettings.showMediaTab)
+        assertFalse(loadedSettings.showNumpadTab)
+
+        // Reset custom background clears cleanly back to THEME_DEFAULT
+        store.clearCustomBackground()
+        val afterClear = store.settingsFlow.first()
+        assertEquals(RemoteBackgroundMode.THEME_DEFAULT, afterClear.customBackground.mode)
+        assertNull(afterClear.customBackground.photoPath)
+
+        // CustomBackgroundCodec round trip check
+        val decodedBg = CustomBackgroundCodec.decode(
+            CustomBackgroundCodec.encode(
+                CustomBackgroundConfig(
+                    mode = RemoteBackgroundMode.CUSTOM_PHOTO,
+                    photoPath = "/tmp/custom_remote_bg.jpg",
+                    overlayDim = 0.9f, // clamped to 0.75f
+                    overlayIsLight = true,
+                    buttonGlassOpacity = 0.1f, // clamped to 0.35f
+                ),
+            ),
+        )
+        assertEquals(RemoteBackgroundMode.CUSTOM_PHOTO, decodedBg.mode)
+        assertEquals("/tmp/custom_remote_bg.jpg", decodedBg.photoPath)
+        assertEquals(0.75f, decodedBg.overlayDim, 0.001f)
+        assertTrue(decodedBg.overlayIsLight)
+        assertEquals(0.35f, decodedBg.buttonGlassOpacity, 0.001f)
+    }
+}

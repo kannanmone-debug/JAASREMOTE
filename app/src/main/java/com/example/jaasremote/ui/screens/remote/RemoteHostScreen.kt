@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +23,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -30,11 +31,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.RemoteCanvasItem
+import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteMode
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.DeviceSwitcherSheet
 import com.example.jaasremote.ui.components.PairingCodeDialog
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.LocalJaasColors
+import com.example.ui.theme.rememberResolvedRemotePalette
 
 @Composable
 fun RemoteHostScreen(
@@ -52,16 +59,67 @@ fun RemoteHostScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showSwitcher by remember { mutableStateOf(false) }
     var showPairingDialog by remember { mutableStateOf(false) }
+    var isFreeformEditMode by remember { mutableStateOf(false) }
+    var freeformSnapEnabled by remember { mutableStateOf(false) }
+    var showAddCanvasSheet by remember { mutableStateOf(false) }
+    var showModelsSheet by remember { mutableStateOf(false) }
+    var draftCanvasItems by remember { mutableStateOf<List<RemoteCanvasItem>>(emptyList()) }
 
     androidx.compose.runtime.LaunchedEffect(openKeyboardRequested) {
         if (openKeyboardRequested) {
+            isFreeformEditMode = false
             viewModel.setMode(RemoteMode.KEYBOARD)
             onOpenKeyboardConsumed()
         }
     }
 
+    val enterFreeformEdit: () -> Unit = {
+        viewModel.setMode(RemoteMode.REMOTE)
+        draftCanvasItems = uiState.canvasItems.ifEmpty {
+            RemoteGridEngine.itemsForModel(
+                model = uiState.settings.remoteScreenModel,
+                installedApps = uiState.allInstalledApps,
+                isGlassStyle = uiState.settings.uiStyle == UiStyle.LIQUID_GLASS,
+            )
+        }
+        isFreeformEditMode = true
+    }
+
+    val finishFreeformEdit: () -> Unit = {
+        viewModel.saveCanvasLayout(draftCanvasItems)
+        isFreeformEditMode = false
+        showAddCanvasSheet = false
+        showModelsSheet = false
+    }
+
+    val resetFreeformLayout: () -> Unit = {
+        viewModel.resetCanvasLayout()
+        draftCanvasItems = emptyList()
+        isFreeformEditMode = false
+        showAddCanvasSheet = false
+        showModelsSheet = false
+    }
+
+    val selectRemoteModel: (RemoteScreenModel) -> Unit = { model ->
+        val next = RemoteGridEngine.itemsForModel(
+            model = model,
+            installedApps = uiState.allInstalledApps,
+            isGlassStyle = uiState.settings.uiStyle == UiStyle.LIQUID_GLASS,
+        )
+        draftCanvasItems = next
+        viewModel.selectRemoteModel(model)
+    }
+
+    val selectRemoteTheme: (RemoteSurfaceTheme) -> Unit = { theme ->
+        viewModel.selectRemoteTheme(theme)
+    }
+
+    BackHandler(enabled = isFreeformEditMode) {
+        finishFreeformEdit()
+    }
+
     // Pressing system back from Keyboard/Touchpad/Media/Number Pad returns cleanly to main Remote.
-    BackHandler(enabled = uiState.activeMode != RemoteMode.REMOTE) {
+    BackHandler(enabled = !isFreeformEditMode && uiState.activeMode != RemoteMode.REMOTE) {
         viewModel.setMode(RemoteMode.REMOTE)
     }
 
@@ -112,127 +170,201 @@ fun RemoteHostScreen(
         }
     }
 
-    val colors = JaasTheme.colors
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = colors.surface,
-                    contentColor = colors.textPrimary,
-                    actionColor = colors.accent,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-        },
-    ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            Crossfade(
-                targetState = uiState.settings.uiStyle,
-                animationSpec = tween(260),
-                label = "ui_style_crossfade",
-            ) { style ->
-                when (style) {
-                    UiStyle.CLASSIC -> ClassicRemoteScreen(
-                        uiState = uiState,
-                        onCommand = viewModel::sendCommand,
-                        onKeyboardClick = viewModel::onKeyboardClicked,
-                        onVoiceClick = viewModel::onVoiceClicked,
-                        onSelectMode = viewModel::setMode,
-                        onSelectTransport = viewModel::selectTransport,
-                        onSelectKeyboardLayout = viewModel::selectKeyboardLayout,
-                        onSelectMouseMode = viewModel::selectMouseMode,
-                        onBluetoothKey = viewModel::sendBluetoothKeyboardKey,
-                        onMouseMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
-                        onMouseClick = viewModel::sendMouseClick,
-                        onMouseButtonHeld = viewModel::setMouseButtonHeld,
-                        onMouseScroll = viewModel::sendMouseScroll,
-                        onExecuteInputCustomButton = viewModel::executeInputCustomButton,
-                        onReleaseAllInputs = viewModel::releaseAllBluetoothInputs,
-                        onSendImeText = viewModel::sendImeText,
-                        onClearImeField = viewModel::clearImeField,
-                        onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
-                        onLaunchFavoriteApp = viewModel::launchFavoriteApp,
-                        onLaunchQuickShortcut = viewModel::launchQuickApp,
-                        onOpenAppsLibrary = onOpenApps,
-                        onCustomButtonAction = viewModel::executeCustomButton,
-                        onOpenLayoutEditor = onOpenLayoutEditor,
-                        onOpenCustomize = onOpenCustomize,
-                        onOpenInputStudio = onOpenInputStudio,
-                        onOpenSwitcher = { showSwitcher = true },
-                        onOpenSettings = onOpenSettings,
-                        onOpenSetup = onOpenSetup,
-                        onRetry = viewModel::retryConnection,
-                        onOpenPairing = { showPairingDialog = true },
-                    )
-                    UiStyle.LIQUID_GLASS -> LiquidGlassRemoteScreen(
-                        uiState = uiState,
-                        onCommand = viewModel::sendCommand,
-                        onKeyboardClick = viewModel::onKeyboardClicked,
-                        onVoiceClick = viewModel::onVoiceClicked,
-                        onSelectMode = viewModel::setMode,
-                        onSelectTransport = viewModel::selectTransport,
-                        onSelectKeyboardLayout = viewModel::selectKeyboardLayout,
-                        onSelectMouseMode = viewModel::selectMouseMode,
-                        onBluetoothKey = viewModel::sendBluetoothKeyboardKey,
-                        onMouseMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
-                        onMouseClick = viewModel::sendMouseClick,
-                        onMouseButtonHeld = viewModel::setMouseButtonHeld,
-                        onMouseScroll = viewModel::sendMouseScroll,
-                        onExecuteInputCustomButton = viewModel::executeInputCustomButton,
-                        onReleaseAllInputs = viewModel::releaseAllBluetoothInputs,
-                        onSendImeText = viewModel::sendImeText,
-                        onClearImeField = viewModel::clearImeField,
-                        onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
-                        onLaunchFavoriteApp = viewModel::launchFavoriteApp,
-                        onLaunchQuickShortcut = viewModel::launchQuickApp,
-                        onOpenAppsLibrary = onOpenApps,
-                        onCustomButtonAction = viewModel::executeCustomButton,
-                        onOpenLayoutEditor = onOpenLayoutEditor,
-                        onOpenCustomize = onOpenCustomize,
-                        onOpenInputStudio = onOpenInputStudio,
-                        onOpenSwitcher = { showSwitcher = true },
-                        onOpenSettings = onOpenSettings,
-                        onOpenSetup = onOpenSetup,
-                        onRetry = viewModel::retryConnection,
-                        onOpenPairing = { showPairingDialog = true },
-                    )
+    val resolvedPalette = rememberResolvedRemotePalette(
+        surfaceTheme = uiState.settings.remoteSurfaceTheme,
+        customBackground = uiState.settings.customBackground,
+        baseColors = JaasTheme.colors,
+    )
+
+    CompositionLocalProvider(LocalJaasColors provides resolvedPalette.extendedColors) {
+        MaterialTheme(
+            colorScheme = resolvedPalette.colorScheme,
+            typography = MaterialTheme.typography,
+            shapes = MaterialTheme.shapes,
+        ) {
+            val colors = JaasTheme.colors
+            Scaffold(
+                containerColor = colors.background,
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = colors.surface,
+                            contentColor = colors.textPrimary,
+                            actionColor = colors.accent,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                },
+            ) { _ ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Crossfade(
+                        targetState = uiState.settings.uiStyle,
+                        animationSpec = tween(260),
+                        label = "ui_style_crossfade",
+                    ) { style ->
+                        when (style) {
+                            UiStyle.CLASSIC -> ClassicRemoteScreen(
+                                uiState = uiState,
+                                resolvedPalette = resolvedPalette,
+                                onCommand = viewModel::sendCommand,
+                                onKeyboardClick = viewModel::onKeyboardClicked,
+                                onVoiceClick = viewModel::onVoiceClicked,
+                                onSelectMode = viewModel::setMode,
+                                onSelectTransport = viewModel::selectTransport,
+                                onSelectKeyboardLayout = viewModel::selectKeyboardLayout,
+                                onSelectMouseMode = viewModel::selectMouseMode,
+                                onBluetoothKey = viewModel::sendBluetoothKeyboardKey,
+                                onMouseMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
+                                onMouseClick = viewModel::sendMouseClick,
+                                onMouseButtonHeld = viewModel::setMouseButtonHeld,
+                                onMouseScroll = viewModel::sendMouseScroll,
+                                onExecuteInputCustomButton = viewModel::executeInputCustomButton,
+                                onReleaseAllInputs = viewModel::releaseAllBluetoothInputs,
+                                onSendImeText = viewModel::sendImeText,
+                                onClearImeField = viewModel::clearImeField,
+                                onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
+                                onLaunchFavoriteApp = viewModel::launchFavoriteApp,
+                                onLaunchQuickShortcut = viewModel::launchQuickApp,
+                                onOpenAppsLibrary = onOpenApps,
+                                onCustomButtonAction = viewModel::executeCustomButton,
+                                onOpenLayoutEditor = onOpenLayoutEditor,
+                                onOpenCustomize = onOpenCustomize,
+                                onOpenInputStudio = onOpenInputStudio,
+                                onOpenSwitcher = { showSwitcher = true },
+                                onOpenSettings = onOpenSettings,
+                                onOpenSetup = onOpenSetup,
+                                onRetry = viewModel::retryConnection,
+                                onConnectBluetooth = viewModel::connectBluetoothForMouse,
+                                onOpenPairing = { showPairingDialog = true },
+                                isFreeformEditMode = isFreeformEditMode,
+                                freeformSnapEnabled = freeformSnapEnabled,
+                                freeformItems = if (isFreeformEditMode) draftCanvasItems else uiState.canvasItems,
+                                showAddCanvasSheet = showAddCanvasSheet,
+                                showModelsSheet = showModelsSheet,
+                                onEnterFreeformEdit = enterFreeformEdit,
+                                onFinishFreeformEdit = finishFreeformEdit,
+                                onToggleFreeformSnap = { freeformSnapEnabled = !freeformSnapEnabled },
+                                onResetFreeformLayout = resetFreeformLayout,
+                                onOpenAddCanvasSheet = { showAddCanvasSheet = true },
+                                onDismissAddCanvasSheet = { showAddCanvasSheet = false },
+                                onOpenModelsSheet = { showModelsSheet = true },
+                                onDismissModelsSheet = { showModelsSheet = false },
+                                onSelectRemoteModel = selectRemoteModel,
+                                onSelectRemoteTheme = selectRemoteTheme,
+                                onSelectDPadStyle = viewModel::selectDPadStyle,
+                                onUpdateQuadCornerButtons = viewModel::updateQuadCornerButtons,
+                                gridSpacing = uiState.settings.gridSpacing,
+                                customBackground = uiState.settings.customBackground,
+                                onGridSpacingChange = viewModel::setGridSpacing,
+                                onCustomBackgroundChange = viewModel::setCustomBackground,
+                                onClearCustomBackground = viewModel::clearCustomBackground,
+                                onFreeformItemsChange = { updated ->
+                                    draftCanvasItems = updated
+                                    viewModel.saveCanvasLayout(updated)
+                                },
+                                onExecuteCanvasItem = { item -> viewModel.executeCanvasItem(item, onOpenApps) },
+                                onExecuteAction = { action, label -> viewModel.executeCanvasAction(action, label, onOpenApps) },
+                            )
+                            UiStyle.LIQUID_GLASS -> LiquidGlassRemoteScreen(
+                                uiState = uiState,
+                                resolvedPalette = resolvedPalette,
+                                onCommand = viewModel::sendCommand,
+                                onKeyboardClick = viewModel::onKeyboardClicked,
+                                onVoiceClick = viewModel::onVoiceClicked,
+                                onSelectMode = viewModel::setMode,
+                                onSelectTransport = viewModel::selectTransport,
+                                onSelectKeyboardLayout = viewModel::selectKeyboardLayout,
+                                onSelectMouseMode = viewModel::selectMouseMode,
+                                onBluetoothKey = viewModel::sendBluetoothKeyboardKey,
+                                onMouseMove = { dx, dy -> viewModel.sendMouseMove(dx, dy) },
+                                onMouseClick = viewModel::sendMouseClick,
+                                onMouseButtonHeld = viewModel::setMouseButtonHeld,
+                                onMouseScroll = viewModel::sendMouseScroll,
+                                onExecuteInputCustomButton = viewModel::executeInputCustomButton,
+                                onReleaseAllInputs = viewModel::releaseAllBluetoothInputs,
+                                onSendImeText = viewModel::sendImeText,
+                                onClearImeField = viewModel::clearImeField,
+                                onTouchpadSensitivityChange = viewModel::setTouchpadSensitivity,
+                                onLaunchFavoriteApp = viewModel::launchFavoriteApp,
+                                onLaunchQuickShortcut = viewModel::launchQuickApp,
+                                onOpenAppsLibrary = onOpenApps,
+                                onCustomButtonAction = viewModel::executeCustomButton,
+                                onOpenLayoutEditor = onOpenLayoutEditor,
+                                onOpenCustomize = onOpenCustomize,
+                                onOpenInputStudio = onOpenInputStudio,
+                                onOpenSwitcher = { showSwitcher = true },
+                                onOpenSettings = onOpenSettings,
+                                onOpenSetup = onOpenSetup,
+                                onRetry = viewModel::retryConnection,
+                                onConnectBluetooth = viewModel::connectBluetoothForMouse,
+                                onOpenPairing = { showPairingDialog = true },
+                                isFreeformEditMode = isFreeformEditMode,
+                                freeformSnapEnabled = freeformSnapEnabled,
+                                freeformItems = if (isFreeformEditMode) draftCanvasItems else uiState.canvasItems,
+                                showAddCanvasSheet = showAddCanvasSheet,
+                                showModelsSheet = showModelsSheet,
+                                onEnterFreeformEdit = enterFreeformEdit,
+                                onFinishFreeformEdit = finishFreeformEdit,
+                                onToggleFreeformSnap = { freeformSnapEnabled = !freeformSnapEnabled },
+                                onResetFreeformLayout = resetFreeformLayout,
+                                onOpenAddCanvasSheet = { showAddCanvasSheet = true },
+                                onDismissAddCanvasSheet = { showAddCanvasSheet = false },
+                                onOpenModelsSheet = { showModelsSheet = true },
+                                onDismissModelsSheet = { showModelsSheet = false },
+                                onSelectRemoteModel = selectRemoteModel,
+                                onSelectRemoteTheme = selectRemoteTheme,
+                                onSelectDPadStyle = viewModel::selectDPadStyle,
+                                onUpdateQuadCornerButtons = viewModel::updateQuadCornerButtons,
+                                gridSpacing = uiState.settings.gridSpacing,
+                                customBackground = uiState.settings.customBackground,
+                                onGridSpacingChange = viewModel::setGridSpacing,
+                                onCustomBackgroundChange = viewModel::setCustomBackground,
+                                onClearCustomBackground = viewModel::clearCustomBackground,
+                                onFreeformItemsChange = { updated ->
+                                    draftCanvasItems = updated
+                                    viewModel.saveCanvasLayout(updated)
+                                },
+                                onExecuteCanvasItem = { item -> viewModel.executeCanvasItem(item, onOpenApps) },
+                                onExecuteAction = { action, label -> viewModel.executeCanvasAction(action, label, onOpenApps) },
+                            )
+                        }
+                    }
                 }
             }
-        }
-    }
 
-    if (showSwitcher) {
-        DeviceSwitcherSheet(
-            devices = uiState.devices,
-            selectedDeviceId = uiState.selectedDevice?.id,
-            onSelectDevice = viewModel::selectDevice,
-            onAddNewTv = onOpenSetup,
-            onOpenSettings = onOpenSettings,
-            onDismiss = { showSwitcher = false },
-        )
-    }
+            if (showSwitcher) {
+                DeviceSwitcherSheet(
+                    devices = uiState.devices,
+                    selectedDeviceId = uiState.selectedDevice?.id,
+                    onSelectDevice = viewModel::selectDevice,
+                    onAddNewTv = onOpenSetup,
+                    onOpenSettings = onOpenSettings,
+                    onDismiss = { showSwitcher = false },
+                )
+            }
 
-    val pairingState = uiState.connectionState
-    if (showPairingDialog &&
-        (pairingState is ConnectionState.PairingRequired || pairingState is ConnectionState.PairingInProgress)
-    ) {
-        val deviceName = when (pairingState) {
-            is ConnectionState.PairingRequired -> pairingState.device.name
-            is ConnectionState.PairingInProgress -> pairingState.device.name
-            else -> uiState.selectedDevice?.name ?: "Android TV"
+            val pairingState = uiState.connectionState
+            if (showPairingDialog &&
+                (pairingState is ConnectionState.PairingRequired || pairingState is ConnectionState.PairingInProgress)
+            ) {
+                val deviceName = when (pairingState) {
+                    is ConnectionState.PairingRequired -> pairingState.device.name
+                    is ConnectionState.PairingInProgress -> pairingState.device.name
+                    else -> uiState.selectedDevice?.name ?: "Android TV"
+                }
+                PairingCodeDialog(
+                    deviceName = deviceName,
+                    isSubmitting = pairingState is ConnectionState.PairingInProgress,
+                    errorMessage = uiState.pairingError ?: (pairingState as? ConnectionState.PairingRequired)?.reason,
+                    onSubmit = viewModel::submitPairingCode,
+                    onDismiss = {
+                        showPairingDialog = false
+                        viewModel.cancelPairing()
+                    },
+                )
+            }
         }
-        PairingCodeDialog(
-            deviceName = deviceName,
-            isSubmitting = pairingState is ConnectionState.PairingInProgress,
-            errorMessage = uiState.pairingError ?: (pairingState as? ConnectionState.PairingRequired)?.reason,
-            onSubmit = viewModel::submitPairingCode,
-            onDismiss = {
-                showPairingDialog = false
-                viewModel.cancelPairing()
-            },
-        )
     }
 }

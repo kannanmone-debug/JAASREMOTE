@@ -1,0 +1,1182 @@
+package com.example.jaasremote.domain.model
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.min
+
+/** Six distinct button shapes selectable per-button or applied globally. */
+enum class RemoteCanvasShape(val label: String) {
+    CIRCLE("Round"),
+    OVAL("Oval"),
+    SQUARE("Square"),
+    ROUNDED_SQUARE("Rounded"),
+    PILL("Pill"),
+    SQUIRCLE("Squircle");
+
+    companion object {
+        fun fromStored(raw: String?): RemoteCanvasShape =
+            if (raw.isNullOrBlank()) ROUNDED_SQUARE
+            else runCatching { valueOf(raw) }.getOrDefault(ROUNDED_SQUARE)
+    }
+}
+
+/** Visual style options for grid Remote controls. */
+enum class RemoteCanvasAppearance(val label: String) {
+    SOLID("Solid"),
+    LIQUID_GLASS("Glass"),
+    OUTLINE("Outline"),
+    MINIMAL("Minimal"),
+}
+
+/** Label visibility options for grid Remote controls. */
+enum class RemoteCanvasLabelMode(val label: String) {
+    ICON_AND_TEXT("Both"),
+    ICON_ONLY("Icon"),
+    TEXT_ONLY("Text"),
+}
+
+/** Internal content & multi-slot rocker orientation. */
+enum class RemoteButtonOrientation(val label: String) {
+    HORIZONTAL("Horizontal"),
+    VERTICAL("Vertical");
+
+    companion object {
+        fun fromStored(raw: String?): RemoteButtonOrientation =
+            if (raw.isNullOrBlank()) HORIZONTAL
+            else runCatching { valueOf(raw) }.getOrDefault(HORIZONTAL)
+    }
+}
+
+/** Selectable spacing gap presets between remote controls. */
+enum class GridSpacingPreset(val label: String, val shortLabel: String, val dpValue: Float) {
+    TIGHT("Tight (2dp)", "Tight", 2f),
+    COMPACT("Compact (4dp)", "Compact", 4f),
+    NORMAL("Normal (8dp)", "Normal", 8f),
+    SPACIOUS("Spacious (12dp)", "Spacious", 12f);
+
+    companion object {
+        fun fromStored(raw: String?): GridSpacingPreset =
+            if (raw.isNullOrBlank()) NORMAL
+            else runCatching { valueOf(raw) }.getOrDefault(NORMAL)
+    }
+}
+
+/** Theme category grouping for clean visual browsing in Look / Themes picker. */
+enum class ThemeCategory(val label: String) {
+    DYNAMIC("Material You"),
+    LIGHT("Light"),
+    DARK("Dark"),
+    GRADIENT("Gradient"),
+}
+
+/** Six distinct built-in Remote Screen Models with live mini-preview cards. */
+enum class RemoteScreenModel(val displayName: String, val subtitle: String) {
+    CLASSIC_TV("Classic TV", "Balanced everyday remote"),
+    REAL_TV_REMOTE("Real TV Remote", "Physical rocker layout"),
+    APPLE_TV_TOUCH("Apple TV Touch", "Minimal swipe surface"),
+    ONE_HAND_MINI("One-Hand Mini", "Thumb-zone controls"),
+    TILE_DASHBOARD("Tile Dashboard", "Control-center grid"),
+    CINEMA_NIGHT("Cinema Night", "Playback & theater focus");
+
+    companion object {
+        fun fromStored(raw: String?): RemoteScreenModel =
+            if (raw.isNullOrBlank()) CLASSIC_TV
+            else runCatching { valueOf(raw) }.getOrDefault(CLASSIC_TV)
+    }
+}
+
+/**
+ * Balanced 13-theme collection usable with ANY Remote Screen Model:
+ * 2 Material You Dynamic + 4 Light + 3 Dark + 4 Gradient themes.
+ */
+enum class RemoteSurfaceTheme(
+    val displayName: String,
+    val shortName: String,
+    val category: ThemeCategory,
+    val bgHex: String,
+    val surfaceHex: String,
+    val buttonHex: String,
+    val borderHex: String,
+    val textHex: String,
+    val mutedTextHex: String,
+    val accentHex: String,
+    val isDark: Boolean,
+    val isDynamic: Boolean = false,
+    val gradientStartHex: String? = null,
+    val gradientMidHex: String? = null,
+    val gradientEndHex: String? = null,
+) {
+    // 1. Material You Dynamic (2)
+    DYNAMIC_LIGHT(
+        displayName = "Dynamic Light",
+        shortName = "Dyn Light",
+        category = ThemeCategory.DYNAMIC,
+        bgHex = "#F4F7FB",
+        surfaceHex = "#FFFFFF",
+        buttonHex = "#FFFFFF",
+        borderHex = "#CFD9EA",
+        textHex = "#141824",
+        mutedTextHex = "#5A657A",
+        accentHex = "#3B5BDB",
+        isDark = false,
+        isDynamic = true,
+    ),
+    DYNAMIC_DARK(
+        displayName = "Dynamic Dark",
+        shortName = "Dyn Dark",
+        category = ThemeCategory.DYNAMIC,
+        bgHex = "#0B0F17",
+        surfaceHex = "#141B29",
+        buttonHex = "#1B2436",
+        borderHex = "#2E3B54",
+        textHex = "#F4F7FC",
+        mutedTextHex = "#9AA8C2",
+        accentHex = "#60A5FA",
+        isDark = true,
+        isDynamic = true,
+    ),
+
+    // 2. Light Themes (4) — high-luminance airy surfaces (> 0.7)
+    LIGHT_FROST(
+        displayName = "Light Frost",
+        shortName = "Light",
+        category = ThemeCategory.LIGHT,
+        bgHex = "#F4F7FB",
+        surfaceHex = "#FFFFFF",
+        buttonHex = "#FFFFFF",
+        borderHex = "#CFD9EA",
+        textHex = "#111827",
+        mutedTextHex = "#4B5565",
+        accentHex = "#3B5BDB",
+        isDark = false,
+    ),
+    WARM_SAND(
+        displayName = "Warm Sand",
+        shortName = "Sand",
+        category = ThemeCategory.LIGHT,
+        bgHex = "#F5EFE6",
+        surfaceHex = "#FFFDF9",
+        buttonHex = "#FFFFFF",
+        borderHex = "#DED2BF",
+        textHex = "#292018",
+        mutedTextHex = "#6E5F4E",
+        accentHex = "#C26D2D",
+        isDark = false,
+    ),
+    MINT_BREEZE(
+        displayName = "Mint Breeze",
+        shortName = "Mint",
+        category = ThemeCategory.LIGHT,
+        bgHex = "#EEF7F4",
+        surfaceHex = "#FAFFFD",
+        buttonHex = "#FFFFFF",
+        borderHex = "#C6E2D8",
+        textHex = "#0F2922",
+        mutedTextHex = "#426B5F",
+        accentHex = "#0F9D76",
+        isDark = false,
+    ),
+    LAVENDER_MIST(
+        displayName = "Lavender Mist",
+        shortName = "Lavender",
+        category = ThemeCategory.LIGHT,
+        bgHex = "#F3F0FA",
+        surfaceHex = "#FCF9FF",
+        buttonHex = "#FFFFFF",
+        borderHex = "#D8CEEE",
+        textHex = "#1F1638",
+        mutedTextHex = "#5E5180",
+        accentHex = "#7C3AED",
+        isDark = false,
+    ),
+
+    // 3. Dark Themes (3)
+    MIDNIGHT_OLED(
+        displayName = "Midnight OLED",
+        shortName = "Midnight",
+        category = ThemeCategory.DARK,
+        bgHex = "#000000",
+        surfaceHex = "#080A0F",
+        buttonHex = "#12151D",
+        borderHex = "#242A38",
+        textHex = "#F8FAFC",
+        mutedTextHex = "#94A3B8",
+        accentHex = "#22D3EE",
+        isDark = true,
+    ),
+    SLATE_GLASS(
+        displayName = "Slate Glass",
+        shortName = "Slate",
+        category = ThemeCategory.DARK,
+        bgHex = "#0F172A",
+        surfaceHex = "#1A2338",
+        buttonHex = "#222E46",
+        borderHex = "#3B4B6B",
+        textHex = "#F1F5F9",
+        mutedTextHex = "#A0B0C8",
+        accentHex = "#60A5FA",
+        isDark = true,
+    ),
+    OCEAN_BLUE(
+        displayName = "Ocean Blue",
+        shortName = "Ocean",
+        category = ThemeCategory.DARK,
+        bgHex = "#081B33",
+        surfaceHex = "#0E2747",
+        buttonHex = "#15345C",
+        borderHex = "#29568A",
+        textHex = "#F0F9FF",
+        mutedTextHex = "#93C5FD",
+        accentHex = "#38BDF8",
+        isDark = true,
+    ),
+
+    // 4. Gradient Themes (4)
+    SUNRISE(
+        displayName = "Sunrise",
+        shortName = "Sunrise",
+        category = ThemeCategory.GRADIENT,
+        bgHex = "#FFE8D6",
+        surfaceHex = "#FFF8F3",
+        buttonHex = "#FFFFFF",
+        borderHex = "#EFC3B4",
+        textHex = "#2D1624",
+        mutedTextHex = "#6D4454",
+        accentHex = "#E05A47",
+        isDark = false,
+        gradientStartHex = "#FFD6BA",
+        gradientMidHex = "#FFEAA8",
+        gradientEndHex = "#E5D4FF",
+    ),
+    SKY_HORIZON(
+        displayName = "Sky Horizon",
+        shortName = "Horizon",
+        category = ThemeCategory.GRADIENT,
+        bgHex = "#E6F4FE",
+        surfaceHex = "#F7FCFF",
+        buttonHex = "#FFFFFF",
+        borderHex = "#BDDFF4",
+        textHex = "#0F2638",
+        mutedTextHex = "#466882",
+        accentHex = "#0284C7",
+        isDark = false,
+        gradientStartHex = "#CDE9FF",
+        gradientMidHex = "#E2F7FA",
+        gradientEndHex = "#D8F5E5",
+    ),
+    AURORA(
+        displayName = "Aurora",
+        shortName = "Aurora",
+        category = ThemeCategory.GRADIENT,
+        bgHex = "#0B2438",
+        surfaceHex = "#12294A",
+        buttonHex = "#1B355C",
+        borderHex = "#385B8E",
+        textHex = "#F0FDFA",
+        mutedTextHex = "#99E2DF",
+        accentHex = "#2DD4BF",
+        isDark = true,
+        gradientStartHex = "#0D4F5C",
+        gradientMidHex = "#1E2B6B",
+        gradientEndHex = "#3A1D6E",
+    ),
+    SUNSET_GLOW(
+        displayName = "Sunset Glow",
+        shortName = "Sunset",
+        category = ThemeCategory.GRADIENT,
+        bgHex = "#2B102E",
+        surfaceHex = "#24112B",
+        buttonHex = "#351A3E",
+        borderHex = "#68356E",
+        textHex = "#FFF1F5",
+        mutedTextHex = "#F5B5CA",
+        accentHex = "#FB7185",
+        isDark = true,
+        gradientStartHex = "#D94E5A",
+        gradientMidHex = "#8C226D",
+        gradientEndHex = "#120A24",
+    );
+
+    companion object {
+        fun fromStored(raw: String?): RemoteSurfaceTheme = when {
+            raw.isNullOrBlank() -> MIDNIGHT_OLED
+            raw == "EMERALD_DARK" -> MINT_BREEZE
+            else -> runCatching { valueOf(raw) }.getOrDefault(MIDNIGHT_OLED)
+        }
+    }
+}
+
+/** Custom background mode selectable right under Theme. */
+enum class RemoteBackgroundMode(val label: String) {
+    THEME_DEFAULT("Theme Default"),
+    CUSTOM_COLOR("Custom Color"),
+    CUSTOM_GRADIENT("Custom Gradient"),
+    CUSTOM_PHOTO("Photo");
+
+    companion object {
+        fun fromStored(raw: String?): RemoteBackgroundMode =
+            if (raw.isNullOrBlank()) THEME_DEFAULT
+            else runCatching { valueOf(raw) }.getOrDefault(THEME_DEFAULT)
+    }
+}
+
+enum class GradientDirection(val label: String) {
+    VERTICAL("Vertical"),
+    DIAGONAL("Diagonal");
+
+    companion object {
+        fun fromStored(raw: String?): GradientDirection =
+            if (raw.isNullOrBlank()) VERTICAL
+            else runCatching { valueOf(raw) }.getOrDefault(VERTICAL)
+    }
+}
+
+/** Persisted Custom Color / Gradient / Photo background settings. */
+data class CustomBackgroundConfig(
+    val mode: RemoteBackgroundMode = RemoteBackgroundMode.THEME_DEFAULT,
+    val colorHex: String = "#1E293B",
+    val gradientStartHex: String = "#3B82F6",
+    val gradientEndHex: String = "#7C3AED",
+    val gradientDirection: GradientDirection = GradientDirection.VERTICAL,
+    val photoPath: String? = null,
+    val overlayDim: Float = 0.25f,
+    val overlayIsLight: Boolean = false,
+    val buttonGlassOpacity: Float = 0.85f,
+) {
+    fun clamped(): CustomBackgroundConfig = copy(
+        overlayDim = overlayDim.coerceIn(0f, 0.75f),
+        buttonGlassOpacity = buttonGlassOpacity.coerceIn(0.35f, 1.0f),
+    )
+
+    companion object {
+        val COLOR_PRESETS: List<String> = listOf(
+            "#F8FAFC", "#F5EFE6", "#E2F2EE", "#EFE8FB",
+            "#000000", "#0F172A", "#081B33", "#1A2E26",
+            "#2B193D", "#3B1D1A",
+        )
+    }
+}
+
+object CustomBackgroundCodec {
+    fun encode(config: CustomBackgroundConfig): String {
+        val c = config.clamped()
+        return JSONObject().apply {
+            put("mode", c.mode.name)
+            put("colorHex", c.colorHex)
+            put("gradStart", c.gradientStartHex)
+            put("gradEnd", c.gradientEndHex)
+            put("gradDir", c.gradientDirection.name)
+            c.photoPath?.let { put("photoPath", it) }
+            put("overlayDim", c.overlayDim.toDouble())
+            put("overlayLight", c.overlayIsLight)
+            put("glassOpacity", c.buttonGlassOpacity.toDouble())
+        }.toString()
+    }
+
+    fun decode(raw: String?): CustomBackgroundConfig {
+        if (raw.isNullOrBlank()) return CustomBackgroundConfig()
+        return runCatching {
+            val obj = JSONObject(raw)
+            CustomBackgroundConfig(
+                mode = RemoteBackgroundMode.fromStored(obj.optString("mode")),
+                colorHex = obj.optString("colorHex", "#1E293B").ifBlank { "#1E293B" },
+                gradientStartHex = obj.optString("gradStart", "#3B82F6").ifBlank { "#3B82F6" },
+                gradientEndHex = obj.optString("gradEnd", "#7C3AED").ifBlank { "#7C3AED" },
+                gradientDirection = GradientDirection.fromStored(obj.optString("gradDir")),
+                photoPath = obj.optString("photoPath").takeIf { it.isNotBlank() },
+                overlayDim = obj.optDouble("overlayDim", 0.25).toFloat(),
+                overlayIsLight = obj.optBoolean("overlayLight", false),
+                buttonGlassOpacity = obj.optDouble("glassOpacity", 0.85).toFloat(),
+            ).clamped()
+        }.getOrDefault(CustomBackgroundConfig())
+    }
+}
+
+/** Four selectable D-Pad geometries shown in Customize -> Style and Remote Model switcher. */
+enum class DPadStyle(val displayName: String, val subtitle: String) {
+    CLASSIC_CIRCLE("Classic Circle", "Circular ring with OK center"),
+    QUAD_CORNER("Quad Corner", "Rounded frame + 4 corners"),
+    SQUIRCLE_TRACKPAD("Squircle Pad", "Soft swipe & tap pad"),
+    CROSS_PLUS("Cross Plus", "Ergonomic + directional pad");
+
+    companion object {
+        fun fromStored(raw: String?): DPadStyle =
+            if (raw.isNullOrBlank()) CLASSIC_CIRCLE
+            else runCatching { valueOf(raw) }.getOrDefault(CLASSIC_CIRCLE)
+    }
+}
+
+/** Fixed ergonomic positions around the Quad Corner D-Pad frame. */
+enum class QuadCornerSlot(
+    val displayName: String,
+    val defaultLabel: String,
+    val defaultAction: String,
+    val defaultIconKey: String,
+) {
+    TOP_LEFT("Top-Left", "Back", "CMD:BACK", "back"),
+    TOP_RIGHT("Top-Right", "Home", "CMD:HOME", "home"),
+    BOTTOM_LEFT("Bottom-Left", "Mute", "CMD:MUTE", "mute"),
+    BOTTOM_RIGHT("Bottom-Right", "Mic", "NAV:VOICE", "mic"),
+}
+
+/** Independent persisted customization for each of the 4 Quad Corner D-Pad buttons. */
+data class QuadCornerButton(
+    val slot: QuadCornerSlot,
+    val label: String = slot.defaultLabel,
+    val action: String = slot.defaultAction,
+    val iconKey: String = slot.defaultIconKey,
+    val accentColorHex: String? = null,
+    val isVisible: Boolean = true,
+) {
+    companion object {
+        fun defaults(): List<QuadCornerButton> = QuadCornerSlot.entries.map { QuadCornerButton(slot = it) }
+    }
+}
+
+/** Codec for persisting the 4 Quad Corner buttons strictly in JaasPreferencesStore. */
+object QuadCornerCodec {
+    fun encode(corners: List<QuadCornerButton>): String {
+        val normalized = normalize(corners)
+        val arr = JSONArray()
+        normalized.forEach { corner ->
+            arr.put(
+                JSONObject().apply {
+                    put("slot", corner.slot.name)
+                    put("label", corner.label)
+                    put("action", corner.action)
+                    put("iconKey", corner.iconKey)
+                    corner.accentColorHex?.let { put("accentColor", it) }
+                    put("visible", corner.isVisible)
+                },
+            )
+        }
+        return arr.toString()
+    }
+
+    fun decode(raw: String?): List<QuadCornerButton> {
+        if (raw.isNullOrBlank()) return QuadCornerButton.defaults()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val bySlot = mutableMapOf<QuadCornerSlot, QuadCornerButton>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val slot = runCatching { QuadCornerSlot.valueOf(obj.optString("slot")) }.getOrNull() ?: continue
+                val action = obj.optString("action").takeIf { it.isNotBlank() } ?: slot.defaultAction
+                val label = obj.optString("label").takeIf { it.isNotBlank() } ?: slot.defaultLabel
+                val iconKey = obj.optString("iconKey").takeIf { it.isNotBlank() } ?: slot.defaultIconKey
+                bySlot[slot] = QuadCornerButton(
+                    slot = slot,
+                    label = label,
+                    action = action,
+                    iconKey = iconKey,
+                    accentColorHex = obj.optString("accentColor").takeIf { it.isNotBlank() },
+                    isVisible = obj.optBoolean("visible", true),
+                )
+            }
+            QuadCornerSlot.entries.map { bySlot[it] ?: QuadCornerButton(slot = it) }
+        }.getOrDefault(QuadCornerButton.defaults())
+    }
+
+    fun normalize(corners: List<QuadCornerButton>): List<QuadCornerButton> {
+        val bySlot = corners.associateBy { it.slot }
+        return QuadCornerSlot.entries.map { bySlot[it] ?: QuadCornerButton(slot = it) }
+    }
+}
+
+/**
+ * Collision-free 12-subcolumn integer grid item.
+ * (`1x1` = 3 subcols, `1/3` = 4, `2x1` = 6, `4x1` = 12, `slim` = 2)
+ * Invariant: no two visible items occupy the same `(row, col)` subcell.
+ * Persisted as schema v3 JSON strictly in `JaasPreferencesStore` (DataStore).
+ */
+data class RemoteCanvasItem(
+    val id: String,
+    val label: String,
+    /** Prefix format: `CMD:<RemoteCommand>`, `NAV:<Target>`, `MACRO:<id>`, or `APP:<packageName>`. */
+    val action: String,
+    val iconKey: String,
+    val row: Int,
+    val col: Int,
+    val colSpan: Int = 3,
+    val rowSpan: Int = 1,
+    val heightDp: Float = RemoteGridEngine.BASE_ROW_DP,
+    val widthScale: Float = 1.0f,
+    val overallScale: Float = 1.0f,
+    val orientation: RemoteButtonOrientation = RemoteButtonOrientation.HORIZONTAL,
+    val rotationDeg: Int = 0,
+    val shape: RemoteCanvasShape = RemoteCanvasShape.ROUNDED_SQUARE,
+    val appearance: RemoteCanvasAppearance = RemoteCanvasAppearance.SOLID,
+    val labelMode: RemoteCanvasLabelMode = RemoteCanvasLabelMode.ICON_AND_TEXT,
+    val iconColorHex: String? = null,
+    val textColorHex: String? = null,
+    val accentColorHex: String? = null,
+    val cornerRadiusDp: Float = 14f,
+    val opacity: Float = 1.0f,
+    val isHidden: Boolean = false,
+    val isBuiltIn: Boolean = true,
+)
+
+/**
+ * Pure 12-subcolumn grid layout engine guaranteeing zero overlaps across moves, swaps,
+ * resizes, custom scaling, and all 6 built-in Remote Screen Models.
+ */
+object RemoteGridEngine {
+    const val GRID_COLUMNS = 12
+    const val MIN_COL_SPAN = 2
+    const val LEGACY_V2_SCHEMA = 2
+    const val SCHEMA_VERSION = 3
+
+    const val BASE_ROW_DP = 52f
+    const val COMPACT_ROW_DP = 44f
+    const val TALL_ROW_DP = 68f
+    const val MIN_BUTTON_HEIGHT_DP = 36f
+    const val MAX_BUTTON_HEIGHT_DP = 120f
+    const val DEFAULT_DPAD_HEIGHT_DP = 208f
+    const val MIN_DPAD_HEIGHT_DP = 160f
+    const val MAX_DPAD_HEIGHT_DP = 300f
+
+    const val MIN_WIDTH_SCALE = 0.55f
+    const val MAX_WIDTH_SCALE = 1.60f
+    const val MIN_OVERALL_SCALE = 0.60f
+    const val MAX_OVERALL_SCALE = 1.60f
+
+    const val GRID_GAP_DP = 8f
+    const val MIN_CORNER_DP = 0f
+    const val MAX_CORNER_DP = 32f
+    const val MIN_OPACITY = 0.35f
+    const val MAX_OPACITY = 1.0f
+
+    const val MIN_ICON_DP = 14f
+    const val MAX_ICON_DP = 38f
+    const val MIN_FONT_SP = 10f
+    const val MAX_FONT_SP = 20f
+
+    const val ACTION_CMD_PREFIX = "CMD:"
+    const val ACTION_NAV_PREFIX = "NAV:"
+    const val ACTION_MACRO_PREFIX = "MACRO:"
+    const val ACTION_APP_PREFIX = "APP:"
+
+    const val NAV_DPAD = "NAV:DPAD"
+    const val NAV_TRACKPAD = "NAV:TRACKPAD"
+    const val NAV_VOL_ROCKER = "NAV:VOL_ROCKER"
+    const val NAV_VOL_ROCKER_VERT = "NAV:VOL_ROCKER_VERT"
+    const val NAV_CH_ROCKER = "NAV:CH_ROCKER"
+    const val NAV_CH_ROCKER_VERT = "NAV:CH_ROCKER_VERT"
+    const val NAV_KEYBOARD = "NAV:KEYBOARD"
+    const val NAV_APPS = "NAV:APPS"
+    const val NAV_TOUCHPAD = "NAV:TOUCHPAD"
+    const val NAV_MEDIA = "NAV:MEDIA"
+    const val NAV_NUMPAD = "NAV:NUMPAD"
+    const val NAV_VOICE = "NAV:VOICE"
+
+    data class Cell(val row: Int, val col: Int)
+
+    fun isDpadOrPad(item: RemoteCanvasItem): Boolean =
+        item.action == NAV_DPAD || item.action == NAV_TRACKPAD
+
+    fun normalizeRotation(deg: Int): Int {
+        val m = ((deg % 360) + 360) % 360
+        return when {
+            m < 45 || m >= 315 -> 0
+            m < 135 -> 90
+            m < 225 -> 180
+            else -> 270
+        }
+    }
+
+    /** Proportional icon size (`14.dp`–`38.dp`) driven by rendered width/height and overallScale. */
+    fun computeProportionalIconDp(
+        renderedWidthDp: Float,
+        renderedHeightDp: Float,
+        overallScale: Float = 1f,
+    ): Float {
+        val wRatio = (renderedWidthDp / 80f).coerceIn(0.68f, 1.85f)
+        val hRatio = (renderedHeightDp / BASE_ROW_DP).coerceIn(0.72f, 2.0f)
+        val factor = min(wRatio, hRatio) * overallScale.coerceIn(MIN_OVERALL_SCALE, MAX_OVERALL_SCALE)
+        return (19f * factor).coerceIn(MIN_ICON_DP, MAX_ICON_DP)
+    }
+
+    /** Proportional label font size (`10.sp`–`20.sp`) driven by rendered width/height and overallScale. */
+    fun computeProportionalFontSp(
+        renderedWidthDp: Float,
+        renderedHeightDp: Float,
+        overallScale: Float = 1f,
+    ): Float {
+        val wRatio = (renderedWidthDp / 84f).coerceIn(0.75f, 1.75f)
+        val hRatio = (renderedHeightDp / BASE_ROW_DP).coerceIn(0.80f, 1.90f)
+        val factor = min(wRatio, hRatio) * overallScale.coerceIn(MIN_OVERALL_SCALE, MAX_OVERALL_SCALE)
+        return (12f * factor).coerceIn(MIN_FONT_SP, MAX_FONT_SP)
+    }
+
+    fun clampItem(item: RemoteCanvasItem): RemoteCanvasItem {
+        val dpadLike = isDpadOrPad(item)
+        val cs = item.colSpan.coerceIn(MIN_COL_SPAN, GRID_COLUMNS)
+        val rs = item.rowSpan.coerceIn(1, 4)
+        val c = item.col.coerceIn(0, GRID_COLUMNS - cs)
+        val r = item.row.coerceAtLeast(0)
+        val rawH = if (dpadLike && item.heightDp < MIN_DPAD_HEIGHT_DP) {
+            (rs * BASE_ROW_DP).coerceIn(MIN_DPAD_HEIGHT_DP, MAX_DPAD_HEIGHT_DP)
+        } else {
+            item.heightDp
+        }
+        val clampedH = if (dpadLike) {
+            rawH.coerceIn(MIN_DPAD_HEIGHT_DP, MAX_DPAD_HEIGHT_DP)
+        } else {
+            rawH.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+        }
+        return item.copy(
+            row = r,
+            col = c,
+            colSpan = cs,
+            rowSpan = rs,
+            heightDp = clampedH,
+            widthScale = item.widthScale.coerceIn(MIN_WIDTH_SCALE, MAX_WIDTH_SCALE),
+            overallScale = item.overallScale.coerceIn(MIN_OVERALL_SCALE, MAX_OVERALL_SCALE),
+            rotationDeg = normalizeRotation(item.rotationDeg),
+            cornerRadiusDp = item.cornerRadiusDp.coerceIn(MIN_CORNER_DP, MAX_CORNER_DP),
+            opacity = item.opacity.coerceIn(MIN_OPACITY, MAX_OPACITY),
+        )
+    }
+
+    /** Returns every integer subcell `(row, col)` covered by [item]. */
+    fun occupiedCells(item: RemoteCanvasItem): Set<Cell> = buildSet {
+        for (r in item.row until item.row + item.rowSpan) {
+            for (c in item.col until item.col + item.colSpan) {
+                add(Cell(r, c))
+            }
+        }
+    }
+
+    fun overlaps(a: RemoteCanvasItem, b: RemoteCanvasItem): Boolean {
+        val aRowEnd = a.row + a.rowSpan
+        val bRowEnd = b.row + b.rowSpan
+        val aColEnd = a.col + a.colSpan
+        val bColEnd = b.col + b.colSpan
+        return a.row < bRowEnd && b.row < aRowEnd && a.col < bColEnd && b.col < aColEnd
+    }
+
+    /** True if no two visible items overlap any `(row, col)` subcell and all stay within 0..11 columns. */
+    fun hasAnyOverlap(items: List<RemoteCanvasItem>): Boolean {
+        val seen = mutableSetOf<Cell>()
+        for (item in items) {
+            if (item.isHidden) continue
+            if (item.row < 0 || item.col < 0 || item.colSpan < 1 || item.col + item.colSpan > GRID_COLUMNS) {
+                return true
+            }
+            for (cell in occupiedCells(item)) {
+                if (!seen.add(cell)) return true
+            }
+        }
+        return false
+    }
+
+    fun maxRowCount(items: List<RemoteCanvasItem>): Int =
+        items.filterNot { it.isHidden }.maxOfOrNull { it.row + it.rowSpan } ?: 0
+
+    /** Finds the first empty rectangle of size `(colSpan, rowSpan)` scanning top-to-bottom, left-to-right. */
+    fun firstEmptySpot(
+        items: List<RemoteCanvasItem>,
+        colSpan: Int,
+        rowSpan: Int,
+        startRow: Int = 0,
+        excludeIds: Set<String> = emptySet(),
+    ): Cell {
+        val cs = colSpan.coerceIn(MIN_COL_SPAN, GRID_COLUMNS)
+        val rs = rowSpan.coerceIn(1, 4)
+        val occupied = mutableSetOf<Cell>()
+        items.forEach { if (!it.isHidden && it.id !in excludeIds) occupied += occupiedCells(it) }
+        var r = startRow.coerceAtLeast(0)
+        while (r < 200) {
+            for (c in 0..GRID_COLUMNS - cs) {
+                var free = true
+                for (dr in 0 until rs) {
+                    for (dc in 0 until cs) {
+                        if (Cell(r + dr, c + dc) in occupied) {
+                            free = false
+                            break
+                        }
+                    }
+                    if (!free) break
+                }
+                if (free) return Cell(r, c)
+            }
+            r++
+        }
+        return Cell(maxRowCount(items), 0)
+    }
+
+    /**
+     * Moves [itemId] to `(targetRow, targetCol)`:
+     * - If target rectangle is empty: moves ONLY that button.
+     * - If target hits exactly one occupied item AND swapping positions leaves zero overlaps: swaps them cleanly.
+     * - Otherwise leaves the grid unchanged (preserving the strict non-overlap invariant!).
+     */
+    fun moveOrSwap(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        targetRow: Int,
+        targetCol: Int,
+    ): List<RemoteCanvasItem> {
+        val idx = items.indexOfFirst { it.id == itemId }
+        if (idx < 0) return items
+        val moving = items[idx]
+        val clampedCol = targetCol.coerceIn(0, GRID_COLUMNS - moving.colSpan)
+        val clampedRow = targetRow.coerceAtLeast(0)
+        if (moving.row == clampedRow && moving.col == clampedCol) return items
+
+        val candidate = moving.copy(row = clampedRow, col = clampedCol)
+        val collisions = items.filter { !it.isHidden && it.id != moving.id && overlaps(candidate, it) }
+
+        if (collisions.isEmpty()) {
+            return items.map { if (it.id == moving.id) candidate else it }
+        }
+
+        if (collisions.size == 1) {
+            val other = collisions[0]
+            val swappedMoving = moving.copy(
+                row = other.row.coerceAtLeast(0),
+                col = other.col.coerceIn(0, GRID_COLUMNS - moving.colSpan),
+            )
+            val swappedOther = other.copy(
+                row = moving.row.coerceAtLeast(0),
+                col = moving.col.coerceIn(0, GRID_COLUMNS - other.colSpan),
+            )
+            val next = items.map {
+                when (it.id) {
+                    moving.id -> swappedMoving
+                    other.id -> swappedOther
+                    else -> it
+                }
+            }
+            if (!hasAnyOverlap(next)) return next
+        }
+
+        return items
+    }
+
+    /** Nudges an item by `(dRow, dCol)` subcells while preserving the strict non-overlap invariant. */
+    fun nudge(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        dRow: Int,
+        dCol: Int,
+    ): List<RemoteCanvasItem> {
+        val moving = items.firstOrNull { it.id == itemId } ?: return items
+        val nextRow = (moving.row + dRow).coerceAtLeast(0)
+        val nextCol = (moving.col + dCol).coerceIn(0, GRID_COLUMNS - moving.colSpan)
+        return moveOrSwap(items, itemId, nextRow, nextCol)
+    }
+
+    /**
+     * Resizes [itemId] to `(newColSpan, newRowSpan)` cleanly on the 12-subcolumn grid.
+     * Refuses overlap by clamping col inward or relocating to the nearest empty spot if needed.
+     */
+    fun resizeItem(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        newColSpan: Int,
+        newRowSpan: Int,
+    ): List<RemoteCanvasItem> {
+        val moving = items.firstOrNull { it.id == itemId } ?: return items
+        val cs = newColSpan.coerceIn(MIN_COL_SPAN, GRID_COLUMNS)
+        val rs = newRowSpan.coerceIn(1, 4)
+        val fitCol = moving.col.coerceIn(0, GRID_COLUMNS - cs)
+        val candidate = clampItem(moving.copy(col = fitCol, colSpan = cs, rowSpan = rs))
+        val collides = items.any { !it.isHidden && it.id != moving.id && overlaps(candidate, it) }
+        val resolved = if (!collides) {
+            candidate
+        } else {
+            val spot = firstEmptySpot(items, cs, rs, startRow = moving.row, excludeIds = setOf(moving.id))
+            candidate.copy(row = spot.row, col = spot.col)
+        }
+        return items.map { if (it.id == moving.id) resolved else it }
+    }
+
+    /** Updates custom widthScale / heightDp / overallScale with strict clamping. */
+    fun updateItemDimensions(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        widthScale: Float? = null,
+        heightDp: Float? = null,
+        overallScale: Float? = null,
+    ): List<RemoteCanvasItem> = items.map { item ->
+        if (item.id != itemId) item
+        else clampItem(
+            item.copy(
+                widthScale = widthScale ?: item.widthScale,
+                heightDp = heightDp ?: item.heightDp,
+                overallScale = overallScale ?: item.overallScale,
+            ),
+        )
+    }
+
+    /** Guarantees zero overlaps across any list (used on decode / unhide / add). */
+    fun resolveNonOverlapping(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> {
+        val placed = mutableListOf<RemoteCanvasItem>()
+        for (raw in items) {
+            val item = clampItem(raw)
+            if (item.isHidden) {
+                placed += item
+                continue
+            }
+            val collides = placed.any { !it.isHidden && overlaps(item, it) }
+            if (!collides) {
+                placed += item
+            } else {
+                val spot = firstEmptySpot(placed, item.colSpan, item.rowSpan, startRow = item.row)
+                placed += item.copy(row = spot.row, col = spot.col)
+            }
+        }
+        return placed
+    }
+
+    /** Computes per-row pixel/dp heights so custom tall buttons or D-Pads never clip or overlap lower rows. */
+    fun computeRowHeightsDp(items: List<RemoteCanvasItem>, gapDp: Float): List<Float> {
+        val totalRows = maxRowCount(items).coerceAtLeast(1)
+        val rowHeights = MutableList(totalRows) { BASE_ROW_DP }
+        val visible = items.filterNot { it.isHidden }
+
+        visible.filter { it.rowSpan == 1 && !isDpadOrPad(it) }.forEach { item ->
+            val scaledH = (item.heightDp * item.overallScale).coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+            if (item.row in 0 until totalRows) {
+                rowHeights[item.row] = maxOf(rowHeights[item.row], scaledH)
+            }
+        }
+
+        visible.filter { it.rowSpan > 1 || isDpadOrPad(it) }.forEach { item ->
+            val rStart = item.row.coerceIn(0, totalRows - 1)
+            val rEnd = (item.row + item.rowSpan - 1).coerceIn(rStart, totalRows - 1)
+            val spanRows = rEnd - rStart + 1
+            val currentSpanH = (rStart..rEnd).sumOf { rowHeights[it].toDouble() }.toFloat() +
+                (spanRows - 1).coerceAtLeast(0) * gapDp
+            val desiredH = if (isDpadOrPad(item)) {
+                (item.heightDp * item.overallScale).coerceIn(MIN_DPAD_HEIGHT_DP, MAX_DPAD_HEIGHT_DP)
+            } else {
+                (item.heightDp * item.overallScale).coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 2)
+            }
+            if (desiredH > currentSpanH) {
+                val extraPerRow = (desiredH - currentSpanH) / spanRows.toFloat()
+                for (r in rStart..rEnd) {
+                    rowHeights[r] += extraPerRow
+                }
+            }
+        }
+        return rowHeights
+    }
+
+    data class AddableShortcut(
+        val id: String,
+        val label: String,
+        val action: String,
+        val iconKey: String,
+        val defaultColSpan: Int = 3,
+        val defaultRowSpan: Int = 1,
+        val defaultShape: RemoteCanvasShape = RemoteCanvasShape.ROUNDED_SQUARE,
+        val defaultAccentHex: String? = null,
+    )
+
+    val ADDABLE_BUILT_INS: List<AddableShortcut> = listOf(
+        AddableShortcut("back", "Back", "CMD:BACK", "back", 3, 1),
+        AddableShortcut("home", "Home", "CMD:HOME", "home", 3, 1),
+        AddableShortcut("mic", "Mic", NAV_VOICE, "mic", 3, 1, RemoteCanvasShape.PILL),
+        AddableShortcut("mute", "Mute", "CMD:MUTE", "mute", 3, 1),
+        AddableShortcut("menu", "Menu", "CMD:MENU", "menu", 3, 1),
+        AddableShortcut("info", "Info", "CMD:MENU", "info", 3, 1),
+        AddableShortcut("captions", "Captions", "CMD:MENU", "menu", 6, 1),
+        AddableShortcut("power", "Power", "CMD:POWER", "power", 3, 1, RemoteCanvasShape.CIRCLE, "#EF4444"),
+        AddableShortcut("play_pause", "Play/Pause", "CMD:PLAY_PAUSE", "play_pause", 6, 1),
+        AddableShortcut("rewind", "Rew 10s", "CMD:MEDIA_REWIND", "rewind", 3, 1),
+        AddableShortcut("ff", "FF 10s", "CMD:MEDIA_FAST_FORWARD", "ff", 3, 1),
+        AddableShortcut("prev", "Prev", "CMD:MEDIA_PREVIOUS", "prev", 3, 1),
+        AddableShortcut("next", "Next", "CMD:MEDIA_NEXT", "next", 3, 1),
+        AddableShortcut("vol_up", "Vol +", "CMD:VOLUME_UP", "vol_up", 3, 1),
+        AddableShortcut("vol_down", "Vol −", "CMD:VOLUME_DOWN", "vol_down", 3, 1),
+        AddableShortcut("ch_up", "Channel +", "CMD:UP", "ch_rocker", 3, 1),
+        AddableShortcut("ch_down", "Channel −", "CMD:DOWN", "ch_rocker", 3, 1),
+        AddableShortcut("vol_rocker", "Vol −/+", NAV_VOL_ROCKER, "vol_rocker", 6, 1, RemoteCanvasShape.PILL),
+        AddableShortcut("ch_rocker", "Ch −/+", NAV_CH_ROCKER, "ch_rocker", 6, 1, RemoteCanvasShape.PILL),
+        AddableShortcut("keyboard", "Keyboard", NAV_KEYBOARD, "keyboard", 6, 1),
+        AddableShortcut("apps", "All Apps", NAV_APPS, "apps", 6, 1),
+        AddableShortcut("touchpad", "Touchpad", NAV_TOUCHPAD, "mouse", 6, 1),
+        AddableShortcut("media", "Media", NAV_MEDIA, "media", 6, 1),
+        AddableShortcut("numpad", "Numpad", NAV_NUMPAD, "numpad", 6, 1),
+        AddableShortcut("dpad", "D-Pad", NAV_DPAD, "dpad", 12, 4, RemoteCanvasShape.CIRCLE),
+        AddableShortcut("trackpad", "Trackpad", NAV_TRACKPAD, "dpad", 9, 3, RemoteCanvasShape.ROUNDED_SQUARE),
+        AddableShortcut("tv_settings", "TV Settings", "APP:com.android.tv.settings", "settings", 6, 1, defaultAccentHex = "#64748B"),
+        AddableShortcut("input_source", "Input", "APP:com.android.tv.settings", "settings", 6, 1, defaultAccentHex = "#64748B"),
+        AddableShortcut("youtube", "YouTube", "APP:com.google.android.youtube.tv", "play", 6, 1, defaultAccentHex = "#EF4444"),
+        AddableShortcut("netflix", "Netflix", "APP:com.netflix.ninja", "movie", 6, 1, defaultAccentHex = "#E50914"),
+        AddableShortcut("prime", "Prime Video", "APP:com.amazon.amazonvideo.livingroom", "movie", 6, 1, defaultAccentHex = "#00A8E1"),
+        AddableShortcut("hotstar", "JioHotstar", "APP:in.startv.hotstar", "app", 6, 1, defaultAccentHex = "#2563EB"),
+    )
+
+    val COLOR_SWATCHES: List<Pair<String, String>> = listOf(
+        "Auto" to "",
+        "Cyan" to "#22D3EE",
+        "Blue" to "#3B82F6",
+        "Indigo" to "#6366F1",
+        "Purple" to "#8B5CF6",
+        "Red" to "#EF4444",
+        "Amber" to "#F59E0B",
+        "Emerald" to "#10B981",
+        "White" to "#F8FAFC",
+        "Slate" to "#64748B",
+    )
+
+    /** Builds a clean, strictly non-overlapping 12-subcolumn layout for any of the 6 Remote Screen Models. */
+    fun itemsForModel(
+        model: RemoteScreenModel,
+        installedApps: List<TvAppItem> = emptyList(),
+        isGlassStyle: Boolean = false,
+    ): List<RemoteCanvasItem> {
+        val appearance = if (isGlassStyle) RemoteCanvasAppearance.LIQUID_GLASS else RemoteCanvasAppearance.SOLID
+        val hotstar = QuickTvAppShortcut.resolveHotstarPackage(installedApps)
+        val hotstarPkg = hotstar?.packageName ?: QuickTvAppShortcut.HOTSTAR.packageName
+        val hotstarLabel = hotstar?.effectiveLabel?.takeIf { it.isNotBlank() } ?: "Hotstar"
+
+        val raw = when (model) {
+            RemoteScreenModel.CLASSIC_TV -> listOf(
+                RemoteCanvasItem("kb", "Keyboard", NAV_KEYBOARD, "keyboard", row = 0, col = 0, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("apps", "TV Apps", NAV_APPS, "apps", row = 0, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 1, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 1, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#E50914"),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 12, rowSpan = 4, heightDp = 224f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 6, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 6, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mic", "Mic", NAV_VOICE, "mic", row = 6, col = 9, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 7, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play", "CMD:PLAY_PAUSE", "play_pause", row = 7, col = 3, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol", "Vol −/+", NAV_VOL_ROCKER, "vol_rocker", row = 7, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+            )
+
+            RemoteScreenModel.REAL_TV_REMOTE -> listOf(
+                RemoteCanvasItem("pwr", "Power", "CMD:POWER", "power", row = 0, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("inp", "Input", "APP:com.android.tv.settings", "settings", row = 0, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 0, col = 9, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 1, col = 0, colSpan = 12, rowSpan = 3, heightDp = 188f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol_v", "Vol", NAV_VOL_ROCKER_VERT, "vol_rocker", row = 4, col = 0, colSpan = 3, rowSpan = 2, orientation = RemoteButtonOrientation.VERTICAL, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 4, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 5, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("ch_v", "Ch", NAV_CH_ROCKER_VERT, "ch_rocker", row = 4, col = 9, colSpan = 3, rowSpan = 2, orientation = RemoteButtonOrientation.VERTICAL, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("rew", "Rew", "CMD:MEDIA_REWIND", "rewind", row = 6, col = 0, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play", "CMD:PLAY_PAUSE", "play_pause", row = 6, col = 3, colSpan = 6, appearance = appearance),
+                RemoteCanvasItem("ff", "FF", "CMD:MEDIA_FAST_FORWARD", "ff", row = 6, col = 9, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 7, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 7, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#E50914"),
+            )
+
+            RemoteScreenModel.APPLE_TV_TOUCH -> listOf(
+                RemoteCanvasItem("pad", "Touchpad", NAV_TRACKPAD, "dpad", row = 0, col = 0, colSpan = 9, rowSpan = 4, heightDp = 224f, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.SQUIRCLE, cornerRadiusDp = 28f, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol_v", "Vol", NAV_VOL_ROCKER_VERT, "vol_rocker", row = 0, col = 9, colSpan = 3, rowSpan = 4, orientation = RemoteButtonOrientation.VERTICAL, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.PILL, cornerRadiusDp = 32f),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 4, col = 0, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("home", "TV Home", "CMD:HOME", "home", row = 4, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("mic", "Mic", NAV_VOICE, "mic", row = 5, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 5, col = 3, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play/Pause", "CMD:PLAY_PAUSE", "play_pause", row = 5, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+            )
+
+            RemoteScreenModel.ONE_HAND_MINI -> listOf(
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 0, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 0, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#E50914"),
+                RemoteCanvasItem("pv", "Prime Video", "APP:${QuickTvAppShortcut.PRIME_VIDEO.packageName}", "movie", row = 1, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#00A8E1"),
+                RemoteCanvasItem("apps", "All Apps", NAV_APPS, "apps", row = 1, col = 6, colSpan = 6, appearance = appearance),
+                // Row 2 intentionally left open as thumb-zone breathing space.
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 3, col = 0, colSpan = 12, rowSpan = 3, heightDp = 188f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 6, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 6, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 6, col = 9, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play/Pause", "CMD:PLAY_PAUSE", "play_pause", row = 7, col = 0, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("vol", "Vol −/+", NAV_VOL_ROCKER, "vol_rocker", row = 7, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+            )
+
+            RemoteScreenModel.TILE_DASHBOARD -> listOf(
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 0, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 0, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#E50914"),
+                RemoteCanvasItem("pv", "Prime Video", "APP:${QuickTvAppShortcut.PRIME_VIDEO.packageName}", "movie", row = 1, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#00A8E1"),
+                RemoteCanvasItem("hs", hotstarLabel, "APP:$hotstarPkg", "app", row = 1, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#2563EB"),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 6, rowSpan = 3, heightDp = 172f, appearance = appearance, shape = RemoteCanvasShape.SQUIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol", "Vol −/+", NAV_VOL_ROCKER, "vol_rocker", row = 2, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.ROUNDED_SQUARE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("ch", "Ch −/+", NAV_CH_ROCKER, "ch_rocker", row = 3, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.ROUNDED_SQUARE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 4, col = 6, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mic", "Mic", NAV_VOICE, "mic", row = 4, col = 9, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play/Pause", "CMD:PLAY_PAUSE", "play_pause", row = 5, col = 0, colSpan = 6, appearance = appearance),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 5, col = 6, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 5, col = 9, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("settings", "TV Settings", "APP:com.android.tv.settings", "settings", row = 6, col = 0, colSpan = 4, appearance = appearance),
+                RemoteCanvasItem("kb", "Keyboard", NAV_KEYBOARD, "keyboard", row = 6, col = 4, colSpan = 4, appearance = appearance),
+                RemoteCanvasItem("apps", "TV Apps", NAV_APPS, "apps", row = 6, col = 8, colSpan = 4, appearance = appearance),
+            )
+
+            RemoteScreenModel.CINEMA_NIGHT -> listOf(
+                RemoteCanvasItem("pp", "Play/Pause", "CMD:PLAY_PAUSE", "play_pause", row = 0, col = 0, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("rew", "Rew 10s", "CMD:MEDIA_REWIND", "rewind", row = 0, col = 6, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("ff", "FF 10s", "CMD:MEDIA_FAST_FORWARD", "ff", row = 0, col = 9, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 1, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol", "Vol −/+", NAV_VOL_ROCKER, "vol_rocker", row = 1, col = 3, colSpan = 9, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("cc", "Captions", "CMD:MENU", "menu", row = 2, col = 0, colSpan = 6, appearance = appearance),
+                RemoteCanvasItem("info", "Info", "CMD:MENU", "info", row = 2, col = 6, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.TEXT_ONLY),
+                RemoteCanvasItem("audio", "Audio", NAV_MEDIA, "media", row = 2, col = 9, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.TEXT_ONLY),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 3, col = 0, colSpan = 12, rowSpan = 3, heightDp = 188f, appearance = appearance, shape = RemoteCanvasShape.SQUIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 6, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#E50914"),
+                RemoteCanvasItem("pv", "Prime Video", "APP:${QuickTvAppShortcut.PRIME_VIDEO.packageName}", "movie", row = 6, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#00A8E1"),
+                RemoteCanvasItem("hs", hotstarLabel, "APP:$hotstarPkg", "app", row = 7, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#2563EB"),
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 7, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#EF4444"),
+            )
+        }
+        return resolveNonOverlapping(raw)
+    }
+
+    /** Backwards-compatible default helper for Classic TV. */
+    fun defaultCanvasItems(
+        installedApps: List<TvAppItem> = emptyList(),
+        isGlassStyle: Boolean = false,
+    ): List<RemoteCanvasItem> = itemsForModel(RemoteScreenModel.CLASSIC_TV, installedApps, isGlassStyle)
+
+    /**
+     * When [DPadStyle.QUAD_CORNER] is active, deduplicates bottom-row controls that already live
+     * inside visible D-Pad corner slots (by default Back, Home, Mute, Mic) and compacts remaining
+     * controls (Play/Pause, Vol -/+, or user-added extras) onto clean rows below the D-Pad.
+     */
+    fun adjustBottomControlsForDPadStyle(
+        items: List<RemoteCanvasItem>,
+        dPadStyle: DPadStyle,
+        cornerButtons: List<QuadCornerButton>,
+    ): List<RemoteCanvasItem> {
+        if (dPadStyle != DPadStyle.QUAD_CORNER) return resolveNonOverlapping(items)
+        val dpad = items.firstOrNull { !it.isHidden && isDpadOrPad(it) }
+            ?: return resolveNonOverlapping(items)
+        val dpadBottomRow = dpad.row + dpad.rowSpan
+        val activeCornerActions = cornerButtons.filter { it.isVisible }.map { it.action }.toSet()
+
+        val aboveOrDpad = items.filter { it.isHidden || it.row < dpadBottomRow }
+        val remainingBottom = items
+            .filter { !it.isHidden && it.row >= dpadBottomRow && it.action !in activeCornerActions }
+            .sortedWith(compareBy<RemoteCanvasItem> { it.row }.thenBy { it.col })
+
+        val compactedBottom = mutableListOf<RemoteCanvasItem>()
+        if (remainingBottom.isNotEmpty()) {
+            val hasPlayPause = remainingBottom.any { it.action == "CMD:PLAY_PAUSE" }
+            val hasVol = remainingBottom.any { it.action == NAV_VOL_ROCKER }
+            if (remainingBottom.size == 2 && hasPlayPause && hasVol) {
+                remainingBottom.forEach { item ->
+                    val next = if (item.action == "CMD:PLAY_PAUSE") {
+                        item.copy(row = dpadBottomRow, col = 0, colSpan = 6)
+                    } else {
+                        item.copy(row = dpadBottomRow, col = 6, colSpan = 6)
+                    }
+                    compactedBottom += next
+                }
+            } else {
+                var cursorItems = aboveOrDpad
+                remainingBottom.forEach { item ->
+                    val spot = firstEmptySpot(cursorItems, item.colSpan, item.rowSpan, startRow = dpadBottomRow)
+                    val placed = item.copy(row = spot.row, col = spot.col)
+                    compactedBottom += placed
+                    cursorItems = cursorItems + placed
+                }
+            }
+        }
+        return resolveNonOverlapping(aboveOrDpad + compactedBottom)
+    }
+}
+
+/**
+ * Schema v3 JSON codec for persisting collision-free 12-subcolumn grid items.
+ * Seamlessly upgrades schema v2 (4-col) payloads via `col * 3` & `colSpan * 3`.
+ * Legacy v1 bare array / schema < 2 payloads reset cleanly to emptyList().
+ */
+object RemoteCanvasCodec {
+    fun encode(items: List<RemoteCanvasItem>): String {
+        val safeItems = RemoteGridEngine.resolveNonOverlapping(items)
+        val arr = JSONArray()
+        safeItems.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("label", item.label)
+                    put("action", item.action)
+                    put("iconKey", item.iconKey)
+                    put("row", item.row)
+                    put("col", item.col)
+                    put("colSpan", item.colSpan)
+                    put("rowSpan", item.rowSpan)
+                    put("h", item.heightDp.toDouble())
+                    put("wScale", item.widthScale.toDouble())
+                    put("oScale", item.overallScale.toDouble())
+                    put("orient", item.orientation.name)
+                    put("rot", item.rotationDeg)
+                    put("shape", item.shape.name)
+                    put("appearance", item.appearance.name)
+                    put("labelMode", item.labelMode.name)
+                    item.iconColorHex?.let { put("iconColor", it) }
+                    item.textColorHex?.let { put("textColor", it) }
+                    item.accentColorHex?.let { put("accentColor", it) }
+                    put("radius", item.cornerRadiusDp.toDouble())
+                    put("opacity", item.opacity.toDouble())
+                    put("hidden", item.isHidden)
+                    put("builtIn", item.isBuiltIn)
+                },
+            )
+        }
+        return JSONObject().apply {
+            put("schema", RemoteGridEngine.SCHEMA_VERSION)
+            put("items", arr)
+        }.toString()
+    }
+
+    fun decode(json: String): List<RemoteCanvasItem> {
+        if (json.isBlank()) return emptyList()
+        return runCatching {
+            val trimmed = json.trim()
+            if (!trimmed.startsWith("{")) return@runCatching emptyList()
+            val root = JSONObject(trimmed)
+            val schema = root.optInt("schema", 1)
+            if (schema < RemoteGridEngine.LEGACY_V2_SCHEMA) return@runCatching emptyList()
+            val colScale = if (schema == RemoteGridEngine.LEGACY_V2_SCHEMA) 3 else 1
+            val arr = root.optJSONArray("items") ?: return@runCatching emptyList()
+            val parsed = buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val action = obj.optString("action").takeIf { it.isNotBlank() } ?: continue
+                    val shape = RemoteCanvasShape.fromStored(obj.optString("shape"))
+                    val appearance = runCatching {
+                        RemoteCanvasAppearance.valueOf(obj.optString("appearance", RemoteCanvasAppearance.SOLID.name))
+                    }.getOrDefault(RemoteCanvasAppearance.SOLID)
+                    val labelMode = runCatching {
+                        RemoteCanvasLabelMode.valueOf(obj.optString("labelMode", RemoteCanvasLabelMode.ICON_AND_TEXT.name))
+                    }.getOrDefault(RemoteCanvasLabelMode.ICON_AND_TEXT)
+                    val orientation = RemoteButtonOrientation.fromStored(obj.optString("orient"))
+                    add(
+                        RemoteCanvasItem(
+                            id = id,
+                            label = obj.optString("label", id),
+                            action = action,
+                            iconKey = obj.optString("iconKey", "app"),
+                            row = obj.optInt("row", 0),
+                            col = obj.optInt("col", 0) * colScale,
+                            colSpan = obj.optInt("colSpan", 1) * colScale,
+                            rowSpan = obj.optInt("rowSpan", 1),
+                            heightDp = obj.optDouble("h", RemoteGridEngine.BASE_ROW_DP.toDouble()).toFloat(),
+                            widthScale = obj.optDouble("wScale", 1.0).toFloat(),
+                            overallScale = obj.optDouble("oScale", 1.0).toFloat(),
+                            orientation = orientation,
+                            rotationDeg = obj.optInt("rot", 0),
+                            shape = shape,
+                            appearance = appearance,
+                            labelMode = labelMode,
+                            iconColorHex = obj.optString("iconColor").takeIf { it.isNotBlank() },
+                            textColorHex = obj.optString("textColor").takeIf { it.isNotBlank() },
+                            accentColorHex = obj.optString("accentColor").takeIf { it.isNotBlank() },
+                            cornerRadiusDp = obj.optDouble("radius", 14.0).toFloat(),
+                            opacity = obj.optDouble("opacity", 1.0).toFloat(),
+                            isHidden = obj.optBoolean("hidden", false),
+                            isBuiltIn = obj.optBoolean("builtIn", true),
+                        ),
+                    )
+                }
+            }
+            RemoteGridEngine.resolveNonOverlapping(parsed)
+        }.getOrDefault(emptyList())
+    }
+}

@@ -99,8 +99,8 @@ fun FavoriteAppsStrip(
         modifier = modifier
             .fillMaxWidth()
             .testTag("favorite_apps_strip"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(start = 2.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items(stripItems, key = { it.packageName }) { shortcut ->
@@ -125,8 +125,8 @@ fun FavoriteAppsStrip(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp),
                 ) {
                     if (isLaunching) {
                         CircularProgressIndicator(

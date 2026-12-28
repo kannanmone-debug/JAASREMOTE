@@ -68,4 +68,12 @@ data class AppSettings(
     val lastBtHostName: String? = null,
     val btHidAvailable: Boolean? = null,
     val usePhoneVolumeKeys: Boolean = true,
+    val showMediaTab: Boolean = false,
+    val showNumpadTab: Boolean = false,
+    val remoteScreenModel: RemoteScreenModel = RemoteScreenModel.CLASSIC_TV,
+    val remoteSurfaceTheme: RemoteSurfaceTheme = RemoteSurfaceTheme.MIDNIGHT_OLED,
+    val dPadStyle: DPadStyle = DPadStyle.CLASSIC_CIRCLE,
+    val quadCornerButtons: List<QuadCornerButton> = QuadCornerButton.defaults(),
+    val gridSpacing: GridSpacingPreset = GridSpacingPreset.NORMAL,
+    val customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
 )

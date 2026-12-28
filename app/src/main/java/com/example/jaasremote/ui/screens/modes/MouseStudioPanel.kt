@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeDown
@@ -78,6 +80,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.HidMouseButton
@@ -125,17 +130,54 @@ fun MouseStudioPanel(
     onOpenStudioSettings: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onConnectBluetooth: () -> Unit = onOpenBluetoothSettings,
 ) {
     val colors = JaasTheme.colors
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val cfg = config.sanitized()
     var dragHeld by remember { mutableStateOf(false) }
     var airMouseActive by remember { mutableStateOf(false) }
+    var airSensitivity by remember(cfg.pointerSensitivity) { mutableFloatStateOf(cfg.pointerSensitivity) }
     var precisionActive by remember(activeMode) { mutableStateOf(activeMode == MouseModeType.PRECISION) }
+    var isLifecycleResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
     val currentOnMove by rememberUpdatedState(onMouseMove)
-    val currentSensitivity by rememberUpdatedState(cfg.pointerSensitivity)
+    val currentSensitivity by rememberUpdatedState(airSensitivity)
+    val currentOnReleaseAll by rememberUpdatedState(onReleaseAll)
 
-    // Real Gyroscope Air-Mouse with DisplayManager rotation remapping and neutral dead-zone
+    LaunchedEffect(bluetoothState.isConnected) {
+        if (!bluetoothState.isConnected) {
+            if (airMouseActive) airMouseActive = false
+            if (dragHeld) {
+                dragHeld = false
+                currentOnReleaseAll()
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
+                Lifecycle.Event.ON_PAUSE -> {
+                    isLifecycleResumed = false
+                    if (dragHeld) {
+                        dragHeld = false
+                    }
+                    currentOnReleaseAll()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Lifecycle-safe Gyroscope Air-Mouse with DisplayManager rotation remapping, low-pass smoothing, deadzone & 60Hz throttling
     val sensorManager = remember(context) {
         context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     }
@@ -143,8 +185,8 @@ fun MouseStudioPanel(
         sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
     }
 
-    DisposableEffect(airMouseActive, bluetoothState.isConnected, sensorManager) {
-        if (!airMouseActive || !bluetoothState.isConnected || sensorManager == null) {
+    DisposableEffect(airMouseActive, bluetoothState.isConnected, isLifecycleResumed, sensorManager) {
+        if (!airMouseActive || !bluetoothState.isConnected || !isLifecycleResumed || sensorManager == null) {
             onDispose { }
         } else {
             val gyro = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -152,33 +194,21 @@ fun MouseStudioPanel(
                 onDispose { }
             } else {
                 val displayManager = context.getSystemService(DisplayManager::class.java)
+                val gyroProcessor = MouseMath.GyroProcessor()
                 val listener = object : SensorEventListener {
-                    private var remX = 0f
-                    private var remY = 0f
                     override fun onSensorChanged(event: SensorEvent) {
-                        val rawX = event.values[0] // pitch (up/down)
-                        val rawY = event.values[1] // roll
-                        val rawZ = event.values[2] // yaw (left/right)
                         val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
                             ?: Surface.ROTATION_0
-                        val (yaw, pitch) = when (rotation) {
-                            Surface.ROTATION_90 -> Pair(-rawY, rawX)
-                            Surface.ROTATION_180 -> Pair(-rawZ, -rawX)
-                            Surface.ROTATION_270 -> Pair(rawY, -rawX)
-                            else -> Pair(rawZ, rawX)
-                        }
-                        val dxRate = if (abs(yaw) < GYRO_DEAD_ZONE_RAD) 0f else -yaw
-                        val dyRate = if (abs(pitch) < GYRO_DEAD_ZONE_RAD) 0f else -pitch
-                        if (dxRate == 0f && dyRate == 0f) return
-                        val gain = 14f * currentSensitivity
-                        remX += dxRate * gain
-                        remY += dyRate * gain
-                        val dx = remX.toInt().coerceIn(-64, 64)
-                        val dy = remY.toInt().coerceIn(-64, 64)
-                        if (dx != 0 || dy != 0) {
-                            remX -= dx
-                            remY -= dy
-                            currentOnMove(dx, dy)
+                        val delta = gyroProcessor.onSample(
+                            rawX = event.values[0],
+                            rawY = event.values[1],
+                            rawZ = event.values[2],
+                            surfaceRotation = rotation,
+                            timestampNs = event.timestamp,
+                            sensitivity = currentSensitivity,
+                        )
+                        if (delta != null) {
+                            currentOnMove(delta.first, delta.second)
                         }
                     }
 
@@ -187,6 +217,7 @@ fun MouseStudioPanel(
                 sensorManager.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_GAME)
                 onDispose {
                     sensorManager.unregisterListener(listener)
+                    gyroProcessor.reset()
                 }
             }
         }
@@ -196,7 +227,7 @@ fun MouseStudioPanel(
         onDispose {
             airMouseActive = false
             dragHeld = false
-            onReleaseAll()
+            currentOnReleaseAll()
         }
     }
 
@@ -237,8 +268,15 @@ fun MouseStudioPanel(
                                 if (airMouseActive) colors.accent else colors.buttonBorder,
                                 RoundedCornerShape(14.dp),
                             )
-                            .clickable { airMouseActive = !airMouseActive }
-                            .padding(horizontal = 10.dp)
+                            .clickable {
+                                if (!bluetoothState.isConnected) {
+                                    airMouseActive = false
+                                    onConnectBluetooth()
+                                } else {
+                                    airMouseActive = !airMouseActive
+                                }
+                            }
+                            .padding(horizontal = 12.dp)
                             .testTag("mouse_air_mouse_toggle"),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -268,32 +306,108 @@ fun MouseStudioPanel(
             }
         }
 
-        // Concise Bluetooth prompt when mouse transport isn't connected
+        // Concise Bluetooth connection guard banner with 1-tap Connect BT action
         if (!bluetoothState.isConnected) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.warning.copy(alpha = 0.14f))
+                    .border(1.dp, colors.warning.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .testTag("mouse_bt_required_banner"),
+            ) {
+                Text(
+                    text = "Bluetooth required for mouse pointer",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.warning.copy(alpha = 0.22f))
+                        .clickable(onClick = onConnectBluetooth)
+                        .padding(horizontal = 12.dp)
+                        .testTag("mouse_connect_bt_button"),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.BluetoothConnected,
+                            contentDescription = null,
+                            tint = colors.warning,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Connect BT",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.warning,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onOpenBluetoothSettings,
+                    modifier = Modifier.size(48.dp).testTag("mouse_bt_settings_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Bluetooth settings",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        // Quick Air Mouse active strip with live 0.5x–3.0x speed tuning
+        if (airMouseActive && bluetoothState.isConnected) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(colors.warning.copy(alpha = 0.14f))
-                    .border(1.dp, colors.warning.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenBluetoothSettings)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .testTag("mouse_bt_required_banner"),
+                    .background(colors.accent.copy(alpha = 0.14f))
+                    .border(1.dp, colors.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("mouse_air_active_bar"),
             ) {
                 Text(
-                    text = "Bluetooth disconnected",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textPrimary,
-                    modifier = Modifier.weight(1f),
+                    text = "Air Mouse ON · ${"%.1f".format(airSensitivity)}×",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.accent,
+                    maxLines = 1,
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Connect",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.warning,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { airSensitivity = (airSensitivity - 0.2f).coerceIn(0.5f, 3.0f) }
+                            .testTag("mouse_air_sens_down"),
+                    ) {
+                        Text("−", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { airSensitivity = (airSensitivity + 0.2f).coerceIn(0.5f, 3.0f) }
+                            .testTag("mouse_air_sens_up"),
+                    ) {
+                        Text("+", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    }
+                }
             }
         }
 
@@ -310,7 +424,7 @@ fun MouseStudioPanel(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (selected) colors.accent else colors.surfaceElevated)
                         .border(
@@ -523,7 +637,7 @@ private fun TouchPointerSurface(
     val currentOnHold by rememberUpdatedState(onDragHoldChanged)
     val shape = RoundedCornerShape(24.dp)
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
@@ -536,133 +650,252 @@ private fun TouchPointerSurface(
             .background(
                 if (surfaceStyle.isGlass) colors.surfaceElevated.copy(alpha = 0.55f)
                 else colors.surfaceElevated,
-            )
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val firstDown = awaitFirstDown(requireUnconsumed = false)
-                    val downTime = firstDown.uptimeMillis
-                    var lastSingle = firstDown.position
-                    var lastTwoY: Float? = null
-                    var totalDist = 0f
-                    var maxPointers = 1
-                    var longDragActivated = false
-                    var accumX = 0f
-                    var accumY = 0f
-                    var accumWheel = 0f
+            ),
+    ) {
+        // Primary Touchpad Surface (consumes all gestures cleanly, 60Hz throttled, double-tap & long-press drag)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    var lastTapUpTimeMs = 0L
+                    var lastTapPos = Offset.Zero
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pressed = event.changes.filter { it.pressed }
-                        if (pressed.isEmpty()) break
+                    awaitEachGesture {
+                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        firstDown.consume()
+                        val downTime = firstDown.uptimeMillis
+                        val downPos = firstDown.position
+                        var lastSingle = downPos
+                        var lastTwoY: Float? = null
+                        var totalDist = 0f
+                        var maxPointers = 1
+                        var dragActivated = false
+                        var accumX = 0f
+                        var accumY = 0f
+                        var accumWheel = 0f
+                        var lastMoveEmitMs = 0L
+                        var lastScrollEmitMs = 0L
 
-                        if (pressed.size >= 2) {
-                            maxPointers = 2
-                            val avgY = pressed.map { it.position.y }.average().toFloat()
-                            val prevY = lastTwoY
-                            if (prevY != null && currentConfig.twoFingerScroll) {
-                                val dy = avgY - prevY
-                                totalDist += abs(dy)
-                                accumWheel += dy * 0.08f
-                                val wheelStep = MouseMath.clampWheel(accumWheel, currentConfig.scrollSpeed)
-                                if (wheelStep != 0) {
-                                    accumWheel = 0f
-                                    currentOnScroll(-wheelStep)
+                        // Double-tap & hold/drag: engage left mouse button immediately on rapid second tap
+                        if (currentConfig.holdToDrag &&
+                            lastTapUpTimeMs > 0L &&
+                            (downTime - lastTapUpTimeMs) <= DOUBLE_TAP_DRAG_WINDOW_MS &&
+                            hypot(
+                                (downPos.x - lastTapPos.x).toDouble(),
+                                (downPos.y - lastTapPos.y).toDouble(),
+                            ) <= DOUBLE_TAP_MAX_DIST_PX
+                        ) {
+                            dragActivated = true
+                            lastTapUpTimeMs = 0L
+                            currentOnHold(true)
+                        }
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+
+                                if (pressed.size >= 2) {
+                                    maxPointers = 2
+                                    val avgY = pressed.map { it.position.y }.average().toFloat()
+                                    val prevY = lastTwoY
+                                    val nowMs = pressed.first().uptimeMillis
+                                    if (prevY != null && currentConfig.twoFingerScroll) {
+                                        val dy = avgY - prevY
+                                        totalDist += abs(dy)
+                                        accumWheel += (-dy) * 0.12f * currentConfig.scrollSpeed.coerceIn(0.4f, 2.5f)
+                                        if (abs(accumWheel) >= 1.0f && (nowMs - lastScrollEmitMs) >= POINTER_THROTTLE_MS) {
+                                            val wheelStep = accumWheel.toInt().coerceIn(-8, 8)
+                                            if (wheelStep != 0) {
+                                                accumWheel -= wheelStep
+                                                lastScrollEmitMs = nowMs
+                                                currentOnScroll(wheelStep)
+                                            }
+                                        }
+                                    }
+                                    lastTwoY = avgY
+                                    pressed.forEach { it.consume() }
+                                } else {
+                                    val ptr = pressed.first()
+                                    lastTwoY = null
+                                    val dxRaw = ptr.position.x - lastSingle.x
+                                    val dyRaw = ptr.position.y - lastSingle.y
+                                    lastSingle = ptr.position
+                                    totalDist += hypot(dxRaw.toDouble(), dyRaw.toDouble()).toFloat()
+
+                                    // Stationary long-press drag fallback
+                                    if (!dragActivated &&
+                                        currentConfig.holdToDrag &&
+                                        maxPointers == 1 &&
+                                        totalDist < 14f &&
+                                        ptr.uptimeMillis - downTime > 450L
+                                    ) {
+                                        dragActivated = true
+                                        currentOnHold(true)
+                                    }
+
+                                    if (abs(dxRaw) > 0.15f || abs(dyRaw) > 0.15f) {
+                                        accumX += MouseMath.applyAcceleration(
+                                            delta = dxRaw,
+                                            sensitivity = currentConfig.pointerSensitivity,
+                                            acceleration = currentConfig.pointerAcceleration,
+                                            precisionMode = currentPrecision,
+                                            precisionScale = currentConfig.precisionScale,
+                                        )
+                                        accumY += MouseMath.applyAcceleration(
+                                            delta = dyRaw,
+                                            sensitivity = currentConfig.pointerSensitivity,
+                                            acceleration = currentConfig.pointerAcceleration,
+                                            precisionMode = currentPrecision,
+                                            precisionScale = currentConfig.precisionScale,
+                                        )
+                                        if (ptr.uptimeMillis - lastMoveEmitMs >= POINTER_THROTTLE_MS) {
+                                            val sendX = accumX.toInt().coerceIn(-127, 127)
+                                            val sendY = accumY.toInt().coerceIn(-127, 127)
+                                            if (sendX != 0 || sendY != 0) {
+                                                accumX -= sendX
+                                                accumY -= sendY
+                                                lastMoveEmitMs = ptr.uptimeMillis
+                                                currentOnMove(sendX, sendY)
+                                            }
+                                        }
+                                    }
+                                    ptr.consume()
                                 }
                             }
-                            lastTwoY = avgY
-                            pressed.forEach { it.consume() }
-                        } else {
-                            val ptr = pressed.first()
-                            lastTwoY = null
-                            val dxRaw = ptr.position.x - lastSingle.x
-                            val dyRaw = ptr.position.y - lastSingle.y
-                            lastSingle = ptr.position
-                            totalDist += hypot(dxRaw.toDouble(), dyRaw.toDouble()).toFloat()
 
-                            // Hold-to-drag detection if user stays still past long-press threshold
-                            if (!longDragActivated &&
-                                currentConfig.holdToDrag &&
-                                maxPointers == 1 &&
-                                totalDist < 12f &&
-                                ptr.uptimeMillis - downTime > 480L
-                            ) {
-                                longDragActivated = true
-                                currentOnHold(true)
+                            // Flush remaining fractional movement on lift
+                            val remX = accumX.toInt().coerceIn(-127, 127)
+                            val remY = accumY.toInt().coerceIn(-127, 127)
+                            if (remX != 0 || remY != 0) {
+                                currentOnMove(remX, remY)
                             }
 
-                            if (abs(dxRaw) > 0.25f || abs(dyRaw) > 0.25f) {
-                                accumX += MouseMath.applyAcceleration(
-                                    delta = dxRaw,
-                                    sensitivity = currentConfig.pointerSensitivity,
-                                    acceleration = currentConfig.pointerAcceleration,
-                                    precisionMode = currentPrecision,
-                                    precisionScale = currentConfig.precisionScale,
-                                )
-                                accumY += MouseMath.applyAcceleration(
-                                    delta = dyRaw,
-                                    sensitivity = currentConfig.pointerSensitivity,
-                                    acceleration = currentConfig.pointerAcceleration,
-                                    precisionMode = currentPrecision,
-                                    precisionScale = currentConfig.precisionScale,
-                                )
-                                val sendX = accumX.toInt().coerceIn(-127, 127)
-                                val sendY = accumY.toInt().coerceIn(-127, 127)
-                                if (sendX != 0 || sendY != 0) {
-                                    accumX -= sendX
-                                    accumY -= sendY
-                                    currentOnMove(sendX, sendY)
+                            if (!dragActivated && totalDist < 14f) {
+                                if (maxPointers >= 2) {
+                                    lastTapUpTimeMs = 0L
+                                    currentOnTwoTap()
+                                } else if (currentConfig.tapToClick) {
+                                    lastTapUpTimeMs = System.currentTimeMillis()
+                                    lastTapPos = downPos
+                                    currentOnTap()
+                                }
+                            } else if (dragActivated) {
+                                lastTapUpTimeMs = 0L
+                            }
+                        } finally {
+                            if (dragActivated) {
+                                currentOnHold(false)
+                            }
+                        }
+                    }
+                }
+                .testTag("mouse_touchpad_surface"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (showGrid) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val gridColor = colors.accent.copy(alpha = 0.14f)
+                    val step = 36.dp.toPx()
+                    var x = step
+                    while (x < size.width) {
+                        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                        x += step
+                    }
+                    var y = step
+                    while (y < size.height) {
+                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                        y += step
+                    }
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            ) {
+                Icon(
+                    imageVector = if (isHoldingDrag) Icons.Rounded.TouchApp else Icons.Rounded.Mouse,
+                    contentDescription = null,
+                    tint = if (isHoldingDrag) colors.accent else colors.textSecondary.copy(alpha = 0.65f),
+                    modifier = Modifier.size(32.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = when {
+                        isHoldingDrag -> "Dragging (release to drop)"
+                        precisionMode -> "Precision Surface · Slow Glide"
+                        else -> "Slide move · Tap click · 2× tap drag"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        // Dedicated Right-Edge Scroll Wheel Strip (48dp wide accessible touch target)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .width(48.dp)
+                .fillMaxSize()
+                .background(colors.buttonSurface.copy(alpha = 0.55f))
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        firstDown.consume()
+                        var lastY = firstDown.position.y
+                        var accumWheel = 0f
+                        var lastEmitMs = 0L
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val ptr = event.changes.firstOrNull { it.pressed } ?: break
+                            val dy = ptr.position.y - lastY
+                            lastY = ptr.position.y
+                            accumWheel += (-dy) * 0.14f * currentConfig.scrollSpeed.coerceIn(0.4f, 2.5f)
+                            if (abs(accumWheel) >= 1.0f && (ptr.uptimeMillis - lastEmitMs) >= POINTER_THROTTLE_MS) {
+                                val step = accumWheel.toInt().coerceIn(-8, 8)
+                                if (step != 0) {
+                                    accumWheel -= step
+                                    lastEmitMs = ptr.uptimeMillis
+                                    currentOnScroll(step)
                                 }
                             }
                             ptr.consume()
                         }
                     }
-
-                    if (longDragActivated) {
-                        currentOnHold(false)
-                    } else if (totalDist < 14f) {
-                        if (maxPointers >= 2) {
-                            currentOnTwoTap()
-                        } else if (currentConfig.tapToClick) {
-                            currentOnTap()
-                        }
-                    }
                 }
-            }
-            .testTag("mouse_touchpad_surface"),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (showGrid) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val gridColor = colors.accent.copy(alpha = 0.14f)
-                val step = 36.dp.toPx()
-                var x = step
-                while (x < size.width) {
-                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                    x += step
-                }
-                var y = step
-                while (y < size.height) {
-                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                    y += step
-                }
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                .padding(vertical = 12.dp)
+                .testTag("mouse_scroll_strip"),
+        ) {
             Icon(
-                imageVector = if (isHoldingDrag) Icons.Rounded.TouchApp else Icons.Rounded.Mouse,
-                contentDescription = null,
-                tint = if (isHoldingDrag) colors.accent else colors.textSecondary.copy(alpha = 0.65f),
-                modifier = Modifier.size(32.dp),
+                imageVector = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = "Scroll wheel up",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = when {
-                    isHoldingDrag -> "Dragging (release to drop)"
-                    precisionMode -> "Precision Surface · Slow Glide"
-                    else -> "Slide to move · Tap click · 2-finger scroll"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary,
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                repeat(5) {
+                    Box(
+                        modifier = Modifier
+                            .width(16.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(colors.textSecondary.copy(alpha = 0.4f)),
+                    )
+                }
+            }
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Scroll wheel down",
+                tint = colors.textSecondary,
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -1080,4 +1313,6 @@ private fun customButtonIcon(name: String): ImageVector = when (name) {
     else -> Icons.Rounded.TouchApp
 }
 
-private const val GYRO_DEAD_ZONE_RAD = 0.08f
+private const val POINTER_THROTTLE_MS = 16L
+private const val DOUBLE_TAP_DRAG_WINDOW_MS = 280L
+private const val DOUBLE_TAP_MAX_DIST_PX = 56.0

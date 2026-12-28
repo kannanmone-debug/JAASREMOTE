@@ -10,8 +10,19 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.jaasremote.domain.model.ActiveProtocol
 import com.example.jaasremote.domain.model.AppSettings
 import com.example.jaasremote.domain.model.AppThemeMode
+import com.example.jaasremote.domain.model.CustomBackgroundCodec
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.ProtocolType
+import com.example.jaasremote.domain.model.QuadCornerButton
+import com.example.jaasremote.domain.model.QuadCornerCodec
+import com.example.jaasremote.domain.model.RemoteCanvasCodec
+import com.example.jaasremote.domain.model.RemoteCanvasItem
+import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteProfile
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
@@ -51,6 +62,16 @@ class JaasPreferencesStore @Inject constructor(
         val BT_HID_AVAILABLE = stringPreferencesKey("bt_hid_available")
         val ACTIVE_INPUT_PROFILE_ID = stringPreferencesKey("active_input_profile_id")
         val USE_PHONE_VOLUME_KEYS = booleanPreferencesKey("use_phone_volume_keys")
+        val REMOTE_CANVAS_LAYOUT_JSON = stringPreferencesKey("remote_canvas_layout_json")
+        val REMOTE_LAYOUT_SCHEMA_VERSION = androidx.datastore.preferences.core.intPreferencesKey("remote_layout_schema_version")
+        val REMOTE_SCREEN_MODEL = stringPreferencesKey("remote_screen_model")
+        val REMOTE_SURFACE_THEME = stringPreferencesKey("remote_surface_theme")
+        val SHOW_MEDIA_TAB = booleanPreferencesKey("show_media_tab")
+        val SHOW_NUMPAD_TAB = booleanPreferencesKey("show_numpad_tab")
+        val D_PAD_STYLE = stringPreferencesKey("d_pad_style")
+        val QUAD_CORNER_BUTTONS_JSON = stringPreferencesKey("quad_corner_buttons_json")
+        val GRID_SPACING_PRESET = stringPreferencesKey("grid_spacing_preset")
+        val CUSTOM_BACKGROUND_JSON = stringPreferencesKey("custom_background_json")
     }
 
     val devicesFlow: Flow<List<TvDevice>> = context.jaasDataStore.data.map { prefs ->
@@ -60,6 +81,15 @@ class JaasPreferencesStore @Inject constructor(
     val activeInputProfileIdFlow: Flow<String> = context.jaasDataStore.data.map { prefs ->
         prefs[Keys.ACTIVE_INPUT_PROFILE_ID]?.takeIf { it.isNotBlank() }
             ?: com.example.jaasremote.domain.model.InputStudioProfile.ID_STD_KB
+    }
+
+    val remoteCanvasLayoutFlow: Flow<List<RemoteCanvasItem>> = context.jaasDataStore.data.map { prefs ->
+        val schema = prefs[Keys.REMOTE_LAYOUT_SCHEMA_VERSION] ?: 1
+        if (schema < RemoteGridEngine.LEGACY_V2_SCHEMA) {
+            emptyList()
+        } else {
+            RemoteCanvasCodec.decode(prefs[Keys.REMOTE_CANVAS_LAYOUT_JSON].orEmpty())
+        }
     }
 
     val settingsFlow: Flow<AppSettings> = context.jaasDataStore.data.map { prefs ->
@@ -89,6 +119,14 @@ class JaasPreferencesStore @Inject constructor(
                 else -> null
             },
             usePhoneVolumeKeys = prefs[Keys.USE_PHONE_VOLUME_KEYS] ?: true,
+            showMediaTab = prefs[Keys.SHOW_MEDIA_TAB] ?: false,
+            showNumpadTab = prefs[Keys.SHOW_NUMPAD_TAB] ?: false,
+            remoteScreenModel = RemoteScreenModel.fromStored(prefs[Keys.REMOTE_SCREEN_MODEL]),
+            remoteSurfaceTheme = RemoteSurfaceTheme.fromStored(prefs[Keys.REMOTE_SURFACE_THEME]),
+            dPadStyle = DPadStyle.fromStored(prefs[Keys.D_PAD_STYLE]),
+            quadCornerButtons = QuadCornerCodec.decode(prefs[Keys.QUAD_CORNER_BUTTONS_JSON]),
+            gridSpacing = GridSpacingPreset.fromStored(prefs[Keys.GRID_SPACING_PRESET]),
+            customBackground = CustomBackgroundCodec.decode(prefs[Keys.CUSTOM_BACKGROUND_JSON]),
         )
     }
 
@@ -263,6 +301,57 @@ class JaasPreferencesStore @Inject constructor(
 
     suspend fun setUsePhoneVolumeKeys(enabled: Boolean) {
         context.jaasDataStore.edit { it[Keys.USE_PHONE_VOLUME_KEYS] = enabled }
+    }
+
+    suspend fun saveRemoteCanvasLayout(items: List<RemoteCanvasItem>) {
+        context.jaasDataStore.edit {
+            it[Keys.REMOTE_LAYOUT_SCHEMA_VERSION] = RemoteGridEngine.SCHEMA_VERSION
+            it[Keys.REMOTE_CANVAS_LAYOUT_JSON] = RemoteCanvasCodec.encode(items)
+        }
+    }
+
+    suspend fun clearRemoteCanvasLayout() {
+        context.jaasDataStore.edit {
+            it.remove(Keys.REMOTE_CANVAS_LAYOUT_JSON)
+            it[Keys.REMOTE_LAYOUT_SCHEMA_VERSION] = RemoteGridEngine.SCHEMA_VERSION
+        }
+    }
+
+    suspend fun setRemoteScreenModel(model: RemoteScreenModel) {
+        context.jaasDataStore.edit { it[Keys.REMOTE_SCREEN_MODEL] = model.name }
+    }
+
+    suspend fun setRemoteSurfaceTheme(theme: RemoteSurfaceTheme) {
+        context.jaasDataStore.edit { it[Keys.REMOTE_SURFACE_THEME] = theme.name }
+    }
+
+    suspend fun setShowMediaTab(enabled: Boolean) {
+        context.jaasDataStore.edit { it[Keys.SHOW_MEDIA_TAB] = enabled }
+    }
+
+    suspend fun setShowNumpadTab(enabled: Boolean) {
+        context.jaasDataStore.edit { it[Keys.SHOW_NUMPAD_TAB] = enabled }
+    }
+
+    suspend fun setDPadStyle(style: DPadStyle) {
+        context.jaasDataStore.edit { it[Keys.D_PAD_STYLE] = style.name }
+    }
+
+    suspend fun setQuadCornerButtons(corners: List<QuadCornerButton>) {
+        context.jaasDataStore.edit { it[Keys.QUAD_CORNER_BUTTONS_JSON] = QuadCornerCodec.encode(corners) }
+    }
+
+    suspend fun setGridSpacing(preset: GridSpacingPreset) {
+        context.jaasDataStore.edit { it[Keys.GRID_SPACING_PRESET] = preset.name }
+    }
+
+    suspend fun setCustomBackground(config: CustomBackgroundConfig) {
+        context.jaasDataStore.edit { it[Keys.CUSTOM_BACKGROUND_JSON] = CustomBackgroundCodec.encode(config) }
+    }
+
+    suspend fun clearCustomBackground() {
+        CustomBackgroundImageHelper.clearSavedPhoto(context)
+        context.jaasDataStore.edit { it.remove(Keys.CUSTOM_BACKGROUND_JSON) }
     }
 
     private fun decodeDevices(json: String): List<TvDevice> {

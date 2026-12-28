@@ -69,7 +69,7 @@ data class MouseCustomizationConfig(
 ) {
     fun sanitized(): MouseCustomizationConfig = copy(
         touchpadSizeFraction = touchpadSizeFraction.coerceIn(0.40f, 0.90f),
-        pointerSensitivity = pointerSensitivity.coerceIn(0.4f, 2.5f),
+        pointerSensitivity = pointerSensitivity.coerceIn(0.5f, 3.0f),
         scrollSpeed = scrollSpeed.coerceIn(0.4f, 2.5f),
         clickAreaHeightDp = clickAreaHeightDp.coerceIn(48, 76),
         buttonSpacingDp = buttonSpacingDp.coerceIn(4, 18),
@@ -395,7 +395,7 @@ object MouseMath {
         if (dist <= dz) return 0 to 0
         val rescaled = ((dist - dz) / (1f - dz)).coerceIn(0f, 1f)
         val curved = rescaled.pow(1.4f)
-        val speed = curved * maxSpeedPx * sensitivity.coerceIn(0.4f, 2.5f)
+        val speed = curved * maxSpeedPx * sensitivity.coerceIn(0.5f, 3.0f)
         val dx = (normX / dist * speed).toInt().coerceIn(-127, 127)
         val dy = (normY / dist * speed).toInt().coerceIn(-127, 127)
         return dx to dy
@@ -405,5 +405,111 @@ object MouseMath {
         val scaled = delta * scrollSpeed.coerceIn(0.4f, 2.5f)
         if (abs(scaled) < 0.8f) return 0
         return (sign(scaled) * abs(scaled).coerceAtMost(8f)).toInt()
+    }
+
+    data class GyroAxes(val yawRadPerSec: Float, val pitchRadPerSec: Float)
+
+    /**
+     * Maps device gyroscope angular velocities `(rawX, rawY, rawZ)` into screen-aligned
+     * `(yaw, pitch)` for `Display.ROTATION_0/90/180/270` (`0..3`).
+     */
+    fun remapGyroAxes(
+        rawX: Float,
+        rawY: Float,
+        rawZ: Float,
+        surfaceRotation: Int,
+    ): GyroAxes = when (surfaceRotation) {
+        1 -> GyroAxes(yawRadPerSec = rawZ, pitchRadPerSec = -rawY)  // Surface.ROTATION_90
+        2 -> GyroAxes(yawRadPerSec = rawZ, pitchRadPerSec = -rawX)  // Surface.ROTATION_180
+        3 -> GyroAxes(yawRadPerSec = rawZ, pitchRadPerSec = rawY)   // Surface.ROTATION_270
+        else -> GyroAxes(yawRadPerSec = rawZ, pitchRadPerSec = rawX) // Surface.ROTATION_0
+    }
+
+    /**
+     * Stateful gyroscope-to-HID delta processor with low-pass filtering, soft deadzone,
+     * nanosecond `dt` integration, sensitivity scaling (`0.5x..3.0x`), `-127..127` byte
+     * clamping, and `>= 16ms` (~60Hz) report throttling.
+     */
+    class GyroProcessor(
+        private val deadZoneRadPerSec: Float = DEFAULT_GYRO_DEAD_ZONE_RAD,
+        private val lowPassAlpha: Float = DEFAULT_LOW_PASS_ALPHA,
+        private val gainPxPerRad: Float = DEFAULT_GAIN_PX_PER_RAD,
+        private val minEmitIntervalNs: Long = MIN_REPORT_INTERVAL_NS,
+    ) {
+        private var lastTimestampNs: Long = 0L
+        private var lastEmitNs: Long = 0L
+        private var smoothYaw: Float = 0f
+        private var smoothPitch: Float = 0f
+        private var remX: Float = 0f
+        private var remY: Float = 0f
+
+        fun reset() {
+            lastTimestampNs = 0L
+            lastEmitNs = 0L
+            smoothYaw = 0f
+            smoothPitch = 0f
+            remX = 0f
+            remY = 0f
+        }
+
+        fun onSample(
+            rawX: Float,
+            rawY: Float,
+            rawZ: Float,
+            surfaceRotation: Int,
+            timestampNs: Long,
+            sensitivity: Float,
+        ): Pair<Int, Int>? {
+            val axes = remapGyroAxes(rawX, rawY, rawZ, surfaceRotation)
+            if (lastTimestampNs == 0L || timestampNs <= lastTimestampNs) {
+                lastTimestampNs = timestampNs
+                lastEmitNs = timestampNs
+                return null
+            }
+            val dtSec = ((timestampNs - lastTimestampNs) / 1_000_000_000f).coerceIn(0.002f, 0.05f)
+            lastTimestampNs = timestampNs
+
+            smoothYaw = lowPassAlpha * axes.yawRadPerSec + (1f - lowPassAlpha) * smoothYaw
+            smoothPitch = lowPassAlpha * axes.pitchRadPerSec + (1f - lowPassAlpha) * smoothPitch
+
+            val yawActive = applyDeadZone(smoothYaw, deadZoneRadPerSec)
+            val pitchActive = applyDeadZone(smoothPitch, deadZoneRadPerSec)
+
+            if (yawActive == 0f && pitchActive == 0f) {
+                remX = 0f
+                remY = 0f
+                return null
+            }
+
+            val scale = gainPxPerRad * sensitivity.coerceIn(0.5f, 3.0f) * dtSec
+            remX += -yawActive * scale
+            remY += -pitchActive * scale
+
+            if (timestampNs - lastEmitNs < minEmitIntervalNs) {
+                return null
+            }
+
+            val dx = remX.toInt().coerceIn(-127, 127)
+            val dy = remY.toInt().coerceIn(-127, 127)
+            if (dx == 0 && dy == 0) return null
+
+            remX -= dx
+            remY -= dy
+            lastEmitNs = timestampNs
+            return dx to dy
+        }
+
+        companion object {
+            const val DEFAULT_GYRO_DEAD_ZONE_RAD = 0.045f
+            const val DEFAULT_LOW_PASS_ALPHA = 0.38f
+            const val DEFAULT_GAIN_PX_PER_RAD = 1250f
+            const val MIN_REPORT_INTERVAL_NS = 16_000_000L
+
+            fun applyDeadZone(value: Float, deadZone: Float): Float {
+                val mag = abs(value)
+                if (mag <= deadZone) return 0f
+                return sign(value) * (mag - deadZone)
+            }
+        }
     }
 }

@@ -84,29 +84,44 @@ class BluetoothHidAndStudioTest {
     // --- 1. HID Reports & Descriptor ---
 
     @Test
-    fun `combined HID descriptor defines Mouse, Keyboard, and Consumer Control report IDs`() {
+    fun `combined HID descriptor defines valid Mouse physical collection and unique report IDs`() {
         val bytes = BluetoothHidReports.COMBINED_DESCRIPTOR
         assertTrue("Descriptor must be non-empty", bytes.size > 60)
-        // Check Report ID tags (0x85, id)
-        fun hasReportId(id: Int): Boolean {
-            for (i in 0 until bytes.size - 1) {
-                if (bytes[i] == 0x85.toByte() && bytes[i + 1] == id.toByte()) return true
-            }
-            return false
+        // Verify Mouse header bytes: Usage Page (0x01), Usage Mouse (0x02), Coll App (0xA1 0x01), Report ID 1, Pointer (0x09 0x01), Coll Phys (0xA1 0x00)
+        val expectedMouseHeader = byteArrayOf(
+            0x05, 0x01,
+            0x09, 0x02,
+            0xA1.toByte(), 0x01,
+            0x85.toByte(), BluetoothHidReports.REPORT_ID_MOUSE.toByte(),
+            0x09, 0x01,
+            0xA1.toByte(), 0x00,
+        )
+        assertArrayEquals(expectedMouseHeader, bytes.copyOfRange(0, expectedMouseHeader.size))
+
+        // Check unique Report ID tags (0x85, id)
+        val reportIds = mutableListOf<Int>()
+        for (i in 0 until bytes.size - 1) {
+            if (bytes[i] == 0x85.toByte()) reportIds.add(bytes[i + 1].toInt() and 0xFF)
         }
-        assertTrue(hasReportId(BluetoothHidReports.REPORT_ID_MOUSE))
-        assertTrue(hasReportId(BluetoothHidReports.REPORT_ID_KEYBOARD))
-        assertTrue(hasReportId(BluetoothHidReports.REPORT_ID_CONSUMER))
+        assertEquals(
+            listOf(
+                BluetoothHidReports.REPORT_ID_MOUSE,
+                BluetoothHidReports.REPORT_ID_KEYBOARD,
+                BluetoothHidReports.REPORT_ID_CONSUMER,
+            ),
+            reportIds,
+        )
     }
 
     @Test
-    fun `mouse report clamps deltas to signed byte bounds and masks button bits`() {
+    fun `mouse report encodes exact 4 bytes, clamps signed deltas to signed byte bounds, and masks buttons`() {
         val report = BluetoothHidReports.encodeMouseReport(
             buttons = HidMouseButton.LEFT or HidMouseButton.RIGHT or 0xF0,
             dx = 500,
             dy = -999,
             wheel = 200,
         )
+        assertEquals(4, report.size)
         assertArrayEquals(byteArrayOf(0x03, 127, -127, 127), report)
     }
 
@@ -194,6 +209,28 @@ class BluetoothHidAndStudioTest {
         assertEquals((-3).toByte(), fakeBackend.reports.last().second[3])
         // Button bit stays held during scroll!
         assertEquals(HidMouseButton.LEFT.toByte(), fakeBackend.reports.last().second[0])
+
+        // Release drag hold then verify click sequence sends DOWN (0x01/0x02) followed cleanly by UP (0x00)
+        assertTrue(manager.setMouseButtonHeld(HidMouseButton.LEFT, false) is CommandResult.Success)
+        fakeBackend.reports.clear()
+        assertTrue(manager.sendMouseClick(HidMouseButton.LEFT) is CommandResult.Success)
+        assertEquals(2, fakeBackend.reports.size)
+        assertEquals(BluetoothHidReports.REPORT_ID_MOUSE, fakeBackend.reports[0].first)
+        assertArrayEquals(byteArrayOf(0x01, 0, 0, 0), fakeBackend.reports[0].second)
+        assertArrayEquals(byteArrayOf(0x00, 0, 0, 0), fakeBackend.reports[1].second)
+
+        fakeBackend.reports.clear()
+        assertTrue(manager.sendMouseClick(HidMouseButton.RIGHT) is CommandResult.Success)
+        assertEquals(2, fakeBackend.reports.size)
+        assertArrayEquals(byteArrayOf(0x02, 0, 0, 0), fakeBackend.reports[0].second)
+        assertArrayEquals(byteArrayOf(0x00, 0, 0, 0), fakeBackend.reports[1].second)
+
+        // Scroll wheel up (+1) and down (-1) emit dx=0, dy=0, buttons=0
+        fakeBackend.reports.clear()
+        assertTrue(manager.sendMouseScroll(1) is CommandResult.Success)
+        assertArrayEquals(byteArrayOf(0x00, 0, 0, 1), fakeBackend.reports.last().second)
+        assertTrue(manager.sendMouseScroll(-1) is CommandResult.Success)
+        assertArrayEquals(byteArrayOf(0x00, 0, 0, -1), fakeBackend.reports.last().second)
 
         // Disconnect releases stuck mouse buttons and keyboard modifiers
         fakeBackend.reports.clear()
@@ -327,6 +364,42 @@ class BluetoothHidAndStudioTest {
 
         assertEquals(0, MouseMath.clampWheel(0.2f, 1.0f))
         assertEquals(8, MouseMath.clampWheel(25f, 2.0f))
+    }
+
+    @Test
+    fun `GyroProcessor enforces deadzone, rotation remapping, 60Hz throttling, and sensitivity clamping`() {
+        val processor = MouseMath.GyroProcessor()
+        // Initial sample primes timestamp without emitting a jump
+        assertNull(processor.onSample(0f, 0f, -1.0f, surfaceRotation = 0, timestampNs = 100_000_000L, sensitivity = 1.0f))
+
+        // Noise inside deadzone produces null
+        assertNull(processor.onSample(0.01f, 0.01f, 0.02f, surfaceRotation = 0, timestampNs = 120_000_000L, sensitivity = 1.0f))
+
+        // Active motion past 16ms from lastEmitNs emits rightward (+dx) movement when yaw/Z < 0
+        val firstMove = processor.onSample(0f, 0f, -1.2f, surfaceRotation = 0, timestampNs = 140_000_000L, sensitivity = 1.0f)
+        assertNotNull(firstMove)
+        assertTrue("Swinging phone right (rawZ < 0) should move cursor right (+dx)", (firstMove?.first ?: 0) > 0)
+
+        // Sub-16ms sample after an emit (148ms - 140ms = 8ms < 16ms) throttles cleanly
+        assertNull(processor.onSample(0f, 0f, -1.2f, surfaceRotation = 0, timestampNs = 148_000_000L, sensitivity = 1.0f))
+
+        // Past 16ms (160ms - 140ms = 20ms) emits next delta
+        val secondMove = processor.onSample(0f, 0f, -1.2f, surfaceRotation = 0, timestampNs = 160_000_000L, sensitivity = 1.0f)
+        assertNotNull(secondMove)
+        assertTrue((secondMove?.first ?: 0) > 0)
+
+        // Rotation 90 maps pitch to -rawY (so rawY < 0 tilts top up => -dy < 0)
+        val rot90 = MouseMath.remapGyroAxes(rawX = 0.2f, rawY = -1.5f, rawZ = -0.8f, surfaceRotation = 1)
+        assertEquals(-0.8f, rot90.yawRadPerSec, 0.001f)
+        assertEquals(1.5f, rot90.pitchRadPerSec, 0.001f)
+
+        // Extreme angular velocity clamps strictly to -127..127
+        processor.reset()
+        processor.onSample(0f, 0f, 0f, surfaceRotation = 0, timestampNs = 100_000_000L, sensitivity = 3.0f)
+        val clamped = processor.onSample(50f, 0f, -50f, surfaceRotation = 0, timestampNs = 140_000_000L, sensitivity = 3.0f)
+        assertNotNull(clamped)
+        assertTrue((clamped?.first ?: 0) in -127..127)
+        assertTrue((clamped?.second ?: 0) in -127..127)
     }
 
     // --- 5. Room v3 Migration & InputStudioRepository ---

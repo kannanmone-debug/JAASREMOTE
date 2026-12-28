@@ -1,0 +1,1047 @@
+package com.example.jaasremote.ui.components
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.jaasremote.data.preferences.CustomBackgroundImageHelper
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.GradientDirection
+import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.RemoteBackgroundMode
+import com.example.jaasremote.domain.model.RemoteCanvasItem
+import com.example.jaasremote.domain.model.RemoteCanvasShape
+import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
+import com.example.jaasremote.domain.model.ThemeCategory
+import com.example.jaasremote.domain.model.TvAppItem
+import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.ui.theme.JaasTheme
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Maps a persisted iconKey string to a Material Rounded vector icon. */
+fun canvasIconForKey(iconKey: String): ImageVector = when (iconKey) {
+    "keyboard" -> Icons.Rounded.Keyboard
+    "apps" -> Icons.Rounded.Apps
+    "play" -> Icons.Rounded.PlayArrow
+    "pause" -> Icons.Rounded.Pause
+    "play_pause" -> Icons.Rounded.PlayArrow
+    "stop" -> Icons.Rounded.Stop
+    "rewind" -> Icons.Rounded.FastRewind
+    "ff" -> Icons.Rounded.FastForward
+    "prev" -> Icons.Rounded.SkipPrevious
+    "next" -> Icons.Rounded.SkipNext
+    "movie" -> Icons.Rounded.Movie
+    "settings" -> Icons.Rounded.Settings
+    "back" -> Icons.AutoMirrored.Rounded.ArrowBack
+    "home" -> Icons.Rounded.Home
+    "mic" -> Icons.Rounded.Mic
+    "mute" -> Icons.AutoMirrored.Rounded.VolumeMute
+    "vol_up" -> Icons.AutoMirrored.Rounded.VolumeUp
+    "vol_down" -> Icons.AutoMirrored.Rounded.VolumeDown
+    "vol_rocker" -> Icons.AutoMirrored.Rounded.VolumeUp
+    "ch_rocker" -> Icons.Rounded.Tv
+    "power" -> Icons.Rounded.PowerSettingsNew
+    "menu" -> Icons.Rounded.Menu
+    "info" -> Icons.Rounded.Info
+    "ok" -> Icons.Rounded.RadioButtonChecked
+    "dpad" -> Icons.Rounded.Gamepad
+    "mouse" -> Icons.Rounded.Mouse
+    "media" -> Icons.Rounded.Movie
+    "numpad" -> Icons.Rounded.Dialpad
+    "macro" -> Icons.Rounded.Bolt
+    else -> Icons.Rounded.Tv
+}
+
+/**
+ * Reusable Look / Theme / Custom Background / D-Pad / 2-column Remote Screen Model picker.
+ */
+@Composable
+fun RemoteModelsAndThemesPicker(
+    selectedModel: RemoteScreenModel,
+    selectedTheme: RemoteSurfaceTheme,
+    onSelectModel: (RemoteScreenModel) -> Unit,
+    onSelectTheme: (RemoteSurfaceTheme) -> Unit,
+    selectedDPadStyle: DPadStyle = DPadStyle.CLASSIC_CIRCLE,
+    onSelectDPadStyle: (DPadStyle) -> Unit = {},
+    customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+    onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
+    onClearCustomBackground: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var activeCategory by remember(selectedTheme) { mutableStateOf(selectedTheme.category) }
+
+    val photoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val path = CustomBackgroundImageHelper.savePickedPhoto(context, uri)
+                if (!path.isNullOrBlank()) {
+                    onCustomBackgroundChange(
+                        customBackground.copy(
+                            mode = RemoteBackgroundMode.CUSTOM_PHOTO,
+                            photoPath = path,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "Theme",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary,
+        )
+
+        // Category pills: Dynamic | Light | Dark | Gradient
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ThemeCategory.entries.forEach { category ->
+                val isCatSelected = category == activeCategory
+                val hasActiveThemeInCat = selectedTheme.category == category
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isCatSelected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+                        .border(
+                            1.dp,
+                            when {
+                                isCatSelected -> colors.accent
+                                hasActiveThemeInCat -> colors.accent.copy(alpha = 0.5f)
+                                else -> colors.buttonBorder
+                            },
+                            RoundedCornerShape(14.dp),
+                        )
+                        .clickable { activeCategory = category }
+                        .padding(horizontal = 12.dp)
+                        .testTag("theme_cat_${category.name.lowercase()}"),
+                ) {
+                    Text(
+                        text = category.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isCatSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isCatSelected) colors.accent else colors.textPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        val themesInCategory = remember(activeCategory) {
+            RemoteSurfaceTheme.entries.filter { it.category == activeCategory }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            themesInCategory.forEach { theme ->
+                val isSelected = theme == selectedTheme &&
+                    customBackground.mode == RemoteBackgroundMode.THEME_DEFAULT
+                val bg = parseAccentColor(theme.bgHex)
+                val accent = parseAccentColor(theme.accentHex)
+                val border = if (isSelected) accent else parseAccentColor(theme.borderHex)
+                val gradStops = listOfNotNull(
+                    theme.gradientStartHex?.let { parseAccentColor(it) },
+                    theme.gradientMidHex?.let { parseAccentColor(it) },
+                    theme.gradientEndHex?.let { parseAccentColor(it) },
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .sizeIn(minWidth = 56.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            onSelectTheme(theme)
+                            if (customBackground.mode != RemoteBackgroundMode.THEME_DEFAULT) {
+                                onCustomBackgroundChange(customBackground.copy(mode = RemoteBackgroundMode.THEME_DEFAULT))
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("theme_swatch_${theme.name.lowercase()}"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (gradStops.size >= 2) {
+                                    Modifier.background(Brush.verticalGradient(gradStops))
+                                } else {
+                                    Modifier.background(bg)
+                                },
+                            )
+                            .border(if (isSelected) 2.5.dp else 1.5.dp, border, CircleShape),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = theme.displayName,
+                                tint = if (theme.isDark) Color.Black else Color.White,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = theme.shortName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) colors.accent else colors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Custom Background Picker (directly under Theme!)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Custom Background",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textSecondary,
+            )
+            if (customBackground.mode != RemoteBackgroundMode.THEME_DEFAULT) {
+                TextButton(
+                    onClick = {
+                        CustomBackgroundImageHelper.clearSavedPhoto(context)
+                        onClearCustomBackground()
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("clear_custom_bg_button"),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            RemoteBackgroundMode.entries.forEach { bgMode ->
+                val isSelected = customBackground.mode == bgMode
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+                        .border(1.dp, if (isSelected) colors.accent else colors.buttonBorder, RoundedCornerShape(14.dp))
+                        .clickable {
+                            if (bgMode == RemoteBackgroundMode.CUSTOM_PHOTO) {
+                                photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            } else {
+                                onCustomBackgroundChange(customBackground.copy(mode = bgMode))
+                            }
+                        }
+                        .padding(horizontal = 12.dp)
+                        .testTag("bg_mode_${bgMode.name.lowercase()}"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (bgMode == RemoteBackgroundMode.CUSTOM_PHOTO) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = null,
+                                tint = if (isSelected) colors.accent else colors.textPrimary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                        Text(
+                            text = bgMode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) colors.accent else colors.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        when (customBackground.mode) {
+            RemoteBackgroundMode.CUSTOM_COLOR -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CustomBackgroundConfig.COLOR_PRESETS.forEachIndexed { idx, hex ->
+                        val active = customBackground.colorHex.equals(hex, ignoreCase = true)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(parseAccentColor(hex))
+                                .border(if (active) 2.5.dp else 1.dp, if (active) colors.accent else colors.buttonBorder, CircleShape)
+                                .clickable {
+                                    onCustomBackgroundChange(customBackground.copy(colorHex = hex))
+                                }
+                                .testTag("custom_color_preset_$idx"),
+                        ) {
+                            if (active) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = "Selected color",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                GlassOpacitySliderRow(
+                    opacity = customBackground.buttonGlassOpacity,
+                    accent = colors.accent,
+                    onChange = { onCustomBackgroundChange(customBackground.copy(buttonGlassOpacity = it)) },
+                )
+            }
+
+            RemoteBackgroundMode.CUSTOM_GRADIENT -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(
+                        "Oceanic" to ("#0EA5E9" to "#1E1B4B"),
+                        "Peach" to ("#FDBA74" to "#F472B6"),
+                        "Mint" to ("#A7F3D0" to "#E0F2FE"),
+                        "Aurora" to ("#0D9488" to "#4F46E5"),
+                        "Ember" to ("#EF4444" to "#31102F"),
+                        "Dusk" to ("#38BDF8" to "#818CF8"),
+                    ).forEach { (name, pair) ->
+                        val active = customBackground.gradientStartHex.equals(pair.first, true) &&
+                            customBackground.gradientEndHex.equals(pair.second, true)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(parseAccentColor(pair.first), parseAccentColor(pair.second)),
+                                    ),
+                                )
+                                .border(if (active) 2.5.dp else 1.dp, if (active) colors.accent else colors.buttonBorder, CircleShape)
+                                .clickable {
+                                    onCustomBackgroundChange(
+                                        customBackground.copy(
+                                            gradientStartHex = pair.first,
+                                            gradientEndHex = pair.second,
+                                        ),
+                                    )
+                                }
+                                .testTag("custom_grad_${name.lowercase()}"),
+                        ) {
+                            if (active) {
+                                Icon(Icons.Rounded.Check, contentDescription = name, tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GradientDirection.entries.forEach { dir ->
+                        val active = customBackground.gradientDirection == dir
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+                                .border(1.dp, if (active) colors.accent else colors.buttonBorder, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onCustomBackgroundChange(customBackground.copy(gradientDirection = dir))
+                                },
+                        ) {
+                            Text(dir.label, style = MaterialTheme.typography.labelMedium, color = if (active) colors.accent else colors.textPrimary)
+                        }
+                    }
+                }
+                ScrimAndGlassSliders(
+                    customBackground = customBackground,
+                    accent = colors.accent,
+                    onChange = onCustomBackgroundChange,
+                )
+            }
+
+            RemoteBackgroundMode.CUSTOM_PHOTO -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.accent.copy(alpha = 0.16f))
+                            .border(1.dp, colors.accent, RoundedCornerShape(12.dp))
+                            .clickable {
+                                photoLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                            .testTag("pick_custom_photo_button"),
+                    ) {
+                        Text(
+                            text = if (customBackground.photoPath != null) "Change Photo" else "Choose Photo",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accent,
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.buttonBorder, RoundedCornerShape(12.dp))
+                            .clickable {
+                                onCustomBackgroundChange(customBackground.copy(overlayIsLight = !customBackground.overlayIsLight))
+                            }
+                            .testTag("toggle_photo_scrim_polarity"),
+                    ) {
+                        Text(
+                            text = if (customBackground.overlayIsLight) "Light Scrim" else "Dark Scrim",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textPrimary,
+                        )
+                    }
+                }
+                ScrimAndGlassSliders(
+                    customBackground = customBackground,
+                    accent = colors.accent,
+                    onChange = onCustomBackgroundChange,
+                )
+            }
+
+            RemoteBackgroundMode.THEME_DEFAULT -> Unit
+        }
+
+        Text(
+            text = "D-Pad Shape",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DPadStyle.entries.forEach { dPad ->
+                val isSelected = dPad == selectedDPadStyle
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+                        .border(1.dp, if (isSelected) colors.accent else colors.buttonBorder, RoundedCornerShape(14.dp))
+                        .clickable { onSelectDPadStyle(dPad) }
+                        .padding(horizontal = 12.dp)
+                        .testTag("dpad_style_${dPad.name.lowercase()}"),
+                ) {
+                    Text(
+                        text = dPad.displayName,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) colors.accent else colors.textPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "Remote Model",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary,
+        )
+        val rows = RemoteScreenModel.entries.chunked(2)
+        rows.forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { model ->
+                    RemoteModelCard(
+                        model = model,
+                        theme = selectedTheme,
+                        selected = model == selectedModel,
+                        onClick = { onSelectModel(model) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrimAndGlassSliders(
+    customBackground: CustomBackgroundConfig,
+    accent: Color,
+    onChange: (CustomBackgroundConfig) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (customBackground.overlayIsLight) "Light Scrim" else "Overlay Dim",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+            )
+            Text(
+                text = "${(customBackground.overlayDim * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textPrimary,
+            )
+        }
+        Slider(
+            value = customBackground.overlayDim,
+            onValueChange = { onChange(customBackground.copy(overlayDim = it)) },
+            valueRange = 0f..0.75f,
+            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    GlassOpacitySliderRow(
+        opacity = customBackground.buttonGlassOpacity,
+        accent = accent,
+        onChange = { onChange(customBackground.copy(buttonGlassOpacity = it)) },
+    )
+}
+
+@Composable
+private fun GlassOpacitySliderRow(
+    opacity: Float,
+    accent: Color,
+    onChange: (Float) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Button Glass Opacity", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Text("${(opacity * 100f).roundToInt()}%", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+        }
+        Slider(
+            value = opacity,
+            onValueChange = onChange,
+            valueRange = 0.35f..1.0f,
+            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun RemoteModelCard(
+    model: RemoteScreenModel,
+    theme: RemoteSurfaceTheme,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    val previewBg = parseAccentColor(theme.bgHex)
+    val previewBtn = parseAccentColor(theme.buttonHex)
+    val previewAccent = parseAccentColor(theme.accentHex)
+    val previewBorder = parseAccentColor(theme.borderHex)
+    val gradStops = listOfNotNull(
+        theme.gradientStartHex?.let { parseAccentColor(it) },
+        theme.gradientMidHex?.let { parseAccentColor(it) },
+        theme.gradientEndHex?.let { parseAccentColor(it) },
+    )
+    val cardShape = RoundedCornerShape(16.dp)
+
+    Column(
+        modifier = modifier
+            .clip(cardShape)
+            .background(if (selected) colors.accent.copy(alpha = 0.14f) else colors.surfaceElevated)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) colors.accent else colors.buttonBorder,
+                shape = cardShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+            .testTag("model_card_${model.name.lowercase()}"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Live mini-preview drawn directly from the model's real 12-subcolumn integer grid
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .then(
+                    if (gradStops.size >= 2) {
+                        Modifier.background(Brush.verticalGradient(gradStops))
+                    } else {
+                        Modifier.background(previewBg)
+                    },
+                )
+                .border(1.dp, previewBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                .padding(5.dp),
+        ) {
+            val previewItems = RemoteGridEngine.itemsForModel(model)
+            val totalRows = (RemoteGridEngine.maxRowCount(previewItems)).coerceAtLeast(1)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val gap = 2.dp.toPx()
+                val cellW = (size.width + gap) / RemoteGridEngine.GRID_COLUMNS.toFloat()
+                val cellH = (size.height - gap * (totalRows - 1)) / totalRows.toFloat()
+                previewItems.forEach { item ->
+                    val x = item.col * cellW
+                    val y = item.row * (cellH + gap)
+                    val w = (item.colSpan * cellW - gap).coerceAtLeast(1f)
+                    val h = (item.rowSpan * cellH + (item.rowSpan - 1) * gap).coerceAtLeast(1f)
+                    val fill = when {
+                        item.action == RemoteGridEngine.NAV_DPAD ||
+                            item.action == RemoteGridEngine.NAV_TRACKPAD -> previewAccent.copy(alpha = 0.35f)
+                        item.accentColorHex != null -> parseAccentColor(item.accentColorHex).copy(alpha = 0.55f)
+                        else -> previewBtn
+                    }
+                    val radius = when (item.shape) {
+                        RemoteCanvasShape.CIRCLE, RemoteCanvasShape.PILL, RemoteCanvasShape.OVAL -> minOf(w, h) / 2f
+                        RemoteCanvasShape.SQUARE -> 1.5.dp.toPx()
+                        RemoteCanvasShape.SQUIRCLE -> 4.dp.toPx()
+                        RemoteCanvasShape.ROUNDED_SQUARE -> 3.dp.toPx()
+                    }
+                    drawRoundRect(
+                        color = fill,
+                        topLeft = Offset(x, y),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = model.displayName,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) colors.accent else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = colors.accent,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        Text(
+            text = model.subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Modal bottom sheet wrapping [RemoteModelsAndThemesPicker] for `⋮` menu access. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RemoteModelsSheet(
+    selectedModel: RemoteScreenModel,
+    selectedTheme: RemoteSurfaceTheme,
+    selectedDPadStyle: DPadStyle = DPadStyle.CLASSIC_CIRCLE,
+    onSelectModel: (RemoteScreenModel) -> Unit,
+    onSelectTheme: (RemoteSurfaceTheme) -> Unit,
+    onSelectDPadStyle: (DPadStyle) -> Unit = {},
+    customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+    onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
+    onClearCustomBackground: () -> Unit = {},
+    onDismiss: () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Look, D-Pad & Models",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                )
+                TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+                    Text("Done")
+                }
+            }
+            RemoteModelsAndThemesPicker(
+                selectedModel = selectedModel,
+                selectedTheme = selectedTheme,
+                selectedDPadStyle = selectedDPadStyle,
+                onSelectModel = onSelectModel,
+                onSelectTheme = onSelectTheme,
+                onSelectDPadStyle = onSelectDPadStyle,
+                customBackground = customBackground,
+                onCustomBackgroundChange = onCustomBackgroundChange,
+                onClearCustomBackground = onClearCustomBackground,
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** Modal bottom sheet for adding a new control OR swapping an existing button's action/app. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun FreeformAddOrSwapSheet(
+    title: String,
+    installedApps: List<TvAppItem>,
+    savedMacros: List<InputCustomButton>,
+    hiddenItems: List<RemoteCanvasItem>,
+    excludeFullWidgets: Boolean = false,
+    onPickShortcut: (
+        label: String,
+        action: String,
+        iconKey: String,
+        colSpan: Int,
+        rowSpan: Int,
+        shape: RemoteCanvasShape,
+        accentHex: String?,
+    ) -> Unit,
+    onUnhideItem: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                )
+                TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+                    Text("Close")
+                }
+            }
+
+            if (hiddenItems.isNotEmpty()) {
+                Text("Hidden", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    hiddenItems.forEach { hidden ->
+                        AddSheetChip(
+                            label = hidden.label,
+                            icon = Icons.Rounded.Visibility,
+                            accent = colors.warning,
+                            onClick = {
+                                onUnhideItem(hidden.id)
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+
+            Text("Commands & Widgets", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val filteredBuiltIns = if (excludeFullWidgets) {
+                    RemoteGridEngine.ADDABLE_BUILT_INS.filterNot {
+                        it.action == RemoteGridEngine.NAV_DPAD ||
+                            it.action == RemoteGridEngine.NAV_TRACKPAD ||
+                            it.action == RemoteGridEngine.NAV_VOL_ROCKER ||
+                            it.action == RemoteGridEngine.NAV_CH_ROCKER
+                    }
+                } else {
+                    RemoteGridEngine.ADDABLE_BUILT_INS
+                }
+                filteredBuiltIns.forEach { entry ->
+                    AddSheetChip(
+                        label = entry.label,
+                        icon = canvasIconForKey(entry.iconKey),
+                        accent = entry.defaultAccentHex?.let { parseAccentColor(it) } ?: colors.accent,
+                        onClick = {
+                            onPickShortcut(
+                                entry.label,
+                                entry.action,
+                                entry.iconKey,
+                                entry.defaultColSpan,
+                                entry.defaultRowSpan,
+                                entry.defaultShape,
+                                entry.defaultAccentHex,
+                            )
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+
+            if (savedMacros.isNotEmpty()) {
+                Text("Saved Macros", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    savedMacros.forEach { macro ->
+                        AddSheetChip(
+                            label = macro.label,
+                            icon = Icons.Rounded.Bolt,
+                            accent = colors.accent,
+                            onClick = {
+                                onPickShortcut(
+                                    macro.label,
+                                    "${RemoteGridEngine.ACTION_MACRO_PREFIX}${macro.id}",
+                                    "macro",
+                                    6,
+                                    1,
+                                    RemoteCanvasShape.PILL,
+                                    null,
+                                )
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (installedApps.isNotEmpty()) {
+                Text("Installed TV Apps", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    installedApps.take(40).forEach { app ->
+                        AddSheetChip(
+                            label = app.effectiveLabel,
+                            icon = Icons.Rounded.Tv,
+                            accent = app.accentColorHex?.let { parseAccentColor(it) } ?: colors.accent,
+                            onClick = {
+                                onPickShortcut(
+                                    app.effectiveLabel,
+                                    "${RemoteGridEngine.ACTION_APP_PREFIX}${app.packageName}",
+                                    "app",
+                                    6,
+                                    1,
+                                    RemoteCanvasShape.ROUNDED_SQUARE,
+                                    app.accentColorHex,
+                                )
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun AddSheetChip(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.background.copy(alpha = 0.55f))
+            .border(1.dp, colors.buttonBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

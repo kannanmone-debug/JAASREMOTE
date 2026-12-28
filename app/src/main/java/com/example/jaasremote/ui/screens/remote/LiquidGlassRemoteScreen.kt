@@ -1,6 +1,7 @@
 package com.example.jaasremote.ui.screens.remote
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -9,11 +10,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,29 +36,18 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.VolumeMute
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,49 +56,59 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.jaasremote.domain.model.BuiltInButtonId
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.CustomButtonDefinition
-import com.example.jaasremote.domain.model.KeyAction
-import com.example.jaasremote.domain.model.RemoteBackgroundStyle
-import com.example.jaasremote.domain.model.RemoteCommand
-import com.example.jaasremote.domain.model.RemoteMode
-import com.example.jaasremote.domain.model.RemoteSectionSlot
-import com.example.jaasremote.domain.model.TvAppItem
-import com.example.jaasremote.domain.model.parseAccentColor
+import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.GradientDirection
+import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.KeyboardLayoutType
 import com.example.jaasremote.domain.model.MouseModeType
-import com.example.jaasremote.domain.model.RemoteTransport
-import com.example.jaasremote.ui.components.CompactRemoteStatusBar
-import com.example.jaasremote.ui.components.CustomButtonsStrip
+import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
-import com.example.jaasremote.ui.components.FavoriteAppsStrip
+import com.example.jaasremote.domain.model.RemoteBackgroundStyle
+import com.example.jaasremote.domain.model.RemoteCanvasItem
+import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.RemoteMode
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
+import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.TvAppItem
+import com.example.jaasremote.ui.components.CompactRemoteStatusBar
+import com.example.jaasremote.ui.components.FreeformEditToolbar
+import com.example.jaasremote.ui.components.FreeformRemoteCanvas
 import com.example.jaasremote.ui.components.GlassLensContainer
 import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
-import com.example.jaasremote.ui.screens.modes.KeyboardModePanel
 import com.example.jaasremote.ui.screens.modes.KeyboardStudioPanel
 import com.example.jaasremote.ui.screens.modes.MediaControlsPanel
 import com.example.jaasremote.ui.screens.modes.MouseStudioPanel
 import com.example.jaasremote.ui.screens.modes.NumberPadPanel
-import com.example.jaasremote.ui.screens.modes.TouchpadModePanel
 import com.example.ui.theme.JaasTheme
-import dev.chrisbanes.haze.HazeState
+import com.example.ui.theme.LocalJaasColors
+import com.example.ui.theme.ResolvedRemotePalette
+import com.example.ui.theme.rememberResolvedRemotePalette
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import java.io.File
 
 /**
  * Premium Liquid Glass Remote UI powered by `dev.chrisbanes.haze`.
@@ -146,21 +147,67 @@ fun LiquidGlassRemoteScreen(
     onOpenSettings: () -> Unit,
     onOpenSetup: () -> Unit,
     onRetry: () -> Unit,
+    onConnectBluetooth: () -> Unit = onOpenSettings,
     onOpenPairing: () -> Unit,
+    isFreeformEditMode: Boolean = false,
+    freeformSnapEnabled: Boolean = false,
+    freeformItems: List<RemoteCanvasItem> = emptyList(),
+    showAddCanvasSheet: Boolean = false,
+    showModelsSheet: Boolean = false,
+    onEnterFreeformEdit: () -> Unit = {},
+    onFinishFreeformEdit: () -> Unit = {},
+    onToggleFreeformSnap: () -> Unit = {},
+    onResetFreeformLayout: () -> Unit = {},
+    onOpenAddCanvasSheet: () -> Unit = {},
+    onDismissAddCanvasSheet: () -> Unit = {},
+    onOpenModelsSheet: () -> Unit = {},
+    onDismissModelsSheet: () -> Unit = {},
+    onSelectRemoteModel: (RemoteScreenModel) -> Unit = {},
+    onSelectRemoteTheme: (RemoteSurfaceTheme) -> Unit = {},
+    onSelectDPadStyle: (DPadStyle) -> Unit = {},
+    onUpdateQuadCornerButtons: (List<QuadCornerButton>) -> Unit = {},
+    resolvedPalette: ResolvedRemotePalette? = null,
+    gridSpacing: GridSpacingPreset = uiState.settings.gridSpacing,
+    customBackground: CustomBackgroundConfig = uiState.settings.customBackground,
+    onGridSpacingChange: (GridSpacingPreset) -> Unit = {},
+    onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
+    onClearCustomBackground: () -> Unit = {},
+    onFreeformItemsChange: (List<RemoteCanvasItem>) -> Unit = {},
+    onExecuteCanvasItem: (RemoteCanvasItem) -> Unit = {},
+    onExecuteAction: (String, String) -> Unit = { _, _ -> },
     glassAlpha: Float = 0.34f,
     modifier: Modifier = Modifier,
 ) {
-    val colors = JaasTheme.colors
-    val glass = JaasTheme.glass
-    val isDark = colors.isDark
+    val baseColors = JaasTheme.colors
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val hazeState = rememberHazeState()
     val supportsHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val vibration = uiState.settings.vibrationEnabled
     val deviceTitle = uiState.selectedDevice?.name ?: stringResource(R.string.status_no_tv)
     val cfg = uiState.activeProfile.customization
-    val resolvedAlpha = cfg.buttonTransparency.coerceIn(0.15f, 0.90f)
+    val selectedModel = uiState.settings.remoteScreenModel
+    val surfaceTheme = uiState.settings.remoteSurfaceTheme
+    val palette = resolvedPalette ?: rememberResolvedRemotePalette(
+        surfaceTheme = surfaceTheme,
+        customBackground = customBackground,
+        baseColors = baseColors,
+    )
+    val activeGridItems = remember(freeformItems, selectedModel, uiState.allInstalledApps) {
+        freeformItems.ifEmpty {
+            RemoteGridEngine.itemsForModel(
+                model = selectedModel,
+                installedApps = uiState.allInstalledApps,
+                isGlassStyle = true,
+            )
+        }
+    }
+    val resolvedAlpha = if (customBackground.mode != com.example.jaasremote.domain.model.RemoteBackgroundMode.THEME_DEFAULT) {
+        customBackground.buttonGlassOpacity.coerceIn(0.35f, 0.96f)
+    } else {
+        cfg.buttonTransparency.coerceIn(0.15f, 0.90f)
+    }
     val resolvedBlur = cfg.glassBlurDp.coerceIn(8, 36)
-    val resolvedAccent = JaasTheme.resolveAccent(cfg.accentColorHex, colors.accent)
     val surfaceStyle = remember(hazeState, supportsHardwareBlur, resolvedAlpha, resolvedBlur) {
         RemoteSurfaceStyle(
             isGlass = true,
@@ -170,21 +217,19 @@ fun LiquidGlassRemoteScreen(
             blurRadiusDp = resolvedBlur,
         )
     }
-    val bgBase = if (isDark) {
-        when (cfg.backgroundStyle) {
-            RemoteBackgroundStyle.AMOLED_BLACK -> Color(0xFF000000)
-            RemoteBackgroundStyle.OBSIDIAN -> Color(0xFF0A0D12)
-            RemoteBackgroundStyle.AURORA_GLASS -> Color(0xFF000000)
-            RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFF050A1B)
-        }
-    } else {
-        when (cfg.backgroundStyle) {
-            RemoteBackgroundStyle.AMOLED_BLACK,
-            RemoteBackgroundStyle.OBSIDIAN -> Color(0xFFF3F6FC)
-            RemoteBackgroundStyle.AURORA_GLASS -> Color(0xFFEEF2FC)
-            RemoteBackgroundStyle.MIDNIGHT_BLUE -> Color(0xFFEAF0FC)
-        }
-    }
+    var topBandHeightPx by remember { mutableIntStateOf(0) }
+
+    CompositionLocalProvider(LocalJaasColors provides palette.extendedColors) {
+    MaterialTheme(
+        colorScheme = palette.colorScheme,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes,
+    ) {
+    val colors = JaasTheme.colors
+    val glass = JaasTheme.glass
+    val isDark = colors.isDark
+    val resolvedAccent = JaasTheme.resolveAccent(cfg.accentColorHex, colors.accent)
+    val bgBase by animateColorAsState(colors.background, animationSpec = tween(260), label = "glass_bg_anim")
 
     val driftTransition = rememberInfiniteTransition(label = "glass_ambient_drift")
     val drift by driftTransition.animateFloat(
@@ -201,6 +246,10 @@ fun LiquidGlassRemoteScreen(
         painterResource(R.drawable.img_liquid_glass_bg)
     } else null
 
+    val photoFile = remember(palette.customPhotoPath) {
+        palette.customPhotoPath?.let { File(it) }?.takeIf { it.exists() }
+    }
+
     Box(modifier = modifier.fillMaxSize().background(bgBase)) {
         // BACKGROUND SOURCE CAPTURED BY HAZE
         Box(
@@ -208,7 +257,37 @@ fun LiquidGlassRemoteScreen(
                 .fillMaxSize()
                 .hazeSource(state = hazeState),
         ) {
-            if (isDark && cfg.backgroundStyle == RemoteBackgroundStyle.AURORA_GLASS) {
+            if (photoFile != null) {
+                val cacheKey = "${photoFile.absolutePath}_${photoFile.lastModified()}"
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(photoFile)
+                        .memoryCacheKey(cacheKey)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (palette.gradientStops.size >= 2) {
+                val gradBrush = if (palette.gradientDirection == GradientDirection.DIAGONAL) {
+                    Brush.linearGradient(
+                        colors = palette.gradientStops,
+                        start = Offset(0f, 0f),
+                        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                    )
+                } else {
+                    Brush.verticalGradient(colors = palette.gradientStops)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(gradBrush),
+                )
+            } else if (isDark && cfg.backgroundStyle == RemoteBackgroundStyle.AURORA_GLASS &&
+                surfaceTheme == RemoteSurfaceTheme.MIDNIGHT_OLED &&
+                customBackground.mode == com.example.jaasremote.domain.model.RemoteBackgroundMode.THEME_DEFAULT
+            ) {
                 AsyncImage(
                     model = R.drawable.img_liquid_glass_bg,
                     contentDescription = null,
@@ -224,9 +303,25 @@ fun LiquidGlassRemoteScreen(
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(
-                                    Color(0xFFF8FAFF),
-                                    Color(0xFFEDF2FE),
-                                    Color(0xFFE8EEFF),
+                                    colors.surface,
+                                    bgBase,
+                                    colors.buttonBorder.copy(alpha = 0.25f),
+                                ),
+                                start = Offset(0f, 0f),
+                                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                            ),
+                        ),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    bgBase,
+                                    colors.surface,
+                                    bgBase,
                                 ),
                                 start = Offset(0f, 0f),
                                 end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
@@ -234,6 +329,14 @@ fun LiquidGlassRemoteScreen(
                         ),
                 )
             }
+            if (palette.overlayScrimColor.alpha > 0.001f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.overlayScrimColor),
+                )
+            }
+            if (photoFile == null) {
             // Soft drifting radial gradient aurora orbs to give frosted lenses real depth
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val orbOneCenter = Offset(
@@ -279,6 +382,7 @@ fun LiquidGlassRemoteScreen(
                     radius = size.minDimension * 0.65f,
                 )
             }
+            }
         }
 
         // FOREGROUND FROSTED LIQUID GLASS CONTROLS
@@ -294,7 +398,6 @@ fun LiquidGlassRemoteScreen(
                     .widthIn(max = 460.dp)
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) {
-                val dpadDiameter = (maxWidth * 0.72f).coerceIn(216.dp, 240.dp)
                 val compactHeight = maxHeight < 700.dp
 
                 Column(
@@ -369,7 +472,38 @@ fun LiquidGlassRemoteScreen(
                                 }
                             }
 
-                            if (cfg.isVisible(BuiltInButtonId.POWER)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                GlassLensContainer(
+                                    hazeState = hazeState,
+                                    supportsHardwareBlur = supportsHardwareBlur,
+                                    shape = CircleShape,
+                                    alpha = resolvedAlpha,
+                                    blurRadius = resolvedBlur.dp,
+                                    tintOverride = if (isFreeformEditMode) resolvedAccent.copy(alpha = 0.24f) else null,
+                                    borderOverride = if (isFreeformEditMode) resolvedAccent else null,
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            if (isFreeformEditMode) onFinishFreeformEdit() else onEnterFreeformEdit()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag("glass_customize_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Tune,
+                                            contentDescription = if (isFreeformEditMode) "Finish customizing remote" else "Customize remote layout",
+                                            tint = if (isFreeformEditMode) resolvedAccent else colors.textPrimary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+
+                                if (cfg.isVisible(BuiltInButtonId.POWER)) {
                                 RemoteTouchSurface(
                                     contentDescription = stringResource(R.string.cd_power),
                                     vibrationEnabled = vibration,
@@ -403,38 +537,72 @@ fun LiquidGlassRemoteScreen(
                             } else {
                                 Spacer(Modifier.size(48.dp))
                             }
+                            }
                         }
 
                         Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
 
-                        CompactRemoteStatusBar(
-                            activeTransport = uiState.activeTransport,
-                            connectionState = uiState.connectionState,
-                            bluetoothState = uiState.bluetoothState,
-                            hasSavedDevice = uiState.selectedDevice != null,
-                            isWifiOnline = uiState.isWifiOnline,
-                            surfaceStyle = surfaceStyle,
-                            vibrationEnabled = vibration,
-                            onSelectTransport = onSelectTransport,
-                            onRetry = onRetry,
-                            onOpenSetup = onOpenSetup,
-                            onOpenPairing = onOpenPairing,
-                            onOpenBluetoothSettings = onOpenSettings,
-                        )
+                        // Top band reserves the exact View-mode height so toggling Edit Mode creates ZERO vertical jump.
+                        if (isFreeformEditMode) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (topBandHeightPx > 0) {
+                                            Modifier.height(with(density) { topBandHeightPx.toDp() })
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
+                                FreeformEditToolbar(
+                                    snapEnabled = freeformSnapEnabled,
+                                    onDone = onFinishFreeformEdit,
+                                    onAdd = onOpenAddCanvasSheet,
+                                    onToggleSnap = onToggleFreeformSnap,
+                                    onOpenModels = onOpenModelsSheet,
+                                    onReset = onResetFreeformLayout,
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { if (it.height > 0) topBandHeightPx = it.height },
+                            ) {
+                                CompactRemoteStatusBar(
+                                    activeTransport = uiState.activeTransport,
+                                    connectionState = uiState.connectionState,
+                                    bluetoothState = uiState.bluetoothState,
+                                    hasSavedDevice = uiState.selectedDevice != null,
+                                    isWifiOnline = uiState.isWifiOnline,
+                                    surfaceStyle = surfaceStyle,
+                                    vibrationEnabled = vibration,
+                                    onSelectTransport = onSelectTransport,
+                                    onRetry = onRetry,
+                                    onOpenSetup = onOpenSetup,
+                                    onOpenPairing = onOpenPairing,
+                                    onOpenBluetoothSettings = onOpenSettings,
+                                )
 
-                        Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                                Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
 
-                        ModeSelectorBar(
-                            activeMode = uiState.activeMode,
-                            surfaceStyle = surfaceStyle,
-                            vibrationEnabled = vibration,
-                            onSelectMode = onSelectMode,
-                        )
+                                ModeSelectorBar(
+                                    activeMode = uiState.activeMode,
+                                    surfaceStyle = surfaceStyle,
+                                    vibrationEnabled = vibration,
+                                    onSelectMode = onSelectMode,
+                                    showMediaTab = uiState.settings.showMediaTab,
+                                    showNumpadTab = uiState.settings.showNumpadTab,
+                                )
+                            }
+                        }
 
                         Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
                     }
 
-                    // ACTIVE MODE BODY (P1 Liquid Glass D-Pad preserved cleanly under RemoteMode.REMOTE)
+                    // ACTIVE MODE BODY (Unified 4-column grid in both View & Edit modes: zero jump!)
                     Crossfade(
                         targetState = uiState.activeMode,
                         animationSpec = tween(220),
@@ -444,170 +612,41 @@ fun LiquidGlassRemoteScreen(
                             .fillMaxWidth(),
                     ) { mode ->
                         when (mode) {
-                            RemoteMode.REMOTE -> Column(
+                            RemoteMode.REMOTE -> AnimatedContent(
+                                targetState = selectedModel,
+                                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+                                label = "glass_model_transition",
                                 modifier = Modifier.fillMaxSize(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                val orderedSlots = remember(uiState.activeProfile.slotOrder) {
-                                    RemoteSectionSlot.sanitizeOrder(uiState.activeProfile.slotOrder)
-                                }
-                                orderedSlots.forEach { slotKey ->
-                                    when (slotKey) {
-                                        RemoteSectionSlot.KEYBOARD.key -> {
-                                            if (cfg.isVisible(BuiltInButtonId.KEYBOARD_BAR)) {
-                                                val actionBtnHeight = (48f * cfg.buttonSizeScale).coerceIn(48f, 54f).dp
-                                                val actionShape = RoundedCornerShape(cfg.cornerRadiusDp.dp)
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                ) {
-                                                    RemoteTouchSurface(
-                                                        contentDescription = stringResource(R.string.action_open_keyboard),
-                                                        vibrationEnabled = vibration,
-                                                        onTap = onKeyboardClick,
-                                                        onLongPressStart = onOpenLayoutEditor,
-                                                        supportsLongPress = true,
-                                                        pressedScale = 0.96f,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .height(actionBtnHeight)
-                                                            .clip(actionShape)
-                                                            .testTag("glass_keyboard_button"),
-                                                    ) { pressed ->
-                                                        GlassLensContainer(
-                                                            hazeState = hazeState,
-                                                            supportsHardwareBlur = supportsHardwareBlur,
-                                                            shape = actionShape,
-                                                            alpha = resolvedAlpha,
-                                                            blurRadius = resolvedBlur.dp,
-                                                            tintOverride = if (pressed) resolvedAccent.copy(alpha = 0.16f) else null,
-                                                            borderOverride = if (pressed) resolvedAccent.copy(alpha = 0.6f) else null,
-                                                            modifier = Modifier.fillMaxSize(),
-                                                        ) {
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.Center,
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.Keyboard,
-                                                                    contentDescription = null,
-                                                                    tint = colors.textPrimary,
-                                                                    modifier = Modifier.size((19f * cfg.iconSizeScale).coerceIn(16f, 24f).dp),
-                                                                )
-                                                                if (cfg.showLabels) {
-                                                                    Spacer(Modifier.width(7.dp))
-                                                                    Text(
-                                                                        text = "Keyboard",
-                                                                        style = MaterialTheme.typography.labelLarge,
-                                                                        color = colors.textPrimary,
-                                                                        maxLines = 1,
-                                                                        overflow = TextOverflow.Ellipsis,
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-
-                                                    RemoteTouchSurface(
-                                                        contentDescription = stringResource(R.string.p3_cd_open_apps),
-                                                        vibrationEnabled = vibration,
-                                                        onTap = onOpenAppsLibrary,
-                                                        pressedScale = 0.96f,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .height(actionBtnHeight)
-                                                            .clip(actionShape)
-                                                            .testTag("open_apps_library_pill"),
-                                                    ) { pressed ->
-                                                        GlassLensContainer(
-                                                            hazeState = hazeState,
-                                                            supportsHardwareBlur = supportsHardwareBlur,
-                                                            shape = actionShape,
-                                                            alpha = resolvedAlpha,
-                                                            blurRadius = resolvedBlur.dp,
-                                                            tintOverride = if (pressed) resolvedAccent.copy(alpha = 0.16f) else null,
-                                                            borderOverride = if (pressed) resolvedAccent.copy(alpha = 0.6f) else null,
-                                                            modifier = Modifier.fillMaxSize(),
-                                                        ) {
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.Center,
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.Apps,
-                                                                    contentDescription = null,
-                                                                    tint = resolvedAccent,
-                                                                    modifier = Modifier.size((19f * cfg.iconSizeScale).coerceIn(16f, 24f).dp),
-                                                                )
-                                                                if (cfg.showLabels) {
-                                                                    Spacer(Modifier.width(7.dp))
-                                                                    Text(
-                                                                        text = "TV Apps",
-                                                                        style = MaterialTheme.typography.labelLarge,
-                                                                        color = colors.textPrimary,
-                                                                        maxLines = 1,
-                                                                        overflow = TextOverflow.Ellipsis,
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        RemoteSectionSlot.FAVORITES.key -> {
-                                            if (uiState.settings.showFavoriteAppsStrip && cfg.isVisible(BuiltInButtonId.FAVORITES_STRIP)) {
-                                                FavoriteAppsStrip(
-                                                    favorites = uiState.favoriteApps,
-                                                    installedApps = uiState.allInstalledApps,
-                                                    launchingPackage = uiState.launchingAppPackage,
-                                                    surfaceStyle = surfaceStyle,
-                                                    onLaunchApp = onLaunchFavoriteApp,
-                                                    onLaunchQuickShortcut = onLaunchQuickShortcut,
-                                                    onOpenAppsLibrary = onOpenAppsLibrary,
-                                                )
-                                            }
-                                        }
-
-                                        RemoteSectionSlot.CUSTOM_BUTTONS.key -> {
-                                            if (uiState.customButtons.isNotEmpty()) {
-                                                CustomButtonsStrip(
-                                                    buttons = uiState.customButtons,
-                                                    surfaceStyle = surfaceStyle,
-                                                    vibrationEnabled = vibration,
-                                                    showLabels = cfg.showLabels,
-                                                    iconSizeScale = cfg.iconSizeScale,
-                                                    cornerRadiusDp = cfg.cornerRadiusDp,
-                                                    glowIntensity = cfg.glowIntensity,
-                                                    onTap = { onCustomButtonAction(it, false) },
-                                                    onLongPress = { onCustomButtonAction(it, true) },
-                                                )
-                                            }
-                                        }
-
-                                        RemoteSectionSlot.DPAD.key -> {
-                                            if (cfg.isVisible(BuiltInButtonId.DPAD)) {
-                                                val sized = (dpadDiameter * cfg.dpadScale.coerceIn(0.90f, 1.04f))
-                                                    .coerceIn(216.dp, 244.dp)
-                                                GlassCircularDPad(
-                                                    diameter = sized,
-                                                    hazeState = hazeState,
-                                                    supportsHardwareBlur = supportsHardwareBlur,
-                                                    glassAlpha = resolvedAlpha,
-                                                    blurRadius = resolvedBlur.dp,
-                                                    accentColor = resolvedAccent,
-                                                    glowIntensity = cfg.glowIntensity,
-                                                    vibrationEnabled = vibration,
-                                                    onCommand = onCommand,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(Modifier.height(2.dp))
+                            ) { animModel ->
+                                FreeformRemoteCanvas(
+                                    items = if (animModel == selectedModel) activeGridItems
+                                    else RemoteGridEngine.itemsForModel(animModel, uiState.allInstalledApps, isGlassStyle = true),
+                                    isEditMode = isFreeformEditMode,
+                                    snapEnabled = freeformSnapEnabled,
+                                    surfaceTheme = surfaceTheme,
+                                    selectedModel = animModel,
+                                    onSelectModel = onSelectRemoteModel,
+                                    onSelectTheme = onSelectRemoteTheme,
+                                    installedApps = uiState.allInstalledApps,
+                                    savedMacros = uiState.activeInputProfile.customButtons.filter { it.isMacro },
+                                    onItemsChange = onFreeformItemsChange,
+                                    onExecuteItem = onExecuteCanvasItem,
+                                    onCommand = onCommand,
+                                    showAddSheet = showAddCanvasSheet,
+                                    onDismissAddSheet = onDismissAddCanvasSheet,
+                                    dPadStyle = uiState.settings.dPadStyle,
+                                    quadCornerButtons = uiState.settings.quadCornerButtons,
+                                    onSelectDPadStyle = onSelectDPadStyle,
+                                    onUpdateQuadCornerButtons = onUpdateQuadCornerButtons,
+                                    gridSpacing = gridSpacing,
+                                    customBackground = customBackground,
+                                    onGridSpacingChange = onGridSpacingChange,
+                                    onCustomBackgroundChange = onCustomBackgroundChange,
+                                    onClearCustomBackground = onClearCustomBackground,
+                                    onExecuteAction = onExecuteAction,
+                                    showModelsSheet = showModelsSheet,
+                                    onDismissModelsSheet = onDismissModelsSheet,
+                                )
                             }
 
                             RemoteMode.KEYBOARD -> KeyboardStudioPanel(
@@ -643,6 +682,7 @@ fun LiquidGlassRemoteScreen(
                                 onExecuteCustomButton = onExecuteInputCustomButton,
                                 onReleaseAll = onReleaseAllInputs,
                                 onOpenBluetoothSettings = onOpenSettings,
+                                onConnectBluetooth = onConnectBluetooth,
                                 onOpenStudioSettings = onOpenInputStudio,
                                 onClose = { onSelectMode(RemoteMode.REMOTE) },
                             )
@@ -660,466 +700,10 @@ fun LiquidGlassRemoteScreen(
                             )
                         }
                     }
-
-                    // BOTTOM GLASS CAPSULES (ordered by activeProfile.slotOrder)
-                    if (uiState.activeMode == RemoteMode.REMOTE) {
-                    val orderedBottomSlots = remember(uiState.activeProfile.slotOrder) {
-                        RemoteSectionSlot.sanitizeOrder(uiState.activeProfile.slotOrder)
-                            .filter { it == RemoteSectionSlot.NAV_ROW.key || it == RemoteSectionSlot.AUDIO_ROW.key }
-                    }
-                    val btnHeight = (54f * cfg.buttonSizeScale).coerceIn(48f, 62f).dp
-                    val pillCorner = cfg.cornerRadiusDp.dp
-                    val pillIconSize = (22f * cfg.iconSizeScale).coerceIn(18f, 26f).dp
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else (cfg.buttonSpacingDp - 1).coerceAtLeast(8).dp),
-                    ) {
-                        orderedBottomSlots.forEach { slotKey ->
-                            when (slotKey) {
-                                RemoteSectionSlot.NAV_ROW.key -> {
-                                    val showBack = cfg.isVisible(BuiltInButtonId.BACK)
-                                    val showHome = cfg.isVisible(BuiltInButtonId.HOME)
-                                    val showVoice = cfg.isVisible(BuiltInButtonId.VOICE)
-                                    if (showBack || showHome || showVoice) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(cfg.buttonSpacingDp.dp),
-                                        ) {
-                                            if (showBack) {
-                                                GlassPillIconButton(
-                                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                    contentDescription = stringResource(R.string.cd_remote_back),
-                                                    hazeState = hazeState,
-                                                    supportsHardwareBlur = supportsHardwareBlur,
-                                                    glassAlpha = resolvedAlpha,
-                                                    blurRadius = resolvedBlur.dp,
-                                                    cornerRadius = pillCorner,
-                                                    iconSize = pillIconSize,
-                                                    accentColor = resolvedAccent,
-                                                    vibrationEnabled = vibration,
-                                                    supportsLongPress = true,
-                                                    onTap = { onCommand(RemoteCommand.BACK, KeyAction.TAP) },
-                                                    onLongPressStart = { onCommand(RemoteCommand.BACK, KeyAction.LONG_PRESS_START) },
-                                                    onLongPressEnd = { onCommand(RemoteCommand.BACK, KeyAction.LONG_PRESS_END) },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(btnHeight)
-                                                        .testTag("glass_back_button"),
-                                                )
-                                            }
-                                            if (showHome) {
-                                                GlassPillIconButton(
-                                                    icon = Icons.Rounded.Home,
-                                                    contentDescription = stringResource(R.string.cd_remote_home),
-                                                    hazeState = hazeState,
-                                                    supportsHardwareBlur = supportsHardwareBlur,
-                                                    glassAlpha = resolvedAlpha,
-                                                    blurRadius = resolvedBlur.dp,
-                                                    cornerRadius = pillCorner,
-                                                    iconSize = pillIconSize,
-                                                    accentColor = resolvedAccent,
-                                                    vibrationEnabled = vibration,
-                                                    supportsLongPress = true,
-                                                    onTap = { onCommand(RemoteCommand.HOME, KeyAction.TAP) },
-                                                    onLongPressStart = { onCommand(RemoteCommand.HOME, KeyAction.LONG_PRESS_START) },
-                                                    onLongPressEnd = { onCommand(RemoteCommand.HOME, KeyAction.LONG_PRESS_END) },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(btnHeight)
-                                                        .testTag("glass_home_button"),
-                                                )
-                                            }
-                                            if (showVoice) {
-                                                GlassPillIconButton(
-                                                    icon = Icons.Rounded.Mic,
-                                                    contentDescription = stringResource(R.string.cd_remote_voice),
-                                                    hazeState = hazeState,
-                                                    supportsHardwareBlur = supportsHardwareBlur,
-                                                    glassAlpha = resolvedAlpha,
-                                                    blurRadius = resolvedBlur.dp,
-                                                    cornerRadius = pillCorner,
-                                                    iconSize = pillIconSize,
-                                                    accentColor = resolvedAccent,
-                                                    vibrationEnabled = vibration,
-                                                    tint = resolvedAccent,
-                                                    onTap = onVoiceClick,
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(btnHeight)
-                                                        .testTag("glass_voice_button"),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                RemoteSectionSlot.AUDIO_ROW.key -> {
-                                    val showMute = cfg.isVisible(BuiltInButtonId.MUTE)
-                                    val showPlayPause = cfg.isVisible(BuiltInButtonId.PLAY_PAUSE)
-                                    val showVolume = cfg.isVisible(BuiltInButtonId.VOLUME_ROCKER)
-                                    if (showMute || showPlayPause || showVolume) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(cfg.buttonSpacingDp.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if (showMute) {
-                                                GlassPillIconButton(
-                                                    icon = Icons.AutoMirrored.Rounded.VolumeMute,
-                                                    contentDescription = stringResource(R.string.cd_remote_mute),
-                                                    hazeState = hazeState,
-                                                    supportsHardwareBlur = supportsHardwareBlur,
-                                                    glassAlpha = resolvedAlpha,
-                                                    blurRadius = resolvedBlur.dp,
-                                                    cornerRadius = pillCorner,
-                                                    iconSize = pillIconSize,
-                                                    accentColor = resolvedAccent,
-                                                    vibrationEnabled = vibration,
-                                                    onTap = { onCommand(RemoteCommand.MUTE, KeyAction.TAP) },
-                                                    modifier = Modifier
-                                                        .weight(0.95f)
-                                                        .height(btnHeight)
-                                                        .testTag("glass_mute_button"),
-                                                )
-                                            }
-                                            if (showPlayPause) {
-                                                GlassPillIconButton(
-                                                    icon = Icons.Rounded.PlayArrow,
-                                                    contentDescription = stringResource(R.string.cd_remote_play_pause),
-                                                    hazeState = hazeState,
-                                                    supportsHardwareBlur = supportsHardwareBlur,
-                                                    glassAlpha = resolvedAlpha,
-                                                    blurRadius = resolvedBlur.dp,
-                                                    cornerRadius = pillCorner,
-                                                    iconSize = pillIconSize,
-                                                    accentColor = resolvedAccent,
-                                                    vibrationEnabled = vibration,
-                                                    onTap = { onCommand(RemoteCommand.PLAY_PAUSE, KeyAction.TAP) },
-                                                    modifier = Modifier
-                                                        .weight(0.95f)
-                                                        .height(btnHeight)
-                                                        .testTag("glass_play_pause_button"),
-                                                )
-                                            }
-                                            if (showVolume) {
-                                                GlassLensContainer(
-                                                    hazeState = hazeState,
-                                                    supportsHardwareBlur = supportsHardwareBlur,
-                                                    shape = RoundedCornerShape(pillCorner),
-                                                    alpha = resolvedAlpha,
-                                                    blurRadius = resolvedBlur.dp,
-                                                    modifier = Modifier
-                                                        .weight(1.7f)
-                                                        .height(btnHeight),
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        RemoteTouchSurface(
-                                                            contentDescription = stringResource(R.string.cd_remote_vol_down),
-                                                            vibrationEnabled = vibration,
-                                                            supportsRepeat = true,
-                                                            onTap = { onCommand(RemoteCommand.VOLUME_DOWN, KeyAction.TAP) },
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .height(btnHeight)
-                                                                .testTag("glass_vol_down_button"),
-                                                        ) { pressed ->
-                                                            Box(
-                                                                contentAlignment = Alignment.Center,
-                                                                modifier = Modifier
-                                                                    .fillMaxSize()
-                                                                    .background(if (pressed) resolvedAccent.copy(alpha = 0.16f) else Color.Transparent),
-                                                            ) {
-                                                                Icon(
-                                                                    Icons.Rounded.Remove,
-                                                                    contentDescription = null,
-                                                                    tint = colors.textPrimary,
-                                                                    modifier = Modifier.size(pillIconSize),
-                                                                )
-                                                            }
-                                                        }
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(1.dp)
-                                                                .height(26.dp)
-                                                                .background(glass.divider),
-                                                        )
-                                                        RemoteTouchSurface(
-                                                            contentDescription = stringResource(R.string.cd_remote_vol_up),
-                                                            vibrationEnabled = vibration,
-                                                            supportsRepeat = true,
-                                                            onTap = { onCommand(RemoteCommand.VOLUME_UP, KeyAction.TAP) },
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .height(btnHeight)
-                                                                .testTag("glass_vol_up_button"),
-                                                        ) { pressed ->
-                                                            Box(
-                                                                contentAlignment = Alignment.Center,
-                                                                modifier = Modifier
-                                                                    .fillMaxSize()
-                                                                    .background(if (pressed) resolvedAccent.copy(alpha = 0.16f) else Color.Transparent),
-                                                            ) {
-                                                                Icon(
-                                                                    Icons.Rounded.Add,
-                                                                    contentDescription = null,
-                                                                    tint = colors.textPrimary,
-                                                                    modifier = Modifier.size(pillIconSize),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun GlassCircularDPad(
-    diameter: Dp,
-    hazeState: HazeState,
-    supportsHardwareBlur: Boolean,
-    glassAlpha: Float,
-    blurRadius: Dp = 28.dp,
-    accentColor: Color = JaasTheme.colors.accent,
-    glowIntensity: Float = 0.45f,
-    vibrationEnabled: Boolean,
-    onCommand: (RemoteCommand, KeyAction) -> Unit,
-) {
-    val colors = JaasTheme.colors
-    val glass = JaasTheme.glass
-    val okSize = (diameter * 0.34f).coerceIn(74.dp, 84.dp)
-    val ringThickness = (diameter - okSize) / 2f
-    val arrowTouchThickness = 48.dp
-    val arrowEdgePad = ((ringThickness - arrowTouchThickness) / 2f).coerceAtLeast(8.dp)
-    val arrowSpan = (diameter * 0.36f).coerceIn(64.dp, 88.dp)
-    var activeDir by remember { mutableStateOf<RemoteCommand?>(null) }
-    val glowAlpha = (0.14f + 0.32f * glowIntensity).coerceIn(0f, 0.55f)
-
-    GlassLensContainer(
-        hazeState = hazeState,
-        supportsHardwareBlur = supportsHardwareBlur,
-        shape = CircleShape,
-        alpha = glassAlpha,
-        blurRadius = blurRadius,
-        modifier = Modifier.size(diameter),
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val glowCenter = when (activeDir) {
-                RemoteCommand.UP -> Offset(size.width / 2f, size.height * 0.17f)
-                RemoteCommand.DOWN -> Offset(size.width / 2f, size.height * 0.83f)
-                RemoteCommand.LEFT -> Offset(size.width * 0.17f, size.height / 2f)
-                RemoteCommand.RIGHT -> Offset(size.width * 0.83f, size.height / 2f)
-                else -> null
-            }
-            if (glowCenter != null) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(accentColor.copy(alpha = glowAlpha), Color.Transparent),
-                        center = glowCenter,
-                        radius = size.minDimension * 0.36f,
-                    ),
-                    center = glowCenter,
-                    radius = size.minDimension * 0.36f,
-                )
-            }
-        }
-
-        RemoteTouchSurface(
-            contentDescription = stringResource(R.string.cd_dpad_up),
-            vibrationEnabled = vibrationEnabled,
-            supportsRepeat = true,
-            onTap = { onCommand(RemoteCommand.UP, KeyAction.TAP) },
-            onPressedChange = { activeDir = if (it) RemoteCommand.UP else null },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = arrowEdgePad)
-                .size(width = arrowSpan, height = arrowTouchThickness)
-                .clip(RoundedCornerShape(24.dp))
-                .testTag("glass_dpad_up"),
-        ) { pressed ->
-            Icon(
-                Icons.Rounded.KeyboardArrowUp,
-                contentDescription = null,
-                tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-
-        RemoteTouchSurface(
-            contentDescription = stringResource(R.string.cd_dpad_down),
-            vibrationEnabled = vibrationEnabled,
-            supportsRepeat = true,
-            onTap = { onCommand(RemoteCommand.DOWN, KeyAction.TAP) },
-            onPressedChange = { activeDir = if (it) RemoteCommand.DOWN else null },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = arrowEdgePad)
-                .size(width = arrowSpan, height = arrowTouchThickness)
-                .clip(RoundedCornerShape(24.dp))
-                .testTag("glass_dpad_down"),
-        ) { pressed ->
-            Icon(
-                Icons.Rounded.KeyboardArrowDown,
-                contentDescription = null,
-                tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-
-        RemoteTouchSurface(
-            contentDescription = stringResource(R.string.cd_dpad_left),
-            vibrationEnabled = vibrationEnabled,
-            supportsRepeat = true,
-            onTap = { onCommand(RemoteCommand.LEFT, KeyAction.TAP) },
-            onPressedChange = { activeDir = if (it) RemoteCommand.LEFT else null },
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = arrowEdgePad)
-                .size(width = arrowTouchThickness, height = arrowSpan)
-                .clip(RoundedCornerShape(24.dp))
-                .testTag("glass_dpad_left"),
-        ) { pressed ->
-            Icon(
-                Icons.Rounded.KeyboardArrowLeft,
-                contentDescription = null,
-                tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-
-        RemoteTouchSurface(
-            contentDescription = stringResource(R.string.cd_dpad_right),
-            vibrationEnabled = vibrationEnabled,
-            supportsRepeat = true,
-            onTap = { onCommand(RemoteCommand.RIGHT, KeyAction.TAP) },
-            onPressedChange = { activeDir = if (it) RemoteCommand.RIGHT else null },
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = arrowEdgePad)
-                .size(width = arrowTouchThickness, height = arrowSpan)
-                .clip(RoundedCornerShape(24.dp))
-                .testTag("glass_dpad_right"),
-        ) { pressed ->
-            Icon(
-                Icons.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = if (pressed) accentColor else colors.textPrimary,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-
-        RemoteTouchSurface(
-            contentDescription = stringResource(R.string.cd_dpad_ok),
-            vibrationEnabled = vibrationEnabled,
-            supportsLongPress = true,
-            onTap = { onCommand(RemoteCommand.OK, KeyAction.TAP) },
-            onLongPressStart = { onCommand(RemoteCommand.OK, KeyAction.LONG_PRESS_START) },
-            onLongPressEnd = { onCommand(RemoteCommand.OK, KeyAction.LONG_PRESS_END) },
-            pressedScale = 0.92f,
-            modifier = Modifier
-                .size(okSize)
-                .clip(CircleShape)
-                .testTag("glass_dpad_ok"),
-        ) { pressed ->
-            val okIdleBorder = if (colors.isDark) glass.borderTop else accentColor.copy(alpha = 0.30f)
-            val okBorder by animateColorAsState(
-                if (pressed) accentColor else okIdleBorder,
-                label = "glass_ok_border",
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = when {
-                                pressed -> listOf(
-                                    accentColor.copy(alpha = if (colors.isDark) 0.30f else 0.22f),
-                                    glass.ambientA.copy(alpha = if (colors.isDark) 0.22f else 0.16f),
-                                )
-                                colors.isDark -> listOf(
-                                    Color.White.copy(alpha = 0.16f),
-                                    Color.White.copy(alpha = 0.05f),
-                                )
-                                else -> listOf(
-                                    Color(0xFFFFFFFF),
-                                    Color(0xFFE8EEFF),
-                                )
-                            },
-                        ),
-                    )
-                    .border(1.2.dp, okBorder, CircleShape),
-            ) {
-                Text(
-                    text = stringResource(R.string.label_ok),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = if (pressed || !colors.isDark) accentColor else colors.textPrimary,
-                )
-            }
-        }
     }
-}
-
-@Composable
-private fun GlassPillIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    hazeState: HazeState,
-    supportsHardwareBlur: Boolean,
-    glassAlpha: Float,
-    vibrationEnabled: Boolean,
-    onTap: () -> Unit,
-    modifier: Modifier = Modifier,
-    blurRadius: Dp = 22.dp,
-    cornerRadius: Dp = 31.dp,
-    iconSize: Dp = 24.dp,
-    accentColor: Color = JaasTheme.colors.accent,
-    tint: Color = JaasTheme.colors.textPrimary,
-    supportsLongPress: Boolean = false,
-    onLongPressStart: (() -> Unit)? = null,
-    onLongPressEnd: (() -> Unit)? = null,
-) {
-    RemoteTouchSurface(
-        contentDescription = contentDescription,
-        vibrationEnabled = vibrationEnabled,
-        supportsLongPress = supportsLongPress,
-        onTap = onTap,
-        onLongPressStart = onLongPressStart,
-        onLongPressEnd = onLongPressEnd,
-        modifier = modifier.clip(RoundedCornerShape(cornerRadius)),
-    ) { pressed ->
-        GlassLensContainer(
-            hazeState = hazeState,
-            supportsHardwareBlur = supportsHardwareBlur,
-            shape = RoundedCornerShape(cornerRadius),
-            alpha = glassAlpha,
-            blurRadius = blurRadius,
-            tintOverride = if (pressed) accentColor.copy(alpha = 0.18f) else null,
-            borderOverride = if (pressed) accentColor.copy(alpha = 0.65f) else null,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(iconSize),
-            )
-        }
     }
 }

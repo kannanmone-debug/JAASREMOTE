@@ -7,7 +7,13 @@ import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.AppSettings
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.DPadStyle
+import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.ProtocolType
+import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
@@ -64,11 +70,53 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setThemeMode(mode: AppThemeMode) {
-        viewModelScope.launch { repository.setThemeMode(mode) }
+        viewModelScope.launch {
+            repository.setThemeMode(mode)
+            val currentSurface = uiState.value.settings.remoteSurfaceTheme
+            when (mode) {
+                AppThemeMode.LIGHT -> if (currentSurface.isDark) {
+                    repository.setRemoteSurfaceTheme(RemoteSurfaceTheme.LIGHT_FROST)
+                }
+                AppThemeMode.DARK -> if (!currentSurface.isDark) {
+                    repository.setRemoteSurfaceTheme(RemoteSurfaceTheme.MIDNIGHT_OLED)
+                }
+                AppThemeMode.SYSTEM -> Unit
+            }
+        }
     }
 
     fun setPreferredTransport(transport: RemoteTransport) {
         viewModelScope.launch { repository.setPreferredTransport(transport) }
+    }
+
+    fun setRemoteScreenModel(model: RemoteScreenModel) {
+        viewModelScope.launch {
+            val isGlass = uiState.value.settings.uiStyle == UiStyle.LIQUID_GLASS
+            repository.setRemoteScreenModel(model)
+            repository.saveRemoteCanvasLayout(
+                RemoteGridEngine.itemsForModel(model = model, isGlassStyle = isGlass),
+            )
+        }
+    }
+
+    fun setRemoteSurfaceTheme(theme: RemoteSurfaceTheme) {
+        viewModelScope.launch { repository.setRemoteSurfaceTheme(theme) }
+    }
+
+    fun setDPadStyle(style: DPadStyle) {
+        viewModelScope.launch { repository.setDPadStyle(style) }
+    }
+
+    fun setGridSpacing(preset: GridSpacingPreset) {
+        viewModelScope.launch { repository.setGridSpacing(preset) }
+    }
+
+    fun setCustomBackground(config: CustomBackgroundConfig) {
+        viewModelScope.launch { repository.setCustomBackground(config) }
+    }
+
+    fun clearCustomBackground() {
+        viewModelScope.launch { repository.clearCustomBackground() }
     }
 
     // --- Bluetooth HID Remote Actions ---
@@ -147,6 +195,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setUsePhoneVolumeKeys(enabled: Boolean) {
         viewModelScope.launch { repository.setUsePhoneVolumeKeys(enabled) }
+    }
+
+    fun setShowMediaTab(enabled: Boolean) {
+        viewModelScope.launch { repository.setShowMediaTab(enabled) }
+    }
+
+    fun setShowNumpadTab(enabled: Boolean) {
+        viewModelScope.launch { repository.setShowNumpadTab(enabled) }
     }
 
     fun setProtocolPreference(protocolType: ProtocolType) {

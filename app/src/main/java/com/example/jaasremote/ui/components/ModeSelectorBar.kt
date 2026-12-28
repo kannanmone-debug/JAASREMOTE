@@ -52,7 +52,12 @@ fun ModeSelectorBar(
     vibrationEnabled: Boolean,
     onSelectMode: (RemoteMode) -> Unit,
     modifier: Modifier = Modifier,
+    showMediaTab: Boolean = false,
+    showNumpadTab: Boolean = false,
 ) {
+    val visibleModes = remember(showMediaTab, showNumpadTab) {
+        RemoteMode.visibleModes(showMediaTab = showMediaTab, showNumpadTab = showNumpadTab)
+    }
     val view = LocalView.current
     val colors = JaasTheme.colors
     val shape = RoundedCornerShape(26.dp)
@@ -67,11 +72,11 @@ fun ModeSelectorBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 3.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RemoteMode.entries.forEach { mode ->
+            visibleModes.forEach { mode ->
                 val isSelected = mode == activeMode
                 val bgColor by animateColorAsState(
                     targetValue = if (isSelected) {
@@ -109,7 +114,7 @@ fun ModeSelectorBar(
                                 onSelectMode(mode)
                             }
                         }
-                        .padding(horizontal = 2.dp, vertical = 4.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                         .testTag("mode_tab_${mode.name.lowercase()}"),
                 ) {
                     Icon(

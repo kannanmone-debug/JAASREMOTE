@@ -14,13 +14,20 @@ import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.CommandResult
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.CustomBackgroundConfig
+import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.DiscoveredDevice
+import com.example.jaasremote.domain.model.GridSpacingPreset
 import com.example.jaasremote.domain.model.HidKeyModifier
 import com.example.jaasremote.domain.model.HidMouseButton
 import com.example.jaasremote.domain.model.ImeSessionState
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.ProtocolType
+import com.example.jaasremote.domain.model.QuadCornerButton
+import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCommand
+import com.example.jaasremote.domain.model.RemoteScreenModel
+import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
@@ -41,6 +48,7 @@ class TvRepository @Inject constructor(
 ) {
     val devices: Flow<List<TvDevice>> = preferencesStore.devicesFlow
     val settings: Flow<AppSettings> = preferencesStore.settingsFlow
+    val remoteCanvasLayout: Flow<List<RemoteCanvasItem>> = preferencesStore.remoteCanvasLayoutFlow
     val connectionState: StateFlow<ConnectionState> = connectionManager.connectionState
     val bluetoothState: StateFlow<BluetoothHidState> = bluetoothHidManager.state
     val imeState: StateFlow<ImeSessionState> = connectionManager.imeState
@@ -179,4 +187,15 @@ class TvRepository @Inject constructor(
     suspend fun setTouchpadSensitivity(sensitivity: Float) = preferencesStore.setTouchpadSensitivity(sensitivity)
     suspend fun setShowFavoriteAppsStrip(enabled: Boolean) = preferencesStore.setShowFavoriteAppsStrip(enabled)
     suspend fun setUsePhoneVolumeKeys(enabled: Boolean) = preferencesStore.setUsePhoneVolumeKeys(enabled)
+    suspend fun saveRemoteCanvasLayout(items: List<RemoteCanvasItem>) = preferencesStore.saveRemoteCanvasLayout(items)
+    suspend fun clearRemoteCanvasLayout() = preferencesStore.clearRemoteCanvasLayout()
+    suspend fun setShowMediaTab(enabled: Boolean) = preferencesStore.setShowMediaTab(enabled)
+    suspend fun setShowNumpadTab(enabled: Boolean) = preferencesStore.setShowNumpadTab(enabled)
+    suspend fun setRemoteScreenModel(model: RemoteScreenModel) = preferencesStore.setRemoteScreenModel(model)
+    suspend fun setRemoteSurfaceTheme(theme: RemoteSurfaceTheme) = preferencesStore.setRemoteSurfaceTheme(theme)
+    suspend fun setDPadStyle(style: DPadStyle) = preferencesStore.setDPadStyle(style)
+    suspend fun setQuadCornerButtons(corners: List<QuadCornerButton>) = preferencesStore.setQuadCornerButtons(corners)
+    suspend fun setGridSpacing(preset: GridSpacingPreset) = preferencesStore.setGridSpacing(preset)
+    suspend fun setCustomBackground(config: CustomBackgroundConfig) = preferencesStore.setCustomBackground(config)
+    suspend fun clearCustomBackground() = preferencesStore.clearCustomBackground()
 }

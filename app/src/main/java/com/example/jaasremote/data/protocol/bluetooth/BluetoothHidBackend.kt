@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.example.jaasremote.domain.model.BluetoothHostInfo
@@ -45,6 +46,7 @@ interface BluetoothHidBackend {
     fun connectHost(address: String): Boolean
     fun disconnectHost(address: String): Boolean
     fun getBondedHosts(): List<BluetoothHostInfo>
+    fun getConnectedHosts(): List<BluetoothHostInfo> = emptyList()
     fun sendReport(address: String, reportId: Int, data: ByteArray): Boolean
     fun startListeningSystemEvents(callbacks: BluetoothHidCallbacks)
     fun stopListeningSystemEvents()
@@ -181,9 +183,39 @@ class AndroidBluetoothHidBackend(
                 val host = device.toHostInfo(isConnected = state == BluetoothProfile.STATE_CONNECTED)
                 callbacks.onConnectionStateChanged(host, state)
             }
+
+            override fun onGetReport(device: BluetoothDevice?, type: Byte, id: Byte, bufferSize: Int) {
+                if (gen != proxyGeneration || device == null) return
+                val reply = BluetoothHidReports.releaseReportFor(id.toInt() and 0xFF)
+                runCatching {
+                    hid.replyReport(device, type, id, reply.data)
+                }.onFailure { err ->
+                    Log.w(TAG, "replyReport failed id=${id.toInt()}: ${err.message}")
+                }
+            }
+
+            override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) {
+                if (gen != proxyGeneration) return
+                Log.d(TAG, "onSetReport type=$type id=${id.toInt()} len=${data?.size ?: 0}")
+            }
+
+            override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
+                if (gen != proxyGeneration) return
+                Log.d(TAG, "onSetProtocol protocol=$protocol")
+            }
+
+            override fun onVirtualCableUnplug(device: BluetoothDevice?) {
+                if (gen != proxyGeneration || device == null) return
+                callbacks.onConnectionStateChanged(
+                    device.toHostInfo(isConnected = false),
+                    BluetoothProfile.STATE_DISCONNECTED,
+                )
+            }
         }
         return runCatching {
             hid.registerApp(sdp, null, null, callbackExecutor, hidCallback)
+        }.onFailure { err ->
+            Log.w(TAG, "registerApp failed: ${err.message}")
         }.getOrDefault(false)
     }
 
@@ -243,12 +275,41 @@ class AndroidBluetoothHidBackend(
     }
 
     @SuppressLint("MissingPermission")
+    override fun getConnectedHosts(): List<BluetoothHostInfo> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptyList()
+        if (!hasRequiredPermissions()) return emptyList()
+        val hid = hidDeviceProxy ?: return emptyList()
+        return runCatching {
+            hid.connectedDevices.orEmpty().map { it.toHostInfo(isConnected = true) }
+        }.getOrDefault(emptyList())
+    }
+
+    @SuppressLint("MissingPermission")
     override fun sendReport(address: String, reportId: Int, data: ByteArray): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         if (!hasRequiredPermissions()) return false
-        val hid = hidDeviceProxy ?: return false
-        val device = findDevice(address) ?: return false
-        return runCatching { hid.sendReport(device, reportId, data) }.getOrDefault(false)
+        val hid = hidDeviceProxy
+        if (hid == null) {
+            Log.w(TAG, "sendReport($reportId) skipped: hidDeviceProxy is null")
+            return false
+        }
+        val connectedDevice = runCatching {
+            val connected = hid.connectedDevices.orEmpty()
+            connected.firstOrNull { it.address.equals(address, ignoreCase = true) }
+                ?: connected.firstOrNull()
+        }.getOrNull()
+        val device = connectedDevice ?: findDevice(address)
+        if (device == null) {
+            Log.w(TAG, "sendReport($reportId) skipped: host device not found for $address")
+            return false
+        }
+        val sent = runCatching { hid.sendReport(device, reportId, data) }
+            .onFailure { err -> Log.w(TAG, "sendReport($reportId) threw: ${err.message}") }
+            .getOrDefault(false)
+        if (!sent) {
+            Log.w(TAG, "hid.sendReport(id=$reportId, len=${data.size}, dev=${device.address}) returned false")
+        }
+        return sent
     }
 
     override fun startListeningSystemEvents(callbacks: BluetoothHidCallbacks) {
@@ -317,5 +378,9 @@ class AndroidBluetoothHidBackend(
             isConnected = isConnected,
             isBonded = safeBonded,
         )
+    }
+
+    companion object {
+        private const val TAG = "AndroidBtHid"
     }
 }

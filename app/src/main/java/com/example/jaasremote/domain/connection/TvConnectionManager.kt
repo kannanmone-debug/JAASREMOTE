@@ -90,12 +90,13 @@ class TvConnectionManager private constructor(
         networkMonitor: NetworkMonitor,
         preferencesStore: JaasPreferencesStore,
         logger: RemoteLogger,
+        discoveryManager: TvDiscoveryManager? = null,
     ) : this(
         miLinkConnection = miLinkConnection,
         androidTvRemoteConnection = androidTvRemoteConnection,
         networkMonitor = networkMonitor,
         preferencesStore = preferencesStore,
-        discoveryManager = null,
+        discoveryManager = discoveryManager,
         logger = logger,
         marker = false,
     )
@@ -115,6 +116,7 @@ class TvConnectionManager private constructor(
 
     private val commandMutex = Mutex()
     private val lifecycleMutex = Mutex()
+    private val connectLock = Any()
     private val sessionGenCounter = AtomicLong(0L)
 
     @Volatile private var activeConnection: TvConnection? = null
@@ -123,6 +125,8 @@ class TvConnectionManager private constructor(
     @Volatile private var autoReconnectEnabled: Boolean = true
     @Volatile private var manuallyDisconnected: Boolean = false
     @Volatile private var miLinkCooldownUntilMs: Long = 0L
+    @Volatile private var lastAutoConnectFailureMs: Long = 0L
+    @Volatile private var lastResumeCheckMs: Long = 0L
 
     private var connectJob: Job? = null
     private var reconnectJob: Job? = null
@@ -200,9 +204,12 @@ class TvConnectionManager private constructor(
         resetBackoff: Boolean = true,
         reason: String = "manual_or_initial",
         explicitProtocolSwitch: Boolean = false,
-    ) {
+    ) = synchronized(connectLock) {
         val currentDev = targetDevice
         val sameDevice = currentDev?.id == device.id && currentDev.host == device.host
+        val isManualRetry = reason == "manual_retry"
+        val isReady = _snapshot.value.isReadyForCommands && activeConnection?.isSessionReady() == true
+        val isInFlight = connectJob?.isActive == true
         if (explicitProtocolSwitch) {
             logger.d(TAG, "Explicit protocol switch requested -> ${device.preferredProtocol}")
             stickyProtocol = when (device.preferredProtocol) {
@@ -211,15 +218,24 @@ class TvConnectionManager private constructor(
                 ProtocolType.AUTO -> stickyProtocol
             }
             miLinkCooldownUntilMs = 0L
-        } else if (sameDevice && _snapshot.value.isReadyForCommands && activeConnection?.isSessionReady() == true) {
-            // Never interrupt a healthy active session with a redundant connect()!
-            logger.d(TAG, "Skipping redundant connect($reason): ${stickyProtocol ?: _activeProtocol.value} session is already READY")
-            return
+        } else if (
+            DirectReconnectPolicy.shouldSkipRedundantConnect(
+                sameDevice = sameDevice,
+                isReady = isReady,
+                isConnectInFlight = isInFlight,
+                isManualRetry = isManualRetry,
+                isExplicitProtocolSwitch = false,
+            )
+        ) {
+            // Never interrupt a healthy session OR an in-flight direct connect with duplicate resume calls.
+            logger.d(TAG, "Skipping redundant connect($reason): ready=$isReady inFlight=$isInFlight")
+            return@synchronized
         } else if (!sameDevice) {
             // Switching to a different TV resets per-device sticky memory and cooldown.
             stickyProtocol = device.lastConnectedProtocol
                 ?: if (device.isPaired) ActiveProtocol.ANDROID_TV_REMOTE_V2 else null
             miLinkCooldownUntilMs = 0L
+            lastAutoConnectFailureMs = 0L
         } else if (stickyProtocol == null) {
             stickyProtocol = device.lastConnectedProtocol
                 ?: if (device.isPaired) ActiveProtocol.ANDROID_TV_REMOTE_V2 else null
@@ -238,7 +254,7 @@ class TvConnectionManager private constructor(
         }
     }
 
-    /** Called by MainActivity on ON_RESUME (including after screen unlock). */
+    /** Called by MainActivity / RemoteHostScreen on ON_RESUME (debounced for single-flight direct reconnect). */
     fun onAppResumed() {
         val dev = targetDevice ?: return
         if (manuallyDisconnected) return
@@ -249,7 +265,24 @@ class TvConnectionManager private constructor(
             return
         }
 
+        val now = nowMs()
+        if (lastResumeCheckMs > 0L && (now - lastResumeCheckMs) in 0L until RESUME_DEBOUNCE_MS) {
+            logger.d(TAG, "onAppResumed() skipped: debounced duplicate lifecycle event")
+            return
+        }
+        lastResumeCheckMs = now
+
         val gen = sessionGenCounter.get()
+        // Avoid cancelling or duplicating a direct connect or backoff cycle that is already in progress.
+        if (connectJob?.isActive == true || reconnectJob?.isActive == true) {
+            logger.d(TAG, "onAppResumed() skipped: connect/reconnect already in flight")
+            return
+        }
+        val sinceFail = now - lastAutoConnectFailureMs
+        if (!snap.isReadyForCommands && lastAutoConnectFailureMs > 0L && sinceFail in 0L until RESUME_RETRY_COOLDOWN_MS) {
+            logger.d(TAG, "onAppResumed() skipped: cooldown active (${sinceFail}ms)")
+            return
+        }
         scope.launch {
             val conn = activeConnection
             if (snap.isReadyForCommands && conn != null && conn.isSessionReady()) {
@@ -260,11 +293,13 @@ class TvConnectionManager private constructor(
                     return@launch
                 }
                 logger.w(TAG, "onAppResumed() ping failed on ${conn.protocol.shortLabel}: ${pingResult.exceptionOrNull()?.message}")
-                if (autoReconnectEnabled && !manuallyDisconnected) {
+                if (autoReconnectEnabled && !manuallyDisconnected && connectJob?.isActive != true) {
                     connect(dev, resetBackoff = true, reason = "resume_ping_failed")
                 }
             } else if (autoReconnectEnabled && !manuallyDisconnected &&
                 sessionGenCounter.get() == gen &&
+                connectJob?.isActive != true &&
+                reconnectJob?.isActive != true &&
                 networkMonitor.isWifiOrLanConnected.value
             ) {
                 connect(dev, resetBackoff = true, reason = "resume_not_ready")
@@ -856,24 +891,30 @@ class TvConnectionManager private constructor(
         }
 
         val finalError = lastError ?: "Unable to connect to ${device.name}."
+        lastAutoConnectFailureMs = nowMs()
+        val willScheduleAutoReconnect =
+            sessionGenCounter.get() == gen &&
+                autoReconnectEnabled &&
+                !manuallyDisconnected &&
+                retryAttempt < MAX_AUTO_RETRIES
         _snapshot.update {
             it.copy(
                 device = device,
                 activeTransport = null,
                 authStatus = AuthStatus.UNAUTHENTICATED,
-                controlReadiness = ControlSessionReadiness.BROKEN,
+                controlReadiness = if (willScheduleAutoReconnect) ControlSessionReadiness.NOT_READY else ControlSessionReadiness.BROKEN,
                 lastErrorReason = finalError,
             )
         }
-        _connectionState.value = ConnectionState.Failed(
-            device = device,
-            message = finalError,
-            protocolTried = lastProtocol,
-            canRetry = true,
-        )
-
-        if (sessionGenCounter.get() == gen && autoReconnectEnabled && !manuallyDisconnected) {
+        if (willScheduleAutoReconnect) {
             scheduleReconnect(device, finalError, reason = "all_attempts_failed")
+        } else {
+            _connectionState.value = ConnectionState.Failed(
+                device = device,
+                message = finalError,
+                protocolTried = lastProtocol,
+                canRetry = true,
+            )
         }
     }
 
@@ -976,15 +1017,17 @@ class TvConnectionManager private constructor(
                     }
                     is ConnectionState.Failed -> {
                         logger.w(TAG, "Adapter ${adapter.protocol.shortLabel} reported FAILED gen=$gen: ${st.message}")
+                        val willAutoRetry = autoReconnectEnabled && !manuallyDisconnected && retryAttempt < MAX_AUTO_RETRIES
                         _snapshot.update {
                             it.copy(
                                 controlReadiness = ControlSessionReadiness.BROKEN,
                                 lastErrorReason = st.message,
                             )
                         }
-                        _connectionState.value = st
-                        if (autoReconnectEnabled && !manuallyDisconnected) {
+                        if (willAutoRetry) {
                             scheduleReconnect(device, st.message, reason = "adapter_stream_failed")
+                        } else {
+                            _connectionState.value = st
                         }
                     }
                     else -> {
@@ -1024,7 +1067,7 @@ class TvConnectionManager private constructor(
             )
             delay(backoffMs)
             if (!manuallyDisconnected && autoReconnectEnabled && sessionGenCounter.get() == scheduledGen) {
-                val refreshed = tryRefreshDeviceIp(device) ?: device
+                val refreshed = if (retryAttempt >= 3) tryRefreshDeviceIp(device) ?: device else device
                 if (!manuallyDisconnected && autoReconnectEnabled && sessionGenCounter.get() == scheduledGen) {
                     val nextGen = sessionGenCounter.incrementAndGet()
                     performConnect(nextGen, refreshed, reason = "backoff_retry_$reason")
@@ -1052,6 +1095,8 @@ class TvConnectionManager private constructor(
         private const val TAG = "ConnMgr"
         const val MAX_AUTO_RETRIES = 6
         const val MILINK_COOLDOWN_MS = 30_000L
+        private const val RESUME_DEBOUNCE_MS = 1_000L
+        private const val RESUME_RETRY_COOLDOWN_MS = 3_000L
         private const val BASE_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
 

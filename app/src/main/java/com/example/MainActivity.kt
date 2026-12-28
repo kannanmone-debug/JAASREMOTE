@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.jaasremote.data.repository.TvRepository
@@ -29,6 +30,7 @@ import com.example.jaasremote.widget.JaasWidgetHelper
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.JaasRemoteTheme
 import com.example.ui.theme.LightBackground
+import com.example.ui.theme.resolveEffectiveRemoteDark
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -42,8 +44,7 @@ class MainActivity : ComponentActivity() {
     @Volatile
     private var latestSettings: AppSettings? = null
 
-    @Volatile
-    private var isOnRemoteScreen: Boolean = true
+    private val isOnRemoteRouteState = mutableStateOf(true)
 
     @Volatile
     private var isAppForeground: Boolean = false
@@ -72,25 +73,34 @@ class MainActivity : ComponentActivity() {
                         .background(if (systemDark) AmoledBlack else LightBackground),
                 )
             } else {
-                val isDark = when (loadedSettings.themeMode) {
+                val appIsDark = when (loadedSettings.themeMode) {
                     AppThemeMode.SYSTEM -> systemDark
                     AppThemeMode.LIGHT -> false
                     AppThemeMode.DARK -> true
                 }
+                val onRemoteRoute by isOnRemoteRouteState
+                val remoteIsDark = resolveEffectiveRemoteDark(
+                    surfaceTheme = loadedSettings.remoteSurfaceTheme,
+                    customBackground = loadedSettings.customBackground,
+                )
+                val effectiveBarDark = if (onRemoteRoute) remoteIsDark else appIsDark
 
-                DisposableEffect(isDark) {
+                DisposableEffect(effectiveBarDark) {
                     enableEdgeToEdge(
-                        statusBarStyle = if (isDark) {
+                        statusBarStyle = if (effectiveBarDark) {
                             SystemBarStyle.dark(Color.TRANSPARENT)
                         } else {
                             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                         },
-                        navigationBarStyle = if (isDark) {
+                        navigationBarStyle = if (effectiveBarDark) {
                             SystemBarStyle.dark(Color.TRANSPARENT)
                         } else {
                             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                         },
                     )
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = !effectiveBarDark
+                    controller.isAppearanceLightNavigationBars = !effectiveBarDark
                     onDispose {}
                 }
 
@@ -100,7 +110,7 @@ class MainActivity : ComponentActivity() {
                         openTarget = target,
                         onOpenTargetConsumed = { pendingOpenTarget.value = null },
                         onRouteChanged = { route ->
-                            isOnRemoteScreen = route == JaasRoutes.ROUTE_REMOTE
+                            isOnRemoteRouteState.value = route == JaasRoutes.ROUTE_REMOTE
                         },
                     )
                 }
@@ -126,7 +136,7 @@ class MainActivity : ComponentActivity() {
                 action = event.action,
                 usePhoneVolumeKeys = currentSettings.usePhoneVolumeKeys,
                 isAppForeground = isAppForeground,
-                isOnRemoteScreen = isOnRemoteScreen,
+                isOnRemoteScreen = isOnRemoteRouteState.value,
                 isTvConnected = isTvConnected,
             )
             if (shouldConsume) {
@@ -135,7 +145,7 @@ class MainActivity : ComponentActivity() {
                     action = event.action,
                     usePhoneVolumeKeys = currentSettings.usePhoneVolumeKeys,
                     isAppForeground = isAppForeground,
-                    isOnRemoteScreen = isOnRemoteScreen,
+                    isOnRemoteScreen = isOnRemoteRouteState.value,
                     isTvConnected = isTvConnected,
                 )
                 if (command != null) {

@@ -8,6 +8,7 @@ import com.example.jaasremote.data.companion.CompanionProtocolCodec
 import com.example.jaasremote.data.db.AppShortcutDao
 import com.example.jaasremote.data.db.AppShortcutEntity
 import com.example.jaasremote.data.db.TvAppCacheEntity
+import com.example.jaasremote.domain.connection.DirectReconnectPolicy
 import com.example.jaasremote.domain.connection.TvConnectionManager
 import com.example.jaasremote.domain.model.ActiveProtocol
 import com.example.jaasremote.domain.model.AppShortcutCustomizationExtension
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,6 +59,7 @@ class TvAppLibraryRepository @Inject constructor(
     // Prevent repetitive background scans on every screen open
     @Volatile private var lastAutoSyncAtMs: Long = 0L
     @Volatile private var lastAutoSyncDeviceId: String? = null
+    private val syncMutex = Mutex()
 
     fun startCompanionDiscovery() = discoveryManager.startScan()
     fun stopCompanionDiscovery() = discoveryManager.stopScan()
@@ -147,8 +150,13 @@ class TvAppLibraryRepository @Inject constructor(
     }
 
     /** Auto-syncs only if paired and stale (> 2 minutes) to avoid redundant Wi-Fi scanning. */
-    suspend fun autoSyncIfStale(tvDeviceId: String?, hostHint: String? = null) {
+    suspend fun autoSyncIfStale(
+        tvDeviceId: String?,
+        hostHint: String? = null,
+        allowNsdFallback: Boolean = false,
+    ) {
         if (tvDeviceId.isNullOrBlank()) return
+        if (syncMutex.isLocked) return
         val cred = credentialStore.loadCredential(tvDeviceId) ?: run {
             loadCompanionState(tvDeviceId)
             return
@@ -162,7 +170,12 @@ class TvAppLibraryRepository @Inject constructor(
         } else {
             cred
         }
-        syncApps(tvDeviceId, forceRefresh = false, overrideHost = targetCred.host)
+        syncApps(
+            tvDeviceId = tvDeviceId,
+            forceRefresh = false,
+            overrideHost = targetCred.host,
+            allowNsdFallback = allowNsdFallback,
+        )
     }
 
     suspend fun pairCompanion(
@@ -217,7 +230,12 @@ class TvAppLibraryRepository @Inject constructor(
         tvDeviceId: String,
         forceRefresh: Boolean,
         overrideHost: String? = null,
+        allowNsdFallback: Boolean = forceRefresh,
     ): Result<Int> = withContext(Dispatchers.IO) {
+        if (!syncMutex.tryLock()) {
+            return@withContext Result.success(dao.getCachedAppsOnce(tvDeviceId).count { it.isInstalled })
+        }
+        try {
         val loadedCred = credentialStore.loadCredential(tvDeviceId)
         if (loadedCred == null) {
             _companionState.value = CompanionState(status = CompanionConnectionStatus.NOT_PAIRED)
@@ -241,7 +259,12 @@ class TvAppLibraryRepository @Inject constructor(
         }
 
         var response = companionClient.fetchApps(cred, forceRefresh)
-        if (response.isFailure && !isAuthOrCertError(response.exceptionOrNull())) {
+        val shouldFallback = response.isFailure && DirectReconnectPolicy.shouldTriggerCompanionNsdFallback(
+            allowNsdFallback = allowNsdFallback,
+            isAuthOrCertError = isAuthOrCertError(response.exceptionOrNull()),
+            isTransientUnreachable = DirectReconnectPolicy.isTimeoutOrUnreachableError(response.exceptionOrNull()),
+        )
+        if (shouldFallback) {
             val rediscovered = discoveryManager.refreshScanAndFindHost(
                 preferredDeviceName = cred.deviceName,
                 currentHost = cred.host,
@@ -333,6 +356,9 @@ class TvAppLibraryRepository @Inject constructor(
         // Fetch missing/updated icons sequentially off the main thread without blocking list display
         downloadMissingIcons(tvDeviceId, cred, appsResp.apps)
         Result.success(appsResp.apps.size)
+        } finally {
+            syncMutex.unlock()
+        }
     }
 
     private suspend fun downloadMissingIcons(
@@ -361,7 +387,12 @@ class TvAppLibraryRepository @Inject constructor(
             packageName = app.packageName,
             launchActivity = app.launchActivity.takeIf { it.isNotBlank() },
         )
-        if (res.isFailure && !isAuthOrCertError(res.exceptionOrNull())) {
+        val shouldRediscoverLaunch = res.isFailure && DirectReconnectPolicy.shouldTriggerCompanionNsdFallback(
+            allowNsdFallback = true,
+            isAuthOrCertError = isAuthOrCertError(res.exceptionOrNull()),
+            isTransientUnreachable = DirectReconnectPolicy.isTimeoutOrUnreachableError(res.exceptionOrNull()),
+        )
+        if (shouldRediscoverLaunch) {
             val rediscovered = discoveryManager.refreshScanAndFindHost(
                 preferredDeviceName = cred.deviceName,
                 currentHost = cred.host,
@@ -433,7 +464,17 @@ class TvAppLibraryRepository @Inject constructor(
                 packageName = packageName,
                 launchActivity = launchActivity?.takeIf { it.isNotBlank() },
             )
-            if (compRes.isFailure && !isAuthOrCertError(compRes.exceptionOrNull())) {
+            val wifiAlreadyConnectedToSavedHost = connectionManager.connectionState.value.let { st ->
+                st is com.example.jaasremote.domain.model.ConnectionState.Connected && st.device.host == activeCred.host
+            }
+            val shouldRediscoverQuick = compRes.isFailure &&
+                !wifiAlreadyConnectedToSavedHost &&
+                DirectReconnectPolicy.shouldTriggerCompanionNsdFallback(
+                    allowNsdFallback = true,
+                    isAuthOrCertError = isAuthOrCertError(compRes.exceptionOrNull()),
+                    isTransientUnreachable = DirectReconnectPolicy.isTimeoutOrUnreachableError(compRes.exceptionOrNull()),
+                )
+            if (shouldRediscoverQuick) {
                 val rediscovered = discoveryManager.refreshScanAndFindHost(
                     preferredDeviceName = activeCred.deviceName,
                     currentHost = activeCred.host,

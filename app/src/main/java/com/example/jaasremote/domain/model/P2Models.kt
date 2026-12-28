@@ -6,7 +6,30 @@ enum class RemoteMode(val label: String, val shortLabel: String) {
     KEYBOARD("Keyboard", "Keys"),
     TOUCHPAD("Touchpad", "Touch"),
     MEDIA("Media", "Media"),
-    NUMPAD("Number Pad", "123"),
+    NUMPAD("Number Pad", "123");
+
+    companion object {
+        fun visibleModes(
+            showMediaTab: Boolean = false,
+            showNumpadTab: Boolean = false,
+        ): List<RemoteMode> = buildList {
+            add(REMOTE)
+            add(KEYBOARD)
+            add(TOUCHPAD)
+            if (showMediaTab) add(MEDIA)
+            if (showNumpadTab) add(NUMPAD)
+        }
+
+        fun resolveVisibleMode(
+            mode: RemoteMode,
+            showMediaTab: Boolean = false,
+            showNumpadTab: Boolean = false,
+        ): RemoteMode = when (mode) {
+            MEDIA -> if (showMediaTab) MEDIA else REMOTE
+            NUMPAD -> if (showNumpadTab) NUMPAD else REMOTE
+            else -> mode
+        }
+    }
 }
 
 /**

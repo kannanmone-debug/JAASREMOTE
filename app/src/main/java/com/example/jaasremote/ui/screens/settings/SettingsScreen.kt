@@ -74,6 +74,7 @@ import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.UiStyle
+import com.example.jaasremote.ui.components.RemoteModelsAndThemesPicker
 import com.example.ui.theme.JaasTheme
 
 @Composable
@@ -92,6 +93,7 @@ fun SettingsScreen(
     var tvExpanded by remember { mutableStateOf(true) }
     var btExpanded by remember { mutableStateOf(false) }
     var appearanceExpanded by remember { mutableStateOf(false) }
+    var modelsExpanded by remember { mutableStateOf(false) }
     var controlsExpanded by remember { mutableStateOf(false) }
 
     val statusText by remember(uiState.connectionState) {
@@ -419,6 +421,55 @@ fun SettingsScreen(
                 }
 
                 HorizontalDivider(color = colors.divider)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { modelsExpanded = !modelsExpanded }
+                        .padding(vertical = 6.dp)
+                        .testTag("settings_remote_model_row"),
+                ) {
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Remote Model",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${uiState.settings.remoteScreenModel.displayName} • ${uiState.settings.remoteSurfaceTheme.displayName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        if (modelsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                    )
+                }
+                AnimatedVisibility(visible = modelsExpanded) {
+                    RemoteModelsAndThemesPicker(
+                        selectedModel = uiState.settings.remoteScreenModel,
+                        selectedTheme = uiState.settings.remoteSurfaceTheme,
+                        selectedDPadStyle = uiState.settings.dPadStyle,
+                        onSelectModel = viewModel::setRemoteScreenModel,
+                        onSelectTheme = viewModel::setRemoteSurfaceTheme,
+                        onSelectDPadStyle = viewModel::setDPadStyle,
+                        customBackground = uiState.settings.customBackground,
+                        onCustomBackgroundChange = viewModel::setCustomBackground,
+                        onClearCustomBackground = viewModel::clearCustomBackground,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+                    )
+                }
+                HorizontalDivider(color = colors.divider)
                 NavLinkRow(
                     title = "Customize Layout & Buttons",
                     icon = Icons.Rounded.AutoAwesome,
@@ -469,6 +520,20 @@ fun SettingsScreen(
                     checked = uiState.settings.showFavoriteAppsStrip,
                     onCheckedChange = viewModel::setShowFavoriteAppsStrip,
                     testTag = "toggle_show_favorites_strip",
+                )
+                HorizontalDivider(color = colors.divider)
+                SettingToggleRow(
+                    title = stringResource(R.string.settings_show_media_tab),
+                    checked = uiState.settings.showMediaTab,
+                    onCheckedChange = viewModel::setShowMediaTab,
+                    testTag = "toggle_show_media_tab",
+                )
+                HorizontalDivider(color = colors.divider)
+                SettingToggleRow(
+                    title = stringResource(R.string.settings_show_numpad_tab),
+                    checked = uiState.settings.showNumpadTab,
+                    onCheckedChange = viewModel::setShowNumpadTab,
+                    testTag = "toggle_show_numpad_tab",
                 )
             }
 

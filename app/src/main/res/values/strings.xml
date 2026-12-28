@@ -159,6 +159,8 @@
 
     <!-- P3 App Library & TV Companion -->
     <string name="settings_show_favorites_strip">Favourite Apps Strip</string>
+    <string name="settings_show_media_tab">Show Media Tab</string>
+    <string name="settings_show_numpad_tab">Show Numpad (123) Tab</string>
     <string name="p3_apps_title">TV Apps</string>
     <string name="p3_cd_open_apps">Open TV App Library</string>
     <string name="p3_scan_tv_apps">Scan TV Apps</string>
