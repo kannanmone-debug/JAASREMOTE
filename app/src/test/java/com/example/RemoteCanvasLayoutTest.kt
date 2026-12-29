@@ -218,15 +218,16 @@ class RemoteCanvasLayoutTest {
     }
 
     @Test
-    fun `13 surface themes have balanced light dark dynamic and gradient luminance`() {
-        assertEquals(13, RemoteSurfaceTheme.entries.size)
-        assertEquals(2, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.DYNAMIC })
-        assertEquals(4, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.LIGHT })
-        assertEquals(3, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.DARK })
+    fun `17 surface themes have balanced light dark dynamic and gradient luminance`() {
+        assertEquals(17, RemoteSurfaceTheme.entries.size)
+        assertEquals(3, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.DYNAMIC })
+        assertEquals(5, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.LIGHT })
+        assertEquals(5, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.DARK })
         assertEquals(4, RemoteSurfaceTheme.entries.count { it.category == ThemeCategory.GRADIENT })
 
-        // All 4 dedicated Light themes have genuine airy background luminance > 0.7f
+        // All 5 dedicated Light themes have genuine airy background luminance > 0.7f
         listOf(
+            RemoteSurfaceTheme.FLAT_LIGHT,
             RemoteSurfaceTheme.LIGHT_FROST,
             RemoteSurfaceTheme.WARM_SAND,
             RemoteSurfaceTheme.MINT_BREEZE,

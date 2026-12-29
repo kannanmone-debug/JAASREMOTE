@@ -32,7 +32,9 @@ import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.LiquidGlassOpticTokens
 import com.example.jaasremote.domain.model.PhotoScaleMode
 import com.example.jaasremote.domain.model.RemoteGridEngine
+import com.example.jaasremote.domain.model.ThemeButtonFinish
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.blendLightGlass
 import dev.chrisbanes.haze.HazeState
 import java.io.File
 
@@ -104,20 +106,67 @@ fun Modifier.iosLiquidGlassSurface(
     borderWidth: Dp = 1.dp,
     animatePress: Boolean = false,
 ): Modifier {
-    val isDark = JaasTheme.isDark
+    val colors = JaasTheme.colors
+    val isDark = colors.isDark
+    val finish = JaasTheme.buttonFinish
     val glass = JaasTheme.glass
+    val pressScale by animateFloatAsState(
+        targetValue = if (animatePress && pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
+        label = "glass_press_scale",
+    )
+
+    // PLAIN_FLAT / SOFT_FLAT: zero shadows, zero diagonal specular rims, zero sheen, zero bevels.
+    if (finish.isFlat) {
+        val baseOpaque = Color(
+            red = colors.buttonSurface.red,
+            green = colors.buttonSurface.green,
+            blue = colors.buttonSurface.blue,
+            alpha = 1f,
+        )
+        val fillColor = when {
+            isActive -> accentColor.copy(alpha = if (isDark) 0.24f else 0.14f).let {
+                if (finish == ThemeButtonFinish.PLAIN_FLAT) {
+                    if (isDark) blendLightGlass(colors.buttonSurface, accentColor, 0.24f)
+                    else blendLightGlass(Color.White, accentColor, 0.14f)
+                } else it
+            }
+            tintOverride != null -> {
+                val cleanTint = Color(tintOverride.red, tintOverride.green, tintOverride.blue, 1f)
+                blendLightGlass(baseOpaque, cleanTint, if (pressed) 0.26f else 0.16f)
+            }
+            pressed -> colors.buttonElevated
+            else -> baseOpaque
+        }
+        val flatBorder = when {
+            borderOverride != null -> borderOverride
+            isActive -> accentColor.copy(alpha = if (isDark) 0.72f else 0.55f)
+            tintOverride != null -> Color(tintOverride.red, tintOverride.green, tintOverride.blue, 0.36f)
+            else -> colors.buttonBorder
+        }
+        val effectiveFlatBorderWidth = if (borderOverride != null || isActive) borderWidth else 1.dp
+        return this
+            .then(
+                if (animatePress) {
+                    Modifier.graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .clip(shape)
+            .background(fillColor)
+            .border(width = effectiveFlatBorderWidth, color = flatBorder, shape = shape)
+    }
+
     val optic = LiquidGlassOpticTokens.compute(
         transparency = transparency,
         glassBlurDp = glassBlurDp,
         glowIntensity = glowIntensity,
         isDark = isDark,
         pressed = pressed,
-    )
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (animatePress && pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f),
-        label = "glass_press_scale",
     )
 
     // One UI 8.5 translucent glass projection:
@@ -415,9 +464,10 @@ fun AdaptiveSurfaceBox(
 ) {
     val colors = JaasTheme.colors
     val isDark = colors.isDark
+    val isPlainFlat = JaasTheme.isPlainFlat
     val resolvedAccent = accentHighlight ?: colors.accent
 
-    if (surfaceStyle.isGlass) {
+    if (surfaceStyle.isGlass && !isPlainFlat) {
         GlassLensContainer(
             hazeState = surfaceStyle.hazeState,
             supportsHardwareBlur = surfaceStyle.supportsHardwareBlur,
@@ -443,6 +493,17 @@ fun AdaptiveSurfaceBox(
         )
     } else {
         val fillColor = when {
+            isPlainFlat && pressed -> {
+                if (accentHighlight != null) {
+                    blendLightGlass(colors.buttonSurface, resolvedAccent, if (isDark) 0.26f else 0.18f)
+                } else {
+                    colors.buttonElevated
+                }
+            }
+            isPlainFlat && accentHighlight != null -> {
+                blendLightGlass(colors.buttonSurface, resolvedAccent, if (isDark) 0.18f else 0.12f)
+            }
+            isPlainFlat -> colors.buttonSurface
             pressed -> if (accentHighlight != null) {
                 resolvedAccent.copy(alpha = if (isDark) 0.22f else 0.16f)
             } else {
@@ -456,7 +517,7 @@ fun AdaptiveSurfaceBox(
             accentHighlight != null -> resolvedAccent.copy(alpha = 0.42f)
             else -> colors.buttonBorder
         }
-        val shadowModifier = if (!isDark && fillColor.alpha >= 0.85f) {
+        val shadowModifier = if (!isPlainFlat && !isDark && fillColor.alpha >= 0.85f) {
             Modifier.shadow(
                 elevation = if (pressed) 1.dp else 3.dp,
                 shape = shape,

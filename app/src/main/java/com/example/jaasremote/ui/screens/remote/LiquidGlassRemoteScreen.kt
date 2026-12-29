@@ -834,7 +834,7 @@ fun LiquidGlassRemoteScreen(
                                     if (cfg.isVisible(BuiltInButtonId.POWER)) {
                                         val powerTint = colors.error
                                         Box(contentAlignment = Alignment.Center) {
-                                            if (!isDark) {
+                                            if (!isDark && !JaasTheme.isPlainFlat) {
                                                 Box(
                                                     modifier = Modifier
                                                         .size(52.dp)

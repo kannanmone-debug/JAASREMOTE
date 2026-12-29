@@ -168,6 +168,7 @@ import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.domain.model.VolumeControlStyle
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.blendLightGlass
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -4667,14 +4668,28 @@ private fun CircularDPadCore(
         ) {
             Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = "Right", tint = chevronTint, modifier = Modifier.size(arrowIconSize))
         }
+        val isPlainFlatTheme = JaasTheme.isPlainFlat
+        val okFlatFill = if (colors.isDark) {
+            blendLightGlass(colors.buttonSurface, themeAccent, 0.22f)
+        } else {
+            blendLightGlass(colors.buttonSurface, colors.accent, 0.14f)
+        }
+        val okFlatFg = if (colors.isDark) colors.textPrimary else {
+            if (colors.accent.luminance() > 0.35f) lerp(colors.accent, Color(0xFF0F172A), 0.50f)
+            else colors.accent
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .size(okSize)
                 .then(
-                    if (isLightGlass) {
-                        Modifier
+                    when {
+                        isPlainFlatTheme -> Modifier
+                            .clip(CircleShape)
+                            .background(okFlatFill)
+                            .border(1.dp, colors.accent.copy(alpha = if (colors.isDark) 0.52f else 0.42f), CircleShape)
+                        isLightGlass -> Modifier
                             .shadow(9.dp, CircleShape, ambientColor = colors.accent.copy(alpha = 0.24f), spotColor = colors.shadow)
                             .shadow(3.dp, CircleShape, ambientColor = Color(0x2A102620), spotColor = Color(0x2A102620))
                             .clip(CircleShape)
@@ -4698,8 +4713,7 @@ private fun CircularDPadCore(
                                 ),
                                 CircleShape,
                             )
-                    } else {
-                        Modifier
+                        else -> Modifier
                             .shadow(8.dp, CircleShape, ambientColor = themeAccent.copy(alpha = 0.30f), spotColor = Color(0x99000000))
                             .clip(CircleShape)
                             .background(
@@ -4733,7 +4747,7 @@ private fun CircularDPadCore(
                 }
                 .testTag("dpad_center_ok"),
         ) {
-            if (isLightGlass) {
+            if (isLightGlass && !isPlainFlatTheme) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawArc(
                         color = Color.White.copy(alpha = 0.84f),
@@ -4750,7 +4764,11 @@ private fun CircularDPadCore(
                 text = "OK",
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = okFontSp),
                 fontWeight = FontWeight.Bold,
-                color = if (isLightGlass) colors.accent else themeText,
+                color = when {
+                    isPlainFlatTheme -> okFlatFg
+                    isLightGlass -> colors.accent
+                    else -> themeText
+                },
                 maxLines = 1,
             )
         }

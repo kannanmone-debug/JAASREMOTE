@@ -29,7 +29,7 @@ class MegaControlsAndStylesTest {
         assertEquals(5, VolumeControlStyle.entries.size)
         assertEquals(2, JoystickMode.entries.size)
         assertEquals(10, DPadStyle.entries.size)
-        assertEquals(10, RemoteCanvasAppearance.entries.size)
+        assertEquals(11, RemoteCanvasAppearance.entries.size)
         assertEquals(12, RemoteScreenModel.entries.size)
         assertEquals(3, HapticIntensity.entries.size)
 

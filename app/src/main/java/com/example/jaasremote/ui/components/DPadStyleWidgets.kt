@@ -47,6 +47,7 @@ import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.UiStyle
+import com.example.ui.theme.JaasTheme
 import kotlin.math.abs
 
 /** Beveled regular octagon shape for [DPadStyle.OCTAGON_PRO]. */
@@ -349,21 +350,24 @@ fun ExtendedDPadGeometry(
                     )
                     .then(if (isEditMode) Modifier.clickable(onClick = onSelectTile) else Modifier),
             ) {
+                val isPlainFlatTheme = JaasTheme.isPlainFlat
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val r = size.minDimension / 2f
-                    // Concave dished TV remote bevel rings
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent, Color.White.copy(alpha = 0.14f)),
-                            center = c,
+                    if (!isPlainFlatTheme) {
+                        // Concave dished TV remote bevel rings
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent, Color.White.copy(alpha = 0.14f)),
+                                center = c,
+                                radius = r * 0.92f,
+                            ),
                             radius = r * 0.92f,
-                        ),
-                        radius = r * 0.92f,
-                        center = c,
-                    )
-                    drawCircle(contentColor.copy(alpha = 0.18f), radius = r * 0.72f, style = Stroke(1.dp.toPx()))
-                    drawCircle(contentColor.copy(alpha = 0.22f), radius = r * 0.44f, style = Stroke(1.5.dp.toPx()))
+                            center = c,
+                        )
+                    }
+                    drawCircle(contentColor.copy(alpha = 0.16f), radius = r * 0.72f, style = Stroke(1.dp.toPx()))
+                    drawCircle(contentColor.copy(alpha = 0.20f), radius = r * 0.44f, style = Stroke(1.dp.toPx()))
                 }
                 DirectionalEdgeArrows(
                     arrowBoxSize = (42f * scaleFactor).coerceIn(34f, 52f).dp,

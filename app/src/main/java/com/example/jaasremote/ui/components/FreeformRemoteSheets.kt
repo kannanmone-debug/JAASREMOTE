@@ -199,20 +199,21 @@ fun ThemeAndBackgroundPicker(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Color Palette selector: Material You | Solid | Gradient (keeps ThemeCategory enum untouched)
+        // Color Palette selector: Material You | Flat / Solid | Gradient (keeps ThemeCategory enum untouched)
         val paletteGroups = remember {
             listOf(
                 Triple("material_you", "Material You", listOf(ThemeCategory.DYNAMIC)),
-                Triple("solid", "Solid", listOf(ThemeCategory.LIGHT, ThemeCategory.DARK)),
+                Triple("solid", "Flat / Solid", listOf(ThemeCategory.LIGHT, ThemeCategory.DARK)),
                 Triple("gradient", "Gradient", listOf(ThemeCategory.GRADIENT)),
             )
         }
         var activePaletteKey by remember(selectedTheme) {
             mutableStateOf(
-                when (selectedTheme.category) {
-                    ThemeCategory.DYNAMIC -> "material_you"
-                    ThemeCategory.LIGHT, ThemeCategory.DARK -> "solid"
-                    ThemeCategory.GRADIENT -> "gradient"
+                when {
+                    selectedTheme == RemoteSurfaceTheme.FLAT_MATERIAL -> "solid"
+                    selectedTheme.category == ThemeCategory.DYNAMIC -> "material_you"
+                    selectedTheme.category == ThemeCategory.LIGHT || selectedTheme.category == ThemeCategory.DARK -> "solid"
+                    else -> "gradient"
                 },
             )
         }
@@ -227,7 +228,8 @@ fun ThemeAndBackgroundPicker(
         ) {
             paletteGroups.forEach { (key, label, cats) ->
                 val isCatSelected = key == activePaletteKey
-                val hasActiveThemeInGroup = selectedTheme.category in cats
+                val hasActiveThemeInGroup = selectedTheme.category in cats ||
+                    (key == "solid" && selectedTheme == RemoteSurfaceTheme.FLAT_MATERIAL)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -263,8 +265,22 @@ fun ThemeAndBackgroundPicker(
         val activeCats = remember(activePaletteKey) {
             paletteGroups.firstOrNull { it.first == activePaletteKey }?.third ?: listOf(activeCategory)
         }
-        val themesInCategory = remember(activeCats) {
-            RemoteSurfaceTheme.entries.filter { it.category in activeCats }
+        val themesInCategory = remember(activePaletteKey, activeCats) {
+            if (activePaletteKey == "solid") {
+                listOf(
+                    RemoteSurfaceTheme.FLAT_LIGHT,
+                    RemoteSurfaceTheme.FLAT_DARK,
+                    RemoteSurfaceTheme.FLAT_AMOLED,
+                    RemoteSurfaceTheme.FLAT_MATERIAL,
+                ) + RemoteSurfaceTheme.entries.filter {
+                    it.category in activeCats &&
+                        it != RemoteSurfaceTheme.FLAT_LIGHT &&
+                        it != RemoteSurfaceTheme.FLAT_DARK &&
+                        it != RemoteSurfaceTheme.FLAT_AMOLED
+                }
+            } else {
+                RemoteSurfaceTheme.entries.filter { it.category in activeCats }
+            }
         }
         Row(
             modifier = Modifier

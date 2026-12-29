@@ -449,6 +449,7 @@ fun ThemesAndBackgroundSettingsScreen(
     }
     val previewAccent = previewPalette.extendedColors.accent
     val previewDark = previewPalette.extendedColors.isDark
+    val previewIsFlat = previewPalette.buttonFinish.isFlat
 
     SettingsPageScaffold(
         title = SettingsDestination.THEMES_BACKGROUND.title,
@@ -461,10 +462,20 @@ fun ThemesAndBackgroundSettingsScreen(
                 .fillMaxWidth()
                 .height(84.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(previewBrush)
+                .then(
+                    if (previewIsFlat) {
+                        Modifier.background(previewPalette.extendedColors.background)
+                    } else {
+                        Modifier.background(previewBrush)
+                    },
+                )
                 .border(
                     1.dp,
-                    if (previewDark) Color.White.copy(alpha = 0.24f) else previewAccent.copy(alpha = 0.28f),
+                    when {
+                        previewIsFlat -> previewPalette.extendedColors.buttonBorder
+                        previewDark -> Color.White.copy(alpha = 0.24f)
+                        else -> previewAccent.copy(alpha = 0.28f)
+                    },
                     RoundedCornerShape(20.dp),
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -485,10 +496,11 @@ fun ThemesAndBackgroundSettingsScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${uiState.settings.uiStyle.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }} · ${uiState.settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                        text = "${previewPalette.buttonFinish.label} · ${uiState.settings.uiStyle.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }} · ${uiState.settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
                         style = MaterialTheme.typography.labelSmall,
                         color = previewPalette.extendedColors.textSecondary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(
@@ -500,21 +512,39 @@ fun ThemesAndBackgroundSettingsScreen(
                             .size(20.dp)
                             .clip(CircleShape)
                             .background(previewAccent)
-                            .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                            .border(
+                                width = if (previewIsFlat) 1.dp else 1.5.dp,
+                                color = if (previewIsFlat) previewPalette.extendedColors.buttonBorder else Color.White.copy(alpha = 0.85f),
+                                shape = CircleShape,
+                            ),
                     )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (previewDark) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.72f))
-                            .border(1.dp, Color.White.copy(alpha = 0.90f), RoundedCornerShape(16.dp))
+                            .background(
+                                when {
+                                    previewIsFlat -> previewPalette.extendedColors.buttonSurface
+                                    previewDark -> Color.White.copy(alpha = 0.88f)
+                                    else -> Color.White.copy(alpha = 0.72f)
+                                },
+                            )
+                            .border(
+                                1.dp,
+                                if (previewIsFlat) previewPalette.extendedColors.buttonBorder else Color.White.copy(alpha = 0.90f),
+                                RoundedCornerShape(16.dp),
+                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
                             text = "Remote",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (previewDark) Color(0xFF14181F) else previewAccent,
+                            color = when {
+                                previewIsFlat -> previewPalette.extendedColors.textPrimary
+                                previewDark -> Color(0xFF14181F)
+                                else -> previewAccent
+                            },
                         )
                     }
                 }

@@ -33,6 +33,7 @@ import com.example.jaasremote.domain.model.RemoteCanvasAppearance
 import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.blendLightGlass
 import kotlin.math.ceil
 
 /**
@@ -55,7 +56,10 @@ fun Modifier.remoteAppearanceSurface(
 ): Modifier {
     val colors = JaasTheme.colors
     val isDark = colors.isDark
+    val themeIsFlat = JaasTheme.isPlainFlat
     val effectiveAppearance = when {
+        appearance == RemoteCanvasAppearance.PLAIN_FLAT -> RemoteCanvasAppearance.PLAIN_FLAT
+        appearance == RemoteCanvasAppearance.SOLID && themeIsFlat -> RemoteCanvasAppearance.PLAIN_FLAT
         appearance == RemoteCanvasAppearance.SOLID && uiStyle == UiStyle.LIQUID_GLASS ->
             RemoteCanvasAppearance.LIQUID_GLASS
         else -> appearance
@@ -65,6 +69,28 @@ fun Modifier.remoteAppearanceSurface(
     val selectionBorder = if (isSelected) colors.accent else if (isActive) accentColor else null
 
     return when (effectiveAppearance) {
+        RemoteCanvasAppearance.PLAIN_FLAT -> {
+            val solidBase = Color(colors.buttonSurface.red, colors.buttonSurface.green, colors.buttonSurface.blue, 1f)
+            val fill = when {
+                isActive -> blendLightGlass(solidBase, accentColor, if (isDark) 0.24f else 0.14f)
+                tintOverride != null -> blendLightGlass(
+                    solidBase,
+                    Color(tintOverride.red, tintOverride.green, tintOverride.blue, 1f),
+                    if (pressed) 0.26f else 0.15f,
+                )
+                pressed -> colors.buttonElevated
+                else -> solidBase
+            }.copy(alpha = (safeOpacity).coerceIn(0.35f, 1f))
+            val borderCol = selectionBorder ?: when {
+                tintOverride != null -> tintOverride.copy(alpha = if (isDark) 0.44f else 0.32f)
+                else -> colors.buttonBorder
+            }
+            this
+                .clip(shape)
+                .background(fill)
+                .border(borderWidth, borderCol, shape)
+        }
+
         RemoteCanvasAppearance.LIQUID_GLASS -> this.iosLiquidGlassSurface(
             shape = shape,
             transparency = (customization.buttonTransparency * safeOpacity).coerceIn(0.15f, 0.92f),
@@ -78,6 +104,7 @@ fun Modifier.remoteAppearanceSurface(
             borderOverride = selectionBorder,
             accentColor = accentColor,
             pressed = pressed,
+            isActive = isActive,
             borderWidth = borderWidth,
         )
 
@@ -95,7 +122,10 @@ fun Modifier.remoteAppearanceSurface(
             }
             this
                 .alpha(safeOpacity)
-                .shadow(elevation = if (pressed) 1.dp else if (isDark) 2.dp else 3.dp, shape = shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                .then(
+                    if (themeIsFlat) Modifier
+                    else Modifier.shadow(elevation = if (pressed) 1.dp else if (isDark) 2.dp else 3.dp, shape = shape, ambientColor = colors.shadow, spotColor = colors.shadow),
+                )
                 .clip(shape)
                 .background(fill)
                 .border(borderWidth, borderCol, shape)

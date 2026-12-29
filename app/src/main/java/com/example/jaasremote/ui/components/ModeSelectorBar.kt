@@ -186,43 +186,54 @@ fun ModeSelectorBar(
                 label = "mode_sliding_pill_x",
             )
             val pillHeight = tabMinHeight + if (config.size == ModeBarSize.SLIM) 4.dp else 8.dp
-            // One UI 8.5 frosted active pill gliding smoothly on GPU translationX
+            val isPlainFlatTheme = JaasTheme.isPlainFlat || config.appearance == RemoteCanvasAppearance.PLAIN_FLAT
+            // Sliding active pill gliding smoothly on GPU translationX
             Box(
                 modifier = Modifier
                     .width(slotWidth)
                     .height(pillHeight)
                     .graphicsLayer { translationX = animatedOffsetX }
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = innerTabShape,
-                        ambientColor = if (colors.isDark) Color.White.copy(alpha = 0.22f) else colors.accent.copy(alpha = 0.22f),
-                        spotColor = colors.shadow,
-                    )
-                    .clip(innerTabShape)
-                    .background(
-                        if (colors.isDark) {
-                            Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.94f), Color.White.copy(alpha = 0.86f)),
-                            )
+                    .then(
+                        if (isPlainFlatTheme) {
+                            Modifier
+                                .clip(innerTabShape)
+                                .background(colors.accent)
+                                .border(0.dp, Color.Transparent, innerTabShape)
                         } else {
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.97f),
-                                    colors.okSurface.copy(alpha = 0.93f),
-                                ),
-                            )
+                            Modifier
+                                .shadow(
+                                    elevation = 6.dp,
+                                    shape = innerTabShape,
+                                    ambientColor = if (colors.isDark) Color.White.copy(alpha = 0.22f) else colors.accent.copy(alpha = 0.22f),
+                                    spotColor = colors.shadow,
+                                )
+                                .clip(innerTabShape)
+                                .background(
+                                    if (colors.isDark) {
+                                        Brush.verticalGradient(
+                                            listOf(Color.White.copy(alpha = 0.94f), Color.White.copy(alpha = 0.86f)),
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.97f),
+                                                colors.okSurface.copy(alpha = 0.93f),
+                                            ),
+                                        )
+                                    },
+                                )
+                                .border(
+                                    width = if (colors.isDark) 1.dp else 1.25.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.96f),
+                                            colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.52f),
+                                            Color.White.copy(alpha = 0.80f),
+                                        ),
+                                    ),
+                                    shape = innerTabShape,
+                                )
                         },
-                    )
-                    .border(
-                        width = if (colors.isDark) 1.dp else 1.25.dp,
-                        brush = Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.96f),
-                                colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.52f),
-                                Color.White.copy(alpha = 0.80f),
-                            ),
-                        ),
-                        shape = innerTabShape,
                     ),
             )
 
@@ -232,6 +243,7 @@ fun ModeSelectorBar(
                 colors.accent.luminance() > 0.18f -> lerp(colors.accent, Color(0xFF0F172A), 0.32f)
                 else -> colors.accent
             }
+            val flatActiveFg = if (colors.accent.luminance() > 0.42f) Color(0xFF0F172A) else Color.White
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -242,6 +254,7 @@ fun ModeSelectorBar(
                     val tabSelected = mode == activeMode
                     val fgColor by animateColorAsState(
                         targetValue = when {
+                            tabSelected && isPlainFlatTheme -> flatActiveFg
                             tabSelected && colors.isDark -> Color(0xFF0F172A)
                             tabSelected -> lightActiveFg
                             else -> colors.textSecondary
@@ -369,9 +382,30 @@ fun ModeSelectorBar(
                 TabsRow()
             }
         }
+        RemoteCanvasAppearance.PLAIN_FLAT -> {
+            Box(
+                modifier = outerMod
+                    .clip(shape)
+                    .background(colors.buttonSurface)
+                    .border(1.dp, if (isEditMode && isSelected) colors.accent else colors.buttonBorder, shape)
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
+            ) {
+                TabsRow()
+            }
+        }
         RemoteCanvasAppearance.SOLID,
         RemoteCanvasAppearance.LIQUID_GLASS -> {
-            if (!colors.isDark) {
+            if (JaasTheme.isPlainFlat) {
+                Box(
+                    modifier = outerMod
+                        .clip(shape)
+                        .background(colors.buttonSurface)
+                        .border(1.dp, if (isEditMode && isSelected) colors.accent else colors.buttonBorder, shape)
+                        .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
+                ) {
+                    TabsRow()
+                }
+            } else if (!colors.isDark) {
                 Box(
                     modifier = outerMod
                         .shadow(5.dp, shape, ambientColor = colors.accent.copy(alpha = 0.14f), spotColor = colors.shadow)

@@ -25,6 +25,7 @@ import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.RemoteBackgroundMode
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
+import com.example.jaasremote.domain.model.ThemeButtonFinish
 import com.example.jaasremote.domain.model.parseAccentColor
 
 /**
@@ -111,6 +112,7 @@ data class JaasExtendedColors(
     val shadow: Color,
     val dpadTick: Color,
     val glass: JaasGlassStyle,
+    val buttonFinish: ThemeButtonFinish = ThemeButtonFinish.GLASS_PROJECTION,
 )
 
 val DarkJaasColors = JaasExtendedColors(
@@ -244,6 +246,8 @@ val JaasShapes = Shapes(
 )
 
 val LocalJaasColors = staticCompositionLocalOf { DarkJaasColors }
+val LocalJaasThemeTokens = LocalJaasColors
+val LocalJaasButtonFinish = staticCompositionLocalOf { ThemeButtonFinish.GLASS_PROJECTION }
 
 object JaasTheme {
     val colors: JaasExtendedColors
@@ -260,6 +264,16 @@ object JaasTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalJaasColors.current.glass
+
+    val buttonFinish: ThemeButtonFinish
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalJaasButtonFinish.current
+
+    val isPlainFlat: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalJaasButtonFinish.current == ThemeButtonFinish.PLAIN_FLAT
 
     /**
      * Resolves a user-selected accent hex color safely with high contrast in both themes.
@@ -343,7 +357,10 @@ fun JaasRemoteTheme(
         resolvedScheme = baseScheme
     }
 
-    CompositionLocalProvider(LocalJaasColors provides resolvedColors) {
+    CompositionLocalProvider(
+        LocalJaasColors provides resolvedColors,
+        LocalJaasButtonFinish provides resolvedColors.buttonFinish,
+    ) {
         MaterialTheme(
             colorScheme = resolvedScheme,
             typography = Typography,
@@ -383,6 +400,7 @@ data class ResolvedRemotePalette(
     val overlayScrimColor: Color,
     val buttonSurfaceOpacity: Float,
     val isDark: Boolean,
+    val buttonFinish: ThemeButtonFinish = extendedColors.buttonFinish,
 ) {
     fun withProfileAccent(
         accentColorHex: String?,
@@ -416,12 +434,22 @@ data class ResolvedRemotePalette(
             parsed
         }
         val onContrasted = if (contrasted.luminance() > 0.45f) TextDarkPrimary else Color.White
+        val isFlat = extendedColors.buttonFinish == ThemeButtonFinish.PLAIN_FLAT
         val updatedExtended = if (extendedColors.isDark) {
             extendedColors.copy(
                 accent = contrasted,
                 onAccent = onContrasted,
                 accentContainer = contrasted.copy(alpha = 0.22f),
                 glass = extendedColors.glass.copy(ambientA = contrasted),
+            )
+        } else if (isFlat) {
+            val flatContainer = blendLightGlass(Color.White, contrasted, 0.14f)
+            extendedColors.copy(
+                accent = contrasted,
+                onAccent = onContrasted,
+                accentContainer = flatContainer,
+                buttonElevated = flatContainer,
+                okSurface = flatContainer,
             )
         } else {
             val isMintDefault = contrasted == MintActiveInk
@@ -446,7 +474,7 @@ data class ResolvedRemotePalette(
                 ),
             )
         }
-        val updatedStops = if (!extendedColors.isDark && gradientStops.size >= 2) {
+        val updatedStops = if (!extendedColors.isDark && !isFlat && gradientStops.size >= 2) {
             lightFrostedBackdropStops(contrasted)
         } else {
             gradientStops
@@ -502,10 +530,10 @@ fun rememberResolvedRemotePalette(
 
         when (customBackground.mode) {
             RemoteBackgroundMode.THEME_DEFAULT -> {
+                val isFlatTheme = surfaceTheme.buttonFinish == ThemeButtonFinish.PLAIN_FLAT
                 val stops = when {
+                    isFlatTheme -> emptyList()
                     !surfaceTheme.isDark && surfaceTheme == RemoteSurfaceTheme.DYNAMIC_LIGHT ->
-                        lightFrostedBackdropStops(baseExtended.accent)
-                    !surfaceTheme.isDark && surfaceTheme == RemoteSurfaceTheme.MINT_BREEZE ->
                         lightFrostedBackdropStops(baseExtended.accent)
                     !surfaceTheme.isDark && surfaceTheme.gradientStartHex == null ->
                         lightFrostedBackdropStops(baseExtended.accent)
@@ -515,7 +543,7 @@ fun rememberResolvedRemotePalette(
                         surfaceTheme.gradientEndHex?.let { parseAccentColor(it) },
                     )
                 }
-                val finalColors = if (stops.isNotEmpty()) {
+                val finalColors = if (!isFlatTheme && stops.isNotEmpty()) {
                     baseExtended.copy(
                         buttonSurface = baseExtended.buttonSurface.copy(alpha = customBackground.buttonGlassOpacity),
                     )
@@ -529,8 +557,9 @@ fun rememberResolvedRemotePalette(
                     gradientDirection = GradientDirection.VERTICAL,
                     customPhotoPath = null,
                     overlayScrimColor = Color.Transparent,
-                    buttonSurfaceOpacity = if (stops.isNotEmpty()) customBackground.buttonGlassOpacity else 1f,
+                    buttonSurfaceOpacity = if (!isFlatTheme && stops.isNotEmpty()) customBackground.buttonGlassOpacity else 1f,
                     isDark = surfaceTheme.isDark,
+                    buttonFinish = surfaceTheme.buttonFinish,
                 )
             }
 
@@ -688,18 +717,35 @@ private fun RemoteSurfaceTheme.toDynamicExtendedColors(
     val text = scheme.onSurface
     val muted = scheme.onSurfaceVariant
     val themeAccent = scheme.primary
+    val isFlat = buttonFinish == ThemeButtonFinish.PLAIN_FLAT
     val glassStyle = if (isDark) {
         DarkGlassStyle.copy(
             backdropBase = bg,
-            fill = surf.copy(alpha = 0.65f),
-            fallbackFill = surf.copy(alpha = 0.88f),
-            borderTop = border.copy(alpha = 0.7f),
-            borderBottom = border.copy(alpha = 0.3f),
+            fill = surf.copy(alpha = if (isFlat) 1f else 0.65f),
+            fallbackFill = surf.copy(alpha = if (isFlat) 1f else 0.88f),
+            borderTop = border.copy(alpha = if (isFlat) 1f else 0.7f),
+            borderBottom = border.copy(alpha = if (isFlat) 1f else 0.3f),
             divider = border,
-            statusBarFill = surf.copy(alpha = 0.78f),
+            statusBarFill = surf.copy(alpha = if (isFlat) 1f else 0.78f),
             statusBarBorder = border,
             ambientA = themeAccent,
             ambientB = scheme.tertiary,
+            shadowColor = if (isFlat) Color.Transparent else DarkGlassStyle.shadowColor,
+        )
+    } else if (isFlat) {
+        LightGlassStyle.copy(
+            backdropBase = bg,
+            fill = surf,
+            fallbackFill = surf,
+            borderTop = border,
+            borderBottom = border,
+            divider = border,
+            statusBarFill = surf,
+            statusBarBorder = border,
+            ambientA = themeAccent,
+            ambientB = scheme.secondaryContainer,
+            ambientC = scheme.primaryContainer,
+            shadowColor = Color.Transparent,
         )
     } else {
         val fillTop = blendLightGlass(Color.White, themeAccent, 0.22f)
@@ -721,29 +767,31 @@ private fun RemoteSurfaceTheme.toDynamicExtendedColors(
             shadowColor = Color(0x28132F28),
         )
     }
+    val useLightGlassBackdrop = !isDark && !isFlat
     return base.copy(
         isDark = isDark,
-        background = if (isDark) bg else Color(0xFFDCE7E4),
-        surface = if (isDark) surf else Color(0xFFE8F1EE),
-        surfaceElevated = if (isDark) btn else Color(0xEBFFFFFF),
-        buttonSurface = if (isDark) btn else Color(0xEBFFFFFF),
-        buttonElevated = if (isDark) surf else blendLightGlass(Color.White, themeAccent, 0.22f),
-        buttonBorder = if (isDark) border else blendLightGlass(Color(0xFFA8C1BA), themeAccent, 0.22f),
-        padTop = if (isDark) surf else Color(0xEBFFFFFF),
-        padBottom = if (isDark) btn else Color(0xCCEDF3F1),
-        okSurface = if (isDark) btn else blendLightGlass(Color(0xFFE4EEEB), themeAccent, 0.34f),
-        statusBarFill = if (isDark) surf else Color(0xEBFFFFFF),
-        statusBarBorder = if (isDark) border else Color(0xFAFFFFFF),
-        divider = if (isDark) border else blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f),
+        background = if (useLightGlassBackdrop) Color(0xFFDCE7E4) else bg,
+        surface = if (useLightGlassBackdrop) Color(0xFFE8F1EE) else surf,
+        surfaceElevated = if (useLightGlassBackdrop) Color(0xEBFFFFFF) else btn,
+        buttonSurface = if (useLightGlassBackdrop) Color(0xEBFFFFFF) else btn,
+        buttonElevated = if (useLightGlassBackdrop) blendLightGlass(Color.White, themeAccent, 0.22f) else scheme.primaryContainer,
+        buttonBorder = if (useLightGlassBackdrop) blendLightGlass(Color(0xFFA8C1BA), themeAccent, 0.22f) else border,
+        padTop = if (useLightGlassBackdrop) Color(0xEBFFFFFF) else surf,
+        padBottom = if (useLightGlassBackdrop) Color(0xCCEDF3F1) else btn,
+        okSurface = if (useLightGlassBackdrop) blendLightGlass(Color(0xFFE4EEEB), themeAccent, 0.34f) else scheme.primaryContainer,
+        statusBarFill = if (useLightGlassBackdrop) Color(0xEBFFFFFF) else surf,
+        statusBarBorder = if (useLightGlassBackdrop) Color(0xFAFFFFFF) else border,
+        divider = if (useLightGlassBackdrop) blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f) else border,
         textPrimary = text,
         textSecondary = muted,
         textMuted = muted.copy(alpha = 0.78f),
         accent = themeAccent,
         onAccent = scheme.onPrimary,
-        accentContainer = if (isDark) scheme.primaryContainer else blendLightGlass(Color.White, themeAccent, 0.22f),
-        shadow = if (isDark) Color(0x99000000) else Color(0x28132F28),
-        dpadTick = if (isDark) base.dpadTick else blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f),
+        accentContainer = if (useLightGlassBackdrop) blendLightGlass(Color.White, themeAccent, 0.22f) else scheme.primaryContainer,
+        shadow = if (isFlat) Color.Transparent else if (isDark) Color(0x99000000) else Color(0x28132F28),
+        dpadTick = if (useLightGlassBackdrop) blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f) else border,
         glass = glassStyle,
+        buttonFinish = buttonFinish,
     )
 }
 
@@ -818,24 +866,33 @@ fun RemoteSurfaceTheme.toJaasExtendedColors(base: JaasExtendedColors): JaasExten
             ambientB = border,
         )
     }
+    val isFlat = buttonFinish == ThemeButtonFinish.PLAIN_FLAT
     val isMintTheme = this == RemoteSurfaceTheme.MINT_BREEZE
-    val lightRimBot = if (!isDark) blendLightGlass(Color(0xFFA8C1BA), themeAccent, 0.22f) else border
-    val lightGroove = if (!isDark) blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f) else border
-    val lightFillTop = if (isMintTheme) MintAccentFillTop else blendLightGlass(Color.White, themeAccent, 0.22f)
-    val lightFillBot = if (isMintTheme) MintAccentFillBottom else blendLightGlass(Color(0xFFE4EEEB), themeAccent, 0.34f)
+    val lightRimBot = if (!isDark && !isFlat) blendLightGlass(Color(0xFFA8C1BA), themeAccent, 0.22f) else border
+    val lightGroove = if (!isDark && !isFlat) blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f) else border
+    val lightFillTop = when {
+        !isDark && isFlat -> blendLightGlass(btn, themeAccent, 0.12f)
+        !isDark && isMintTheme -> MintAccentFillTop
+        else -> blendLightGlass(Color.White, themeAccent, 0.22f)
+    }
+    val lightFillBot = when {
+        !isDark && isFlat -> blendLightGlass(btn, themeAccent, 0.16f)
+        !isDark && isMintTheme -> MintAccentFillBottom
+        else -> blendLightGlass(Color(0xFFE4EEEB), themeAccent, 0.34f)
+    }
     return base.copy(
         isDark = isDark,
-        background = if (!isDark && isMintTheme) Color(0xFFDCE7E4) else bg,
-        surface = if (!isDark && isMintTheme) Color(0xFFE8F1EE) else surf,
+        background = if (!isDark && isMintTheme && !isFlat) Color(0xFFDCE7E4) else bg,
+        surface = if (!isDark && isMintTheme && !isFlat) Color(0xFFE8F1EE) else surf,
         surfaceElevated = btn,
         buttonSurface = btn,
-        buttonElevated = if (!isDark) lightFillTop else surf,
+        buttonElevated = if (!isDark) lightFillTop else if (isFlat) blendLightGlass(btn, Color.White, 0.08f) else surf,
         buttonBorder = if (!isDark) lightRimBot else border,
-        padTop = if (!isDark) Color(0xEBFFFFFF) else surf,
-        padBottom = if (!isDark) Color(0xCCEDF3F1) else btn,
-        okSurface = if (!isDark) lightFillBot else btn,
+        padTop = if (!isDark && !isFlat) Color(0xEBFFFFFF) else if (isFlat) btn else surf,
+        padBottom = if (!isDark && !isFlat) Color(0xCCEDF3F1) else btn,
+        okSurface = if (!isDark) lightFillBot else if (isFlat) blendLightGlass(btn, themeAccent, 0.18f) else btn,
         statusBarFill = surf,
-        statusBarBorder = if (!isDark) Color(0xFAFFFFFF) else border,
+        statusBarBorder = if (!isDark && !isFlat) Color(0xFAFFFFFF) else border,
         divider = if (!isDark) lightGroove else border,
         textPrimary = text,
         textSecondary = muted,
@@ -845,9 +902,9 @@ fun RemoteSurfaceTheme.toJaasExtendedColors(base: JaasExtendedColors): JaasExten
         accentContainer = if (!isDark) lightFillTop else themeAccent.copy(alpha = 0.20f),
         success = if (isMintTheme) MintStatusDot else base.success,
         error = if (isMintTheme) MintPowerIcon else base.error,
-        shadow = if (isDark) Color(0x99000000) else Color(0x28132F28),
-        dpadTick = if (!isDark) lightGroove else base.dpadTick,
-        glass = if (!isDark) {
+        shadow = if (isFlat) Color.Transparent else if (isDark) Color(0x99000000) else Color(0x28132F28),
+        dpadTick = if (!isDark) lightGroove else border,
+        glass = if (!isDark && !isFlat) {
             LightGlassStyle.copy(
                 backdropBase = if (isMintTheme) Color(0xFFDCE7E4) else bg,
                 borderBottom = lightRimBot,
@@ -856,8 +913,17 @@ fun RemoteSurfaceTheme.toJaasExtendedColors(base: JaasExtendedColors): JaasExten
                 ambientC = lightFillBot,
                 shadowColor = Color(0x28132F28),
             )
+        } else if (isFlat) {
+            glassStyle.copy(
+                fill = surf,
+                fallbackFill = surf,
+                borderTop = border,
+                borderBottom = border,
+                shadowColor = Color.Transparent,
+            )
         } else {
             glassStyle
         },
+        buttonFinish = buttonFinish,
     )
 }

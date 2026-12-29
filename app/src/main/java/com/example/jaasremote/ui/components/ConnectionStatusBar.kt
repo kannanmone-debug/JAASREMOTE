@@ -189,7 +189,7 @@ fun ConnectionStatusBar(
     val borderColor = if (translucent) glass.statusBarBorder else colors.statusBarBorder
     val shape = RoundedCornerShape(18.dp)
 
-    val shadowMod = if (!colors.isDark) {
+    val shadowMod = if (!colors.isDark && !JaasTheme.isPlainFlat) {
         Modifier.shadow(
             elevation = 3.dp,
             shape = shape,
@@ -643,46 +643,50 @@ fun CompactRemoteStatusBar(
                 ).forEach { (transport, labelText) ->
                     val selected = transport == activeTransport
                     val icon = if (transport == RemoteTransport.WIFI) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth
-                    val activeCircleFill = if (isDarkBar) {
-                        Brush.verticalGradient(
+                    val isPlainFlatBar = JaasTheme.isPlainFlat || config.appearance == RemoteCanvasAppearance.PLAIN_FLAT
+                    val activeCircleFill = when {
+                        isPlainFlatBar -> Brush.verticalGradient(listOf(colors.accent, colors.accent))
+                        isDarkBar -> Brush.verticalGradient(
                             listOf(
                                 Color.White.copy(alpha = 0.92f),
                                 Color.White.copy(alpha = 0.80f),
                             ),
                         )
-                    } else {
-                        Brush.verticalGradient(
+                        else -> Brush.verticalGradient(
                             listOf(
                                 colors.buttonElevated.copy(alpha = 0.80f),
                                 colors.okSurface.copy(alpha = 0.62f),
                             ),
                         )
                     }
-                    val inactiveCircleFill = if (isDarkBar) {
-                        Brush.verticalGradient(
+                    val inactiveCircleFill = when {
+                        isPlainFlatBar -> Brush.verticalGradient(listOf(colors.buttonSurface, colors.buttonSurface))
+                        isDarkBar -> Brush.verticalGradient(
                             listOf(
                                 Color.Black.copy(alpha = 0.24f),
                                 Color.White.copy(alpha = 0.12f),
                             ),
                         )
-                    } else {
-                        Brush.verticalGradient(
+                        else -> Brush.verticalGradient(
                             listOf(
                                 Color.White.copy(alpha = 0.60f),
                                 Color.White.copy(alpha = 0.38f),
                             ),
                         )
                     }
-                    val circleBorderBrush = if (isDarkBar) {
-                        Brush.linearGradient(
+                    val circleBorderBrush = when {
+                        isPlainFlatBar -> {
+                            val c = if (selected) colors.accent else colors.buttonBorder
+                            Brush.linearGradient(listOf(c, c))
+                        }
+                        isDarkBar -> Brush.linearGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = if (selected) 0.88f else 0.56f),
                                 Color.White.copy(alpha = 0.18f),
                                 Color.White.copy(alpha = if (selected) 0.60f else 0.38f),
                             ),
                         )
-                    } else {
-                        Brush.linearGradient(
+                        else -> Brush.linearGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = 0.96f),
                                 colors.accent.copy(alpha = if (selected) 0.36f else 0.18f),
@@ -691,8 +695,10 @@ fun CompactRemoteStatusBar(
                         )
                     }
                     val iconTint = when {
+                        selected && isPlainFlatBar -> colors.onAccent
                         selected && isDarkBar -> Color(0xFF14181F)
                         selected -> colors.accent
+                        isPlainFlatBar -> colors.textSecondary
                         isDarkBar -> Color.White.copy(alpha = 0.88f)
                         else -> colors.textSecondary
                     }
@@ -715,11 +721,14 @@ fun CompactRemoteStatusBar(
                             .minimumInteractiveComponentSize()
                             .jaasSpringPress()
                             .then(sizeMod)
-                            .shadow(
-                                elevation = if (selected) 7.dp else 5.dp,
-                                shape = btnShape,
-                                ambientColor = if (isDarkBar) Color.Black.copy(alpha = 0.36f) else colors.accent.copy(alpha = if (selected) 0.24f else 0.14f),
-                                spotColor = if (isDarkBar) Color.Black.copy(alpha = 0.42f) else colors.shadow,
+                            .then(
+                                if (isPlainFlatBar) Modifier
+                                else Modifier.shadow(
+                                    elevation = if (selected) 7.dp else 5.dp,
+                                    shape = btnShape,
+                                    ambientColor = if (isDarkBar) Color.Black.copy(alpha = 0.36f) else colors.accent.copy(alpha = if (selected) 0.24f else 0.14f),
+                                    spotColor = if (isDarkBar) Color.Black.copy(alpha = 0.42f) else colors.shadow,
+                                ),
                             )
                             .clip(btnShape)
                             .background(if (selected) activeCircleFill else inactiveCircleFill)
@@ -770,31 +779,32 @@ fun CompactRemoteStatusBar(
             if (config.showLatencyBadge) {
                 val pillLive = if (isBluetooth) btLive else wifiLive
                 val pillText = if (isBluetooth && btLive) "BT" else actionLabel
-                val pillFill = if (isDarkBar) {
-                    Brush.verticalGradient(
+                val isPlainFlatBadge = JaasTheme.isPlainFlat || config.appearance == RemoteCanvasAppearance.PLAIN_FLAT
+                val pillFill = when {
+                    isPlainFlatBadge -> Brush.verticalGradient(listOf(colors.buttonSurface, colors.buttonSurface))
+                    isDarkBar -> Brush.verticalGradient(
                         listOf(
                             Color.Black.copy(alpha = 0.24f),
                             Color.White.copy(alpha = 0.12f),
                         ),
                     )
-                } else {
-                    Brush.verticalGradient(
+                    else -> Brush.verticalGradient(
                         listOf(
                             Color.White.copy(alpha = 0.60f),
                             Color.White.copy(alpha = 0.38f),
                         ),
                     )
                 }
-                val pillBorder = if (isDarkBar) {
-                    Brush.linearGradient(
+                val pillBorder = when {
+                    isPlainFlatBadge -> Brush.linearGradient(listOf(colors.buttonBorder, colors.buttonBorder))
+                    isDarkBar -> Brush.linearGradient(
                         listOf(
                             Color.White.copy(alpha = 0.56f),
                             Color.White.copy(alpha = 0.18f),
                             Color.White.copy(alpha = 0.40f),
                         ),
                     )
-                } else {
-                    Brush.linearGradient(
+                    else -> Brush.linearGradient(
                         listOf(
                             Color.White.copy(alpha = 0.96f),
                             colors.accent.copy(alpha = 0.18f),
@@ -809,11 +819,14 @@ fun CompactRemoteStatusBar(
                         .minimumInteractiveComponentSize()
                         .jaasSpringPress()
                         .heightIn(min = 34.dp)
-                        .shadow(
-                            5.dp,
-                            RoundedCornerShape(18.dp),
-                            ambientColor = if (isDarkBar) Color.Black.copy(alpha = 0.32f) else colors.accent.copy(alpha = 0.14f),
-                            spotColor = if (isDarkBar) Color.Black.copy(alpha = 0.38f) else colors.shadow,
+                        .then(
+                            if (isPlainFlatBadge) Modifier
+                            else Modifier.shadow(
+                                5.dp,
+                                RoundedCornerShape(18.dp),
+                                ambientColor = if (isDarkBar) Color.Black.copy(alpha = 0.32f) else colors.accent.copy(alpha = 0.14f),
+                                spotColor = if (isDarkBar) Color.Black.copy(alpha = 0.38f) else colors.shadow,
+                            ),
                         )
                         .clip(RoundedCornerShape(18.dp))
                         .background(pillFill)
@@ -1048,6 +1061,21 @@ fun CompactRemoteStatusBar(
                 modifier = barContainerMod
                     .clip(shape)
                     .background(Color.Transparent)
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
+            ) {
+                BarBody()
+            }
+        }
+        RemoteCanvasAppearance.PLAIN_FLAT -> {
+            Box(
+                modifier = barContainerMod
+                    .clip(shape)
+                    .background(colors.buttonSurface)
+                    .border(
+                        1.dp,
+                        if (isEditMode && isSelected) colors.accent else colors.buttonBorder,
+                        shape,
+                    )
                     .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
             ) {
                 BarBody()

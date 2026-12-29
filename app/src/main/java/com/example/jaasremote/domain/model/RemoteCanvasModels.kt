@@ -23,6 +23,7 @@ enum class RemoteCanvasShape(val label: String) {
 
 /** Visual style options for grid Remote controls (4 classic + 6 rich tactile finishes). */
 enum class RemoteCanvasAppearance(val label: String) {
+    PLAIN_FLAT("Flat"),
     SOLID("Solid"),
     LIQUID_GLASS("Glass"),
     OUTLINE("Outline"),
@@ -145,6 +146,15 @@ enum class ThemeCategory(val label: String) {
     GRADIENT("Gradient"),
 }
 
+/** Drives global button surface projection across all remote, bar, and studio controls. */
+enum class ThemeButtonFinish(val label: String) {
+    GLASS_PROJECTION("Glass Projection"),
+    SOFT_FLAT("Soft Flat"),
+    PLAIN_FLAT("Plain Flat");
+
+    val isFlat: Boolean get() = this == PLAIN_FLAT || this == SOFT_FLAT
+}
+
 /** Twelve distinct built-in Remote Screen Models with live mini-preview cards. */
 enum class RemoteScreenModel(val displayName: String, val subtitle: String) {
     CLASSIC_TV("Classic TV", "Balanced everyday remote"),
@@ -168,8 +178,8 @@ enum class RemoteScreenModel(val displayName: String, val subtitle: String) {
 }
 
 /**
- * Balanced 13-theme collection usable with ANY Remote Screen Model:
- * 2 Material You Dynamic + 4 Light + 3 Dark + 4 Gradient themes.
+ * Curated theme collection usable with ANY Remote Screen Model:
+ * 4 dedicated Plain Flat themes + Material You Dynamic + Light/Dark Solid (PLAIN_FLAT) + Glass/Gradient (GLASS_PROJECTION).
  */
 enum class RemoteSurfaceTheme(
     val displayName: String,
@@ -183,12 +193,13 @@ enum class RemoteSurfaceTheme(
     val mutedTextHex: String,
     val accentHex: String,
     val isDark: Boolean,
+    val buttonFinish: ThemeButtonFinish = ThemeButtonFinish.PLAIN_FLAT,
     val isDynamic: Boolean = false,
     val gradientStartHex: String? = null,
     val gradientMidHex: String? = null,
     val gradientEndHex: String? = null,
 ) {
-    // 1. Material You Dynamic (2)
+    // 1. Material You Dynamic
     DYNAMIC_LIGHT(
         displayName = "Dynamic Light",
         shortName = "Dyn Light",
@@ -201,6 +212,7 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#5A657A",
         accentHex = "#3B5BDB",
         isDark = false,
+        buttonFinish = ThemeButtonFinish.GLASS_PROJECTION,
         isDynamic = true,
     ),
     DYNAMIC_DARK(
@@ -215,48 +227,111 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#9AA8C2",
         accentHex = "#60A5FA",
         isDark = true,
+        buttonFinish = ThemeButtonFinish.GLASS_PROJECTION,
+        isDynamic = true,
+    ),
+    FLAT_MATERIAL(
+        displayName = "Flat Material",
+        shortName = "Flat Mat",
+        category = ThemeCategory.DYNAMIC,
+        bgHex = "#F3F4F6",
+        surfaceHex = "#ECEEF2",
+        buttonHex = "#FFFFFF",
+        borderHex = "#DCE0E6",
+        textHex = "#111827",
+        mutedTextHex = "#4B5563",
+        accentHex = "#2563EB",
+        isDark = false,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
         isDynamic = true,
     ),
 
-    // 2. Light Themes (4) — high-luminance airy surfaces (> 0.7)
+    // 2. Dedicated Plain / Flat Themes (zero specular rim, zero bevel, zero shadow)
+    FLAT_LIGHT(
+        displayName = "Flat Light",
+        shortName = "Flat Light",
+        category = ThemeCategory.LIGHT,
+        bgHex = "#F3F4F6",
+        surfaceHex = "#ECEEF2",
+        buttonHex = "#FFFFFF",
+        borderHex = "#E1E4EA",
+        textHex = "#111827",
+        mutedTextHex = "#525A66",
+        accentHex = "#2563EB",
+        isDark = false,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
+    ),
+    FLAT_DARK(
+        displayName = "Flat Dark",
+        shortName = "Flat Dark",
+        category = ThemeCategory.DARK,
+        bgHex = "#121316",
+        surfaceHex = "#181A1F",
+        buttonHex = "#1E2026",
+        borderHex = "#2C3039",
+        textHex = "#F3F4F6",
+        mutedTextHex = "#9CA3AF",
+        accentHex = "#60A5FA",
+        isDark = true,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
+    ),
+    FLAT_AMOLED(
+        displayName = "Flat AMOLED",
+        shortName = "Flat OLED",
+        category = ThemeCategory.DARK,
+        bgHex = "#000000",
+        surfaceHex = "#0A0A0C",
+        buttonHex = "#1C1C1E",
+        borderHex = "#2C2C2E",
+        textHex = "#F5F5F7",
+        mutedTextHex = "#98989F",
+        accentHex = "#38BDF8",
+        isDark = true,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
+    ),
+
+    // 3. Light Solid Themes (PLAIN_FLAT by default)
     LIGHT_FROST(
         displayName = "Light Frost",
         shortName = "Light",
         category = ThemeCategory.LIGHT,
         bgHex = "#F4F7FB",
-        surfaceHex = "#FFFFFF",
+        surfaceHex = "#EBF0F6",
         buttonHex = "#FFFFFF",
-        borderHex = "#CFD9EA",
+        borderHex = "#D4DCE8",
         textHex = "#111827",
         mutedTextHex = "#4B5565",
         accentHex = "#3B5BDB",
         isDark = false,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
     ),
     WARM_SAND(
         displayName = "Warm Sand",
         shortName = "Sand",
         category = ThemeCategory.LIGHT,
         bgHex = "#F5EFE6",
-        surfaceHex = "#FFFDF9",
-        buttonHex = "#FFFFFF",
-        borderHex = "#DED2BF",
+        surfaceHex = "#EFE7DB",
+        buttonHex = "#FFFDF9",
+        borderHex = "#DDD2C0",
         textHex = "#292018",
         mutedTextHex = "#6E5F4E",
         accentHex = "#C26D2D",
         isDark = false,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
     ),
     MINT_BREEZE(
         displayName = "Mint Breeze",
         shortName = "Mint",
         category = ThemeCategory.LIGHT,
         bgHex = "#EAF3F0",
-        surfaceHex = "#F4FAF8",
+        surfaceHex = "#E1EEEA",
         buttonHex = "#FFFFFF",
         borderHex = "#CFE0DC",
         textHex = "#1F2D2A",
         mutedTextHex = "#4D615C",
         accentHex = "#146B54",
         isDark = false,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
         gradientStartHex = "#F4FAF8",
         gradientMidHex = "#EAF3F0",
         gradientEndHex = "#E3EEEC",
@@ -266,28 +341,30 @@ enum class RemoteSurfaceTheme(
         shortName = "Lavender",
         category = ThemeCategory.LIGHT,
         bgHex = "#F3F0FA",
-        surfaceHex = "#FCF9FF",
-        buttonHex = "#FFFFFF",
+        surfaceHex = "#EBE6F5",
+        buttonHex = "#FCF9FF",
         borderHex = "#D8CEEE",
         textHex = "#1F1638",
         mutedTextHex = "#5E5180",
         accentHex = "#7C3AED",
         isDark = false,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
     ),
 
-    // 3. Dark Themes (3)
+    // 4. Dark Solid & Glass Themes
     MIDNIGHT_OLED(
         displayName = "Midnight OLED",
         shortName = "Midnight",
         category = ThemeCategory.DARK,
         bgHex = "#000000",
         surfaceHex = "#080A0F",
-        buttonHex = "#12151D",
-        borderHex = "#242A38",
+        buttonHex = "#151821",
+        borderHex = "#262B38",
         textHex = "#F8FAFC",
         mutedTextHex = "#94A3B8",
         accentHex = "#22D3EE",
         isDark = true,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
     ),
     SLATE_GLASS(
         displayName = "Slate Glass",
@@ -301,6 +378,7 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#A0B0C8",
         accentHex = "#60A5FA",
         isDark = true,
+        buttonFinish = ThemeButtonFinish.GLASS_PROJECTION,
     ),
     OCEAN_BLUE(
         displayName = "Ocean Blue",
@@ -314,9 +392,10 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#93C5FD",
         accentHex = "#38BDF8",
         isDark = true,
+        buttonFinish = ThemeButtonFinish.PLAIN_FLAT,
     ),
 
-    // 4. Gradient Themes (4)
+    // 5. Gradient Themes (4) — GLASS_PROJECTION
     SUNRISE(
         displayName = "Sunrise",
         shortName = "Sunrise",
@@ -329,6 +408,7 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#6D4454",
         accentHex = "#E05A47",
         isDark = false,
+        buttonFinish = ThemeButtonFinish.GLASS_PROJECTION,
         gradientStartHex = "#FFD6BA",
         gradientMidHex = "#FFEAA8",
         gradientEndHex = "#E5D4FF",
@@ -345,6 +425,7 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#466882",
         accentHex = "#0284C7",
         isDark = false,
+        buttonFinish = ThemeButtonFinish.GLASS_PROJECTION,
         gradientStartHex = "#CDE9FF",
         gradientMidHex = "#E2F7FA",
         gradientEndHex = "#D8F5E5",
@@ -361,6 +442,7 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#99E2DF",
         accentHex = "#2DD4BF",
         isDark = true,
+        buttonFinish = ThemeButtonFinish.GLASS_PROJECTION,
         gradientStartHex = "#0D4F5C",
         gradientMidHex = "#1E2B6B",
         gradientEndHex = "#3A1D6E",
@@ -377,6 +459,7 @@ enum class RemoteSurfaceTheme(
         mutedTextHex = "#F5B5CA",
         accentHex = "#FB7185",
         isDark = true,
+        buttonFinish = ThemeButtonFinish.GLASS_PROJECTION,
         gradientStartHex = "#D94E5A",
         gradientMidHex = "#8C226D",
         gradientEndHex = "#120A24",

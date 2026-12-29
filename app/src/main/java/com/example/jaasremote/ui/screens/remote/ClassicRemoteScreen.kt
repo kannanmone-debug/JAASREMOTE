@@ -550,7 +550,9 @@ fun ClassicRemoteScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            val showLightShadow = !colors.isDark && colors.buttonSurface.alpha >= 0.85f
+                            val isPlainFlatTheme = JaasTheme.isPlainFlat
+                            val showLightShadow = !colors.isDark && !isPlainFlatTheme && colors.buttonSurface.alpha >= 0.85f
+                            val headerBorderColor = if (!colors.isDark && !isPlainFlatTheme) Color.White.copy(alpha = 0.92f) else colors.buttonBorder
                             Text(
                                 text = "JAAS",
                                 fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
@@ -578,7 +580,7 @@ fun ClassicRemoteScreen(
                                         )
                                         .clip(RoundedCornerShape(24.dp))
                                         .background(colors.buttonSurface)
-                                        .border(1.dp, if (!colors.isDark) Color.White.copy(alpha = 0.92f) else colors.buttonBorder, RoundedCornerShape(24.dp))
+                                        .border(1.dp, headerBorderColor, RoundedCornerShape(24.dp))
                                         .combinedClickable(
                                             onClick = onOpenSwitcher,
                                             onLongClick = onEnterFreeformEdit,
@@ -621,7 +623,7 @@ fun ClassicRemoteScreen(
                                             )
                                             .clip(CircleShape)
                                             .background(colors.buttonSurface)
-                                            .border(1.dp, if (!colors.isDark) Color.White.copy(alpha = 0.92f) else colors.buttonBorder, CircleShape),
+                                            .border(1.dp, headerBorderColor, CircleShape),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Settings,
@@ -634,7 +636,7 @@ fun ClassicRemoteScreen(
 
                                 if (cfg.isVisible(BuiltInButtonId.POWER)) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        if (!colors.isDark) {
+                                        if (!colors.isDark && !isPlainFlatTheme) {
                                             Box(
                                                 modifier = Modifier
                                                     .size(52.dp)
@@ -677,7 +679,7 @@ fun ClassicRemoteScreen(
                                                     )
                                                     .border(
                                                         1.dp,
-                                                        if (pressed) colors.error.copy(alpha = 0.7f) else if (!colors.isDark) Color.White.copy(alpha = 0.92f) else colors.buttonBorder,
+                                                        if (pressed) colors.error.copy(alpha = 0.7f) else headerBorderColor,
                                                         CircleShape,
                                                     ),
                                             ) {
