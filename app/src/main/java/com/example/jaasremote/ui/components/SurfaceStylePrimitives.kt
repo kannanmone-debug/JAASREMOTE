@@ -85,9 +85,11 @@ fun Modifier.remoteAppearanceSurface(
             val fill = when {
                 pressed -> if (isActive || tintOverride != null) accentColor.copy(alpha = if (isDark) 0.28f else 0.22f) else colors.buttonElevated
                 isActive -> accentColor.copy(alpha = (0.18f * safeOpacity).coerceIn(0.12f, 0.42f))
+                tintOverride != null -> tintOverride.copy(alpha = if (isDark) 0.20f else 0.14f)
                 else -> baseSurface.copy(alpha = (baseSurface.alpha * safeOpacity).coerceIn(0.20f, 1f))
             }
             val borderCol = selectionBorder ?: when {
+                tintOverride != null -> tintOverride.copy(alpha = if (isDark) 0.48f else 0.36f)
                 customization.glowIntensity > 0.65f -> accentColor.copy(alpha = (0.28f + 0.35f * customization.glowIntensity).coerceIn(0.25f, 0.68f))
                 else -> colors.buttonBorder
             }

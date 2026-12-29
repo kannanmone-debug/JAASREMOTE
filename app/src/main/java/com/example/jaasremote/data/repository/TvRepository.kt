@@ -187,6 +187,7 @@ class TvRepository @Inject constructor(
     suspend fun setPreferredTransport(transport: RemoteTransport) = preferencesStore.setPreferredTransport(transport)
     suspend fun setAutoConnect(enabled: Boolean) = preferencesStore.setAutoConnect(enabled)
     suspend fun setAutoReconnect(enabled: Boolean) = preferencesStore.setAutoReconnect(enabled)
+    suspend fun setAutoSwitchTransport(enabled: Boolean) = preferencesStore.setAutoSwitchTransport(enabled)
     suspend fun setVibrationEnabled(enabled: Boolean) = preferencesStore.setVibrationEnabled(enabled)
     suspend fun setHapticIntensity(intensity: com.example.jaasremote.domain.model.HapticIntensity) =
         preferencesStore.setHapticIntensity(intensity)
@@ -208,6 +209,9 @@ class TvRepository @Inject constructor(
     suspend fun setTransportBarConfig(config: TransportBarConfig) = preferencesStore.setTransportBarConfig(config)
     suspend fun setModeTabBarConfig(config: ModeTabBarConfig) = preferencesStore.setModeTabBarConfig(config)
     suspend fun setEditorPanelDockPosition(position: EditorPanelDockPosition) = preferencesStore.setEditorPanelDockPosition(position)
+    suspend fun setEditInspectorSplitFraction(fraction: Float) = preferencesStore.setEditInspectorSplitFraction(fraction)
+    suspend fun setEditInspectorOnStart(onStart: Boolean) = preferencesStore.setEditInspectorOnStart(onStart)
+    suspend fun setEditInspectorVerticalMode(verticalMode: Boolean?) = preferencesStore.setEditInspectorVerticalMode(verticalMode)
     suspend fun setCanvasLayoutMode(mode: CanvasLayoutMode) = preferencesStore.setCanvasLayoutMode(mode)
     suspend fun resetBarsToDefault() = preferencesStore.resetBarsToDefault()
 }

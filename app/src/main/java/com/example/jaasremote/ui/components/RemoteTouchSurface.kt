@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.indication
@@ -26,7 +27,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -237,6 +240,46 @@ private fun resolveHapticConstant(type: JaasHapticType, intensity: HapticIntensi
             else -> HapticFeedbackConstants.LONG_PRESS
         }
     }
+}
+
+/**
+ * Reusable 60/120fps GPU-only spring press animation using `graphicsLayer` (`scaleX`/`scaleY`).
+ * Observes press state via `PointerEventPass.Initial` without consuming events so click/ripple/drag
+ * handlers continue to work normally underneath.
+ */
+fun Modifier.jaasSpringPress(
+    scaleDown: Float = 0.94f,
+    enabled: Boolean = true,
+): Modifier = composed {
+    if (!enabled) return@composed this
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) scaleDown else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "jaas_spring_press",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .pointerInput(enabled) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                pressed = true
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.none { it.pressed }) break
+                    }
+                } finally {
+                    pressed = false
+                }
+            }
+        }
 }
 
 private const val TAP_DEBOUNCE_MS = 75L

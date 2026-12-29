@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,6 +31,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.jaasremote.domain.model.CanvasEditHistory
+import com.example.jaasremote.domain.model.CanvasEditSnapshot
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteGridEngine
@@ -68,6 +71,67 @@ fun RemoteHostScreen(
     var showAddCanvasSheet by remember { mutableStateOf(false) }
     var showModelsSheet by remember { mutableStateOf(false) }
     var draftCanvasItems by remember { mutableStateOf<List<RemoteCanvasItem>>(emptyList()) }
+    val editHistory = remember { CanvasEditHistory() }
+    var editHistoryVersion by remember { mutableIntStateOf(0) }
+    var pendingResizeSnapshot by remember { mutableStateOf<CanvasEditSnapshot?>(null) }
+    val canUndoEdit = remember(editHistoryVersion, isFreeformEditMode) { isFreeformEditMode && editHistory.canUndo }
+    val canRedoEdit = remember(editHistoryVersion, isFreeformEditMode) { isFreeformEditMode && editHistory.canRedo }
+
+    fun captureEditSnapshot(): CanvasEditSnapshot = CanvasEditSnapshot(
+        items = draftCanvasItems,
+        canvasLayoutMode = uiState.settings.canvasLayoutMode,
+        dPadStyle = uiState.settings.dPadStyle,
+        quadCornerButtons = uiState.settings.quadCornerButtons,
+        transportBarConfig = uiState.settings.transportBarConfig,
+        modeTabBarConfig = uiState.settings.modeTabBarConfig,
+        remoteScreenModel = uiState.settings.remoteScreenModel,
+        gridSpacing = uiState.settings.gridSpacing,
+    )
+
+    fun recordBeforeEdit() {
+        if (!isFreeformEditMode) return
+        editHistory.record(captureEditSnapshot())
+        editHistoryVersion++
+    }
+
+    val applyUndoEdit: () -> Unit = {
+        val current = captureEditSnapshot()
+        val previous = editHistory.undo(current)
+        if (previous != null) {
+            draftCanvasItems = previous.items
+            viewModel.restoreCanvasEditSnapshot(previous)
+            editHistoryVersion++
+        }
+    }
+
+    val applyRedoEdit: () -> Unit = {
+        val current = captureEditSnapshot()
+        val next = editHistory.redo(current)
+        if (next != null) {
+            draftCanvasItems = next.items
+            viewModel.restoreCanvasEditSnapshot(next)
+            editHistoryVersion++
+        }
+    }
+
+    val handleResizeStart: () -> Unit = {
+        if (isFreeformEditMode) {
+            pendingResizeSnapshot = captureEditSnapshot()
+        }
+    }
+
+    val handleResizeEnd: () -> Unit = {
+        val startSnap = pendingResizeSnapshot
+        pendingResizeSnapshot = null
+        if (startSnap != null && draftCanvasItems != startSnap.items) {
+            editHistory.record(startSnap)
+            editHistoryVersion++
+        }
+    }
+
+    val handleResizeCancel: () -> Unit = {
+        pendingResizeSnapshot = null
+    }
 
     androidx.compose.runtime.LaunchedEffect(openKeyboardRequested) {
         if (openKeyboardRequested) {
@@ -87,6 +151,9 @@ fun RemoteHostScreen(
                     isGlassStyle = uiState.settings.uiStyle == UiStyle.LIQUID_GLASS,
                 )
             }
+            editHistory.clear()
+            pendingResizeSnapshot = null
+            editHistoryVersion++
             isFreeformEditMode = true
             onOpenEditModeConsumed()
         }
@@ -101,25 +168,32 @@ fun RemoteHostScreen(
                 isGlassStyle = uiState.settings.uiStyle == UiStyle.LIQUID_GLASS,
             )
         }
+        editHistory.clear()
+        pendingResizeSnapshot = null
+        editHistoryVersion++
         isFreeformEditMode = true
     }
 
     val finishFreeformEdit: () -> Unit = {
         viewModel.saveCanvasLayout(draftCanvasItems)
+        pendingResizeSnapshot = null
         isFreeformEditMode = false
         showAddCanvasSheet = false
         showModelsSheet = false
     }
 
     val resetFreeformLayout: () -> Unit = {
+        recordBeforeEdit()
         viewModel.resetCanvasLayout()
         draftCanvasItems = emptyList()
+        pendingResizeSnapshot = null
         isFreeformEditMode = false
         showAddCanvasSheet = false
         showModelsSheet = false
     }
 
     val selectRemoteModel: (RemoteScreenModel) -> Unit = { model ->
+        recordBeforeEdit()
         val s = uiState.settings
         val isGlass = s.uiStyle == UiStyle.LIQUID_GLASS
         var next = RemoteGridEngine.itemsForModel(
@@ -292,28 +366,67 @@ fun RemoteHostScreen(
                                 onDismissModelsSheet = { showModelsSheet = false },
                                 onSelectRemoteModel = selectRemoteModel,
                                 onSelectRemoteTheme = selectRemoteTheme,
-                                onSelectDPadStyle = viewModel::selectDPadStyle,
-                                onUpdateQuadCornerButtons = viewModel::updateQuadCornerButtons,
+                                onSelectDPadStyle = { style ->
+                                    recordBeforeEdit()
+                                    viewModel.selectDPadStyle(style)
+                                },
+                                onUpdateQuadCornerButtons = { corners ->
+                                    recordBeforeEdit()
+                                    viewModel.updateQuadCornerButtons(corners)
+                                },
                                 gridSpacing = uiState.settings.gridSpacing,
                                 customBackground = uiState.settings.customBackground,
-                                onGridSpacingChange = viewModel::setGridSpacing,
+                                onGridSpacingChange = { spacing ->
+                                    recordBeforeEdit()
+                                    viewModel.setGridSpacing(spacing)
+                                },
                                 onCustomBackgroundChange = viewModel::setCustomBackground,
                                 onClearCustomBackground = viewModel::clearCustomBackground,
                                 transportBarConfig = uiState.settings.transportBarConfig,
                                 modeTabBarConfig = uiState.settings.modeTabBarConfig,
-                                onTransportBarConfigChange = viewModel::updateTransportBarConfig,
-                                onModeTabBarConfigChange = viewModel::updateModeTabBarConfig,
+                                onTransportBarConfigChange = { cfg ->
+                                    recordBeforeEdit()
+                                    viewModel.updateTransportBarConfig(cfg)
+                                },
+                                onModeTabBarConfigChange = { cfg ->
+                                    recordBeforeEdit()
+                                    viewModel.updateModeTabBarConfig(cfg)
+                                },
                                 onToggleMediaTab = viewModel::setShowMediaTab,
                                 onToggleNumpadTab = viewModel::setShowNumpadTab,
-                                onResetBars = viewModel::resetBarsToDefault,
+                                onResetBars = {
+                                    recordBeforeEdit()
+                                    viewModel.resetBarsToDefault()
+                                },
                                 editorPanelDockPosition = uiState.settings.editorPanelDockPosition,
                                 onEditorPanelDockPositionChange = viewModel::setEditorPanelDockPosition,
+                                editInspectorSplitFraction = uiState.settings.editInspectorSplitFraction,
+                                onEditInspectorSplitFractionChange = viewModel::setEditInspectorSplitFraction,
+                                editInspectorOnStart = uiState.settings.editInspectorOnStart,
+                                onEditInspectorOnStartChange = viewModel::setEditInspectorOnStart,
+                                editInspectorVerticalMode = uiState.settings.editInspectorVerticalMode,
+                                onEditInspectorVerticalModeChange = viewModel::setEditInspectorVerticalMode,
                                 canvasLayoutMode = uiState.settings.canvasLayoutMode,
-                                onCanvasLayoutModeChange = viewModel::setCanvasLayoutMode,
+                                onCanvasLayoutModeChange = { mode ->
+                                    recordBeforeEdit()
+                                    viewModel.setCanvasLayoutMode(mode)
+                                },
                                 onFreeformItemsChange = { updated ->
+                                    recordBeforeEdit()
                                     draftCanvasItems = updated
                                     viewModel.saveCanvasLayout(updated)
                                 },
+                                canUndoFreeformEdit = canUndoEdit,
+                                canRedoFreeformEdit = canRedoEdit,
+                                onUndoFreeformEdit = applyUndoEdit,
+                                onRedoFreeformEdit = applyRedoEdit,
+                                onLiveFreeformItemsChange = { updated ->
+                                    draftCanvasItems = updated
+                                    viewModel.saveCanvasLayout(updated)
+                                },
+                                onFreeformResizeStart = handleResizeStart,
+                                onFreeformResizeEnd = handleResizeEnd,
+                                onFreeformResizeCancel = handleResizeCancel,
                                 onExecuteCanvasItem = { item -> viewModel.executeCanvasItem(item, onOpenApps) },
                                 onExecuteAction = { action, label -> viewModel.executeCanvasAction(action, label, onOpenApps) },
                             )
@@ -367,28 +480,67 @@ fun RemoteHostScreen(
                                 onDismissModelsSheet = { showModelsSheet = false },
                                 onSelectRemoteModel = selectRemoteModel,
                                 onSelectRemoteTheme = selectRemoteTheme,
-                                onSelectDPadStyle = viewModel::selectDPadStyle,
-                                onUpdateQuadCornerButtons = viewModel::updateQuadCornerButtons,
+                                onSelectDPadStyle = { style ->
+                                    recordBeforeEdit()
+                                    viewModel.selectDPadStyle(style)
+                                },
+                                onUpdateQuadCornerButtons = { corners ->
+                                    recordBeforeEdit()
+                                    viewModel.updateQuadCornerButtons(corners)
+                                },
                                 gridSpacing = uiState.settings.gridSpacing,
                                 customBackground = uiState.settings.customBackground,
-                                onGridSpacingChange = viewModel::setGridSpacing,
+                                onGridSpacingChange = { spacing ->
+                                    recordBeforeEdit()
+                                    viewModel.setGridSpacing(spacing)
+                                },
                                 onCustomBackgroundChange = viewModel::setCustomBackground,
                                 onClearCustomBackground = viewModel::clearCustomBackground,
                                 transportBarConfig = uiState.settings.transportBarConfig,
                                 modeTabBarConfig = uiState.settings.modeTabBarConfig,
-                                onTransportBarConfigChange = viewModel::updateTransportBarConfig,
-                                onModeTabBarConfigChange = viewModel::updateModeTabBarConfig,
+                                onTransportBarConfigChange = { cfg ->
+                                    recordBeforeEdit()
+                                    viewModel.updateTransportBarConfig(cfg)
+                                },
+                                onModeTabBarConfigChange = { cfg ->
+                                    recordBeforeEdit()
+                                    viewModel.updateModeTabBarConfig(cfg)
+                                },
                                 onToggleMediaTab = viewModel::setShowMediaTab,
                                 onToggleNumpadTab = viewModel::setShowNumpadTab,
-                                onResetBars = viewModel::resetBarsToDefault,
+                                onResetBars = {
+                                    recordBeforeEdit()
+                                    viewModel.resetBarsToDefault()
+                                },
                                 editorPanelDockPosition = uiState.settings.editorPanelDockPosition,
                                 onEditorPanelDockPositionChange = viewModel::setEditorPanelDockPosition,
+                                editInspectorSplitFraction = uiState.settings.editInspectorSplitFraction,
+                                onEditInspectorSplitFractionChange = viewModel::setEditInspectorSplitFraction,
+                                editInspectorOnStart = uiState.settings.editInspectorOnStart,
+                                onEditInspectorOnStartChange = viewModel::setEditInspectorOnStart,
+                                editInspectorVerticalMode = uiState.settings.editInspectorVerticalMode,
+                                onEditInspectorVerticalModeChange = viewModel::setEditInspectorVerticalMode,
                                 canvasLayoutMode = uiState.settings.canvasLayoutMode,
-                                onCanvasLayoutModeChange = viewModel::setCanvasLayoutMode,
+                                onCanvasLayoutModeChange = { mode ->
+                                    recordBeforeEdit()
+                                    viewModel.setCanvasLayoutMode(mode)
+                                },
                                 onFreeformItemsChange = { updated ->
+                                    recordBeforeEdit()
                                     draftCanvasItems = updated
                                     viewModel.saveCanvasLayout(updated)
                                 },
+                                canUndoFreeformEdit = canUndoEdit,
+                                canRedoFreeformEdit = canRedoEdit,
+                                onUndoFreeformEdit = applyUndoEdit,
+                                onRedoFreeformEdit = applyRedoEdit,
+                                onLiveFreeformItemsChange = { updated ->
+                                    draftCanvasItems = updated
+                                    viewModel.saveCanvasLayout(updated)
+                                },
+                                onFreeformResizeStart = handleResizeStart,
+                                onFreeformResizeEnd = handleResizeEnd,
+                                onFreeformResizeCancel = handleResizeCancel,
                                 onExecuteCanvasItem = { item -> viewModel.executeCanvasItem(item, onOpenApps) },
                                 onExecuteAction = { action, label -> viewModel.executeCanvasAction(action, label, onOpenApps) },
                             )

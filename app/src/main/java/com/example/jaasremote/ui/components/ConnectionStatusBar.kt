@@ -1,5 +1,6 @@
 package com.example.jaasremote.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -7,6 +8,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +66,7 @@ import com.example.jaasremote.domain.model.BarShapeOption
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.ModeTabDisplayStyle
 import com.example.jaasremote.domain.model.RemoteCanvasAppearance
 import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.RemoteTransport
@@ -67,17 +74,6 @@ import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TransportBarSize
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.ui.theme.JaasTheme
-import com.example.ui.theme.MintAccentFillBottom
-import com.example.ui.theme.MintAccentFillTop
-import com.example.ui.theme.MintActiveInk
-import com.example.ui.theme.MintGlassFillBottom
-import com.example.ui.theme.MintGlassFillTop
-import com.example.ui.theme.MintRimBottom
-import com.example.ui.theme.MintRimTop
-import com.example.ui.theme.MintSecondaryInk
-import com.example.ui.theme.MintShadow
-import com.example.ui.theme.MintStatusDot
-import com.example.ui.theme.MintStatusText
 
 /**
  * Non-blocking connection status pill displayed cleanly below the remote top bar.
@@ -613,7 +609,8 @@ fun CompactRemoteStatusBar(
         return
     }
 
-    if (!colors.isDark && config.appearance != RemoteCanvasAppearance.OUTLINE && config.appearance != RemoteCanvasAppearance.MINIMAL) {
+    if (config.appearance != RemoteCanvasAppearance.OUTLINE && config.appearance != RemoteCanvasAppearance.MINIMAL) {
+        val isDarkBar = colors.isDark
         Row(
             modifier = modifier
                 .fillMaxWidth()
@@ -646,45 +643,90 @@ fun CompactRemoteStatusBar(
                 ).forEach { (transport, labelText) ->
                     val selected = transport == activeTransport
                     val icon = if (transport == RemoteTransport.WIFI) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    val activeCircleFill = if (isDarkBar) {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.92f),
+                                Color.White.copy(alpha = 0.80f),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                colors.buttonElevated.copy(alpha = 0.80f),
+                                colors.okSurface.copy(alpha = 0.62f),
+                            ),
+                        )
+                    }
+                    val inactiveCircleFill = if (isDarkBar) {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.24f),
+                                Color.White.copy(alpha = 0.12f),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.60f),
+                                Color.White.copy(alpha = 0.38f),
+                            ),
+                        )
+                    }
+                    val circleBorderBrush = if (isDarkBar) {
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (selected) 0.88f else 0.56f),
+                                Color.White.copy(alpha = 0.18f),
+                                Color.White.copy(alpha = if (selected) 0.60f else 0.38f),
+                            ),
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.96f),
+                                colors.accent.copy(alpha = if (selected) 0.36f else 0.18f),
+                                Color.White.copy(alpha = 0.76f),
+                            ),
+                        )
+                    }
+                    val iconTint = when {
+                        selected && isDarkBar -> Color(0xFF14181F)
+                        selected -> colors.accent
+                        isDarkBar -> Color.White.copy(alpha = 0.88f)
+                        else -> colors.textSecondary
+                    }
+                    val btnShape = if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY && config.shape == BarShapeOption.PILL) {
+                        CircleShape
+                    } else {
+                        shape
+                    }
+                    val sizeMod = if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY) {
+                        Modifier.size(36.dp)
+                    } else {
+                        Modifier
+                            .heightIn(min = 36.dp)
+                            .padding(horizontal = 0.dp)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(36.dp)
+                            .jaasSpringPress()
+                            .then(sizeMod)
                             .shadow(
                                 elevation = if (selected) 7.dp else 5.dp,
-                                shape = CircleShape,
-                                ambientColor = colors.accent.copy(alpha = if (selected) 0.24f else 0.14f),
-                                spotColor = colors.shadow,
+                                shape = btnShape,
+                                ambientColor = if (isDarkBar) Color.Black.copy(alpha = 0.36f) else colors.accent.copy(alpha = if (selected) 0.24f else 0.14f),
+                                spotColor = if (isDarkBar) Color.Black.copy(alpha = 0.42f) else colors.shadow,
                             )
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) {
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            colors.buttonElevated.copy(alpha = 0.72f),
-                                            colors.okSurface.copy(alpha = 0.56f),
-                                        ),
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.58f),
-                                            Color.White.copy(alpha = 0.38f),
-                                        ),
-                                    )
-                                },
-                            )
+                            .clip(btnShape)
+                            .background(if (selected) activeCircleFill else inactiveCircleFill)
                             .border(
-                                width = 1.3.dp,
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.96f),
-                                        colors.accent.copy(alpha = if (selected) 0.36f else 0.18f),
-                                        Color.White.copy(alpha = 0.76f),
-                                    ),
-                                ),
-                                shape = CircleShape,
+                                width = 1.dp,
+                                brush = circleBorderBrush,
+                                shape = btnShape,
                             )
                             .clickable {
                                 if (isEditMode && onEditTap != null) {
@@ -694,40 +736,88 @@ fun CompactRemoteStatusBar(
                                     onSelectTransport(transport)
                                 }
                             }
+                            .then(
+                                if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY) Modifier
+                                else Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
                             .testTag("transport_tab_${transport.name.lowercase()}"),
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = labelText,
-                            tint = if (selected) colors.accent else colors.textSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        if (config.displayStyle != ModeTabDisplayStyle.TEXT_ONLY) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = labelText,
+                                tint = iconTint,
+                                modifier = Modifier.size(if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY) 18.dp else 16.dp),
+                            )
+                        }
+                        if (config.displayStyle == ModeTabDisplayStyle.ICON_AND_TEXT) {
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        if (config.displayStyle != ModeTabDisplayStyle.ICON_ONLY) {
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = iconTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
 
             if (config.showLatencyBadge) {
                 val pillLive = if (isBluetooth) btLive else wifiLive
+                val pillText = if (isBluetooth && btLive) "BT" else actionLabel
+                val pillFill = if (isDarkBar) {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Black.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.12f),
+                        ),
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.60f),
+                            Color.White.copy(alpha = 0.38f),
+                        ),
+                    )
+                }
+                val pillBorder = if (isDarkBar) {
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.56f),
+                            Color.White.copy(alpha = 0.18f),
+                            Color.White.copy(alpha = 0.40f),
+                        ),
+                    )
+                } else {
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.96f),
+                            colors.accent.copy(alpha = 0.18f),
+                            Color.White.copy(alpha = 0.76f),
+                        ),
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .jaasSpringPress()
                         .heightIn(min = 34.dp)
-                        .shadow(5.dp, RoundedCornerShape(18.dp), ambientColor = colors.accent.copy(alpha = 0.14f), spotColor = colors.shadow)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.58f), Color.White.copy(alpha = 0.38f))))
-                        .border(
-                            1.3.dp,
-                            Brush.linearGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.96f),
-                                    colors.accent.copy(alpha = 0.18f),
-                                    Color.White.copy(alpha = 0.76f),
-                                ),
-                            ),
+                        .shadow(
+                            5.dp,
                             RoundedCornerShape(18.dp),
+                            ambientColor = if (isDarkBar) Color.Black.copy(alpha = 0.32f) else colors.accent.copy(alpha = 0.14f),
+                            spotColor = if (isDarkBar) Color.Black.copy(alpha = 0.38f) else colors.shadow,
                         )
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(pillFill)
+                        .border(1.dp, pillBorder, RoundedCornerShape(18.dp))
                         .clickable {
                             if (isEditMode && onEditTap != null) onEditTap() else actionClick()
                         }
@@ -749,18 +839,28 @@ fun CompactRemoteStatusBar(
                             .background(if (pillLive) colors.success else activeDotColor),
                     )
                     if (!isCompactDots) {
-                        Text(
-                            text = if (isBluetooth && btLive) "BT" else actionLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                pillLive -> colors.success
-                                connectionState is ConnectionState.PairingRequired -> colors.warning
-                                else -> colors.textSecondary
+                        AnimatedContent(
+                            targetState = pillText,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 }) togetherWith
+                                    (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 })
                             },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                            label = "status_pill_text_anim",
+                        ) { label ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = when {
+                                    pillLive -> colors.success
+                                    connectionState is ConnectionState.PairingRequired -> colors.warning
+                                    isDarkBar -> Color.White.copy(alpha = 0.90f)
+                                    else -> colors.textSecondary
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -850,15 +950,18 @@ fun CompactRemoteStatusBar(
                                     },
                                 ),
                         )
-                        if (isCompactDots) {
+                        val showIcon = isCompactDots || config.displayStyle != ModeTabDisplayStyle.TEXT_ONLY
+                        val showText = !isCompactDots && config.displayStyle != ModeTabDisplayStyle.ICON_ONLY
+                        if (showIcon) {
                             Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = if (transport == RemoteTransport.WIFI) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth,
                                 contentDescription = shortText,
                                 tint = segFg,
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(if (showText) 14.dp else 16.dp),
                             )
-                        } else {
+                        }
+                        if (showText) {
                             Spacer(Modifier.width(5.dp))
                             Text(
                                 text = shortText,

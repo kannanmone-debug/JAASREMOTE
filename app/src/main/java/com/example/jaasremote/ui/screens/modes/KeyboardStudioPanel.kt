@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardCapslock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
@@ -546,7 +547,17 @@ private fun FullQwertyLayout(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            StudioKey("⇧", Modifier.weight(1.3f), keyHeight, radius, fontSize, keyStyle, active = shiftOn, vibrationEnabled = vibrationEnabled, onClick = onToggleShift)
+            StudioIconKey(
+                icon = Icons.Rounded.KeyboardCapslock,
+                contentDescription = "Shift",
+                modifier = Modifier.weight(1.3f),
+                height = keyHeight,
+                radius = radius,
+                keyStyle = keyStyle,
+                vibrationEnabled = vibrationEnabled,
+                active = shiftOn || capsOn,
+                onClick = onToggleShift,
+            )
             "zxcvbnm".forEach { ch ->
                 val label = if (shiftOn xor capsOn) ch.uppercase() else ch.toString()
                 StudioKey(label, Modifier.weight(1f), keyHeight, radius, fontSize, keyStyle, vibrationEnabled = vibrationEnabled) {
@@ -997,12 +1008,14 @@ private fun StudioIconKey(
     keyStyle: KeyboardKeyStyle,
     vibrationEnabled: Boolean = true,
     accent: Boolean = false,
+    active: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = JaasTheme.colors
     val shape = RoundedCornerShape(radius)
     val customFill = keyStyle.keyFillColor
     val effectiveTransparency = keyStyle.transparency.coerceIn(0.35f, 1.0f)
+    val filledAccent = accent || active
     RemoteTouchSurface(
         contentDescription = contentDescription,
         vibrationEnabled = vibrationEnabled,
@@ -1010,11 +1023,11 @@ private fun StudioIconKey(
         modifier = modifier.height(height).clip(shape),
     ) { pressed ->
         val fgColor = when {
-            accent -> colors.onAccent
+            filledAccent -> colors.onAccent
             customFill != null -> JaasTheme.onColor(customFill)
             else -> colors.textPrimary
         }
-        val surfaceModifier = if (keyStyle.surfaceStyle.isGlass && !accent) {
+        val surfaceModifier = if (keyStyle.surfaceStyle.isGlass && !filledAccent) {
             Modifier
                 .fillMaxSize()
                 .iosLiquidGlassSurface(
@@ -1036,12 +1049,12 @@ private fun StudioIconKey(
                 .clip(shape)
                 .background(
                     when {
-                        accent -> colors.accent
+                        filledAccent -> colors.accent
                         pressed -> colors.accent.copy(alpha = 0.22f)
                         else -> (customFill ?: colors.buttonSurface).copy(alpha = effectiveTransparency)
                     },
                 )
-                .border(1.dp, if (accent) colors.accent else colors.buttonBorder, shape)
+                .border(1.dp, if (filledAccent) colors.accent else colors.buttonBorder, shape)
         }
         Box(
             contentAlignment = Alignment.Center,

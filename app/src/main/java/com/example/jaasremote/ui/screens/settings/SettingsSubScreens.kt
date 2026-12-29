@@ -56,7 +56,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -72,8 +74,10 @@ import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.JaasHapticType
 import com.example.jaasremote.ui.components.ThemeAndBackgroundPicker
+import com.example.jaasremote.ui.components.jaasSpringPress
 import com.example.jaasremote.ui.components.performJaasHaptic
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.rememberResolvedRemotePalette
 
 @Composable
 internal fun SettingsPageScaffold(
@@ -343,6 +347,14 @@ fun TvConnectionSettingsScreen(
                 onCheckedChange = viewModel::setAutoReconnect,
                 testTag = "toggle_auto_reconnect",
             )
+            HorizontalDivider(color = colors.divider)
+            SettingToggleRow(
+                title = "Auto-switch BT ↔ Wi-Fi",
+                subtitle = "Automatically fall back to the other connection when one disconnects",
+                checked = uiState.settings.autoSwitchTransport,
+                onCheckedChange = viewModel::setAutoSwitchTransport,
+                testTag = "toggle_auto_switch_transport",
+            )
         }
     }
 
@@ -423,11 +435,92 @@ fun ThemesAndBackgroundSettingsScreen(
     val colors = JaasTheme.colors
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val previewPalette = rememberResolvedRemotePalette(
+        surfaceTheme = uiState.settings.remoteSurfaceTheme,
+        customBackground = uiState.settings.customBackground,
+        baseColors = colors,
+    )
+    val previewBrush = if (previewPalette.gradientStops.size >= 2) {
+        Brush.linearGradient(previewPalette.gradientStops)
+    } else {
+        Brush.linearGradient(
+            listOf(previewPalette.extendedColors.background, previewPalette.extendedColors.surface),
+        )
+    }
+    val previewAccent = previewPalette.extendedColors.accent
+    val previewDark = previewPalette.extendedColors.isDark
+
     SettingsPageScaffold(
         title = SettingsDestination.THEMES_BACKGROUND.title,
         onBack = onBack,
         backTag = "themes_bg_back_button",
     ) {
+        // Compact live Theme Preview Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(84.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(previewBrush)
+                .border(
+                    1.dp,
+                    if (previewDark) Color.White.copy(alpha = 0.24f) else previewAccent.copy(alpha = 0.28f),
+                    RoundedCornerShape(20.dp),
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("themes_live_preview_card"),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = uiState.settings.remoteSurfaceTheme.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = previewPalette.extendedColors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${uiState.settings.uiStyle.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }} · ${uiState.settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = previewPalette.extendedColors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(previewAccent)
+                            .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (previewDark) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.72f))
+                            .border(1.dp, Color.White.copy(alpha = 0.90f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = "Remote",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (previewDark) Color(0xFF14181F) else previewAccent,
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsGroupCard {
             Text(
                 text = "Appearance",
@@ -650,6 +743,7 @@ internal fun CompactSegmentChip(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .jaasSpringPress(enabled = enabled)
             .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(
@@ -687,6 +781,7 @@ internal fun SettingToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
+    subtitle: String? = null,
 ) {
     val colors = JaasTheme.colors
     Row(
@@ -696,17 +791,32 @@ internal fun SettingToggleRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp)
+            .padding(vertical = 4.dp)
             .testTag(testTag),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,

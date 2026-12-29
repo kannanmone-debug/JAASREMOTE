@@ -11,9 +11,11 @@ import com.example.jaasremote.domain.connection.DualTransportRouter
 import com.example.jaasremote.domain.connection.MacroExecutionResult
 import com.example.jaasremote.domain.connection.MacroRunner
 import com.example.jaasremote.domain.connection.RouteDecision
+import com.example.jaasremote.domain.connection.TransportFailoverPolicy
 import com.example.jaasremote.domain.connection.TvConnectionManager
 import com.example.jaasremote.domain.model.AppSettings
 import com.example.jaasremote.domain.model.BluetoothHidState
+import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.CommandResult
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
@@ -49,6 +51,7 @@ import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -105,6 +108,15 @@ class RemoteViewModel @Inject constructor(
     private var autoOpenedKeyboard = false
     private var lastHandledFieldShowId = 0L
     private var activeMacroJob: Job? = null
+
+    // Smart bidirectional BT <-> Wi-Fi failover coordinator state
+    @Volatile private var lastTransportSwitchMs: Long = 0L
+    @Volatile private var lastFailoverAttemptMs: Long = 0L
+    @Volatile private var pendingFailoverTarget: RemoteTransport? = null
+    @Volatile private var btWasConnected: Boolean = false
+    @Volatile private var btAttemptTimedOutOrFailed: Boolean = false
+    @Volatile private var wifiReconnectFailed: Boolean = false
+    private var btConnectWatchdogJob: Job? = null
 
     private val allTvAppsFlow = repository.selectedDevice
         .map { it?.id }
@@ -260,6 +272,185 @@ class RemoteViewModel @Inject constructor(
                 }
             }
         }
+        // Smart bidirectional BT <-> Wi-Fi automatic failover coordinator (12s anti-flapping cooldown)
+        viewModelScope.launch {
+            combine(
+                repository.settings,
+                repository.bluetoothState,
+                repository.connectionState,
+                repository.selectedDevice,
+                repository.isWifiOnline,
+            ) { settings, bt, wifi, savedDevice, wifiOnline ->
+                FailoverSnapshot(
+                    autoSwitch = settings.autoSwitchTransport,
+                    activeTransport = settings.preferredTransport,
+                    bt = bt,
+                    wifi = wifi,
+                    hasSavedWifiDevice = savedDevice != null,
+                    isWifiOnline = wifiOnline,
+                )
+            }.collect { snap ->
+                if (!snap.autoSwitch) {
+                    pendingFailoverTarget = null
+                    btConnectWatchdogJob?.cancel()
+                    btConnectWatchdogJob = null
+                    return@collect
+                }
+
+                // Track BT connection drops & handshake timeouts
+                if (snap.bt.isConnected) {
+                    btWasConnected = true
+                    btAttemptTimedOutOrFailed = false
+                    btConnectWatchdogJob?.cancel()
+                    btConnectWatchdogJob = null
+                } else {
+                    if (btWasConnected &&
+                        snap.bt.status != BluetoothHidStatus.CONNECTING &&
+                        snap.bt.status != BluetoothHidStatus.REGISTERING
+                    ) {
+                        btWasConnected = false
+                        btAttemptTimedOutOrFailed = true
+                    }
+                    if (snap.bt.status == BluetoothHidStatus.CONNECTING ||
+                        snap.bt.status == BluetoothHidStatus.REGISTERING
+                    ) {
+                        if (btConnectWatchdogJob?.isActive != true) {
+                            btConnectWatchdogJob = viewModelScope.launch {
+                                delay(TransportFailoverPolicy.BT_CONNECT_TIMEOUT_FALLBACK_MS)
+                                if (!repository.bluetoothState.value.isConnected) {
+                                    btAttemptTimedOutOrFailed = true
+                                    evaluateFailoverNow()
+                                }
+                            }
+                        }
+                    } else {
+                        btConnectWatchdogJob?.cancel()
+                        btConnectWatchdogJob = null
+                        if (snap.bt.status == BluetoothHidStatus.ERROR) {
+                            btAttemptTimedOutOrFailed = true
+                        }
+                    }
+                }
+
+                // Track Wi-Fi failure / recovery
+                when {
+                    snap.wifi is ConnectionState.Connected -> wifiReconnectFailed = false
+                    snap.wifi is ConnectionState.Failed || !snap.isWifiOnline -> wifiReconnectFailed = true
+                }
+
+                handleFailoverDecision(snap)
+            }
+        }
+    }
+
+    private data class FailoverSnapshot(
+        val autoSwitch: Boolean,
+        val activeTransport: RemoteTransport,
+        val bt: BluetoothHidState,
+        val wifi: ConnectionState,
+        val hasSavedWifiDevice: Boolean,
+        val isWifiOnline: Boolean,
+    )
+
+    private fun evaluateFailoverNow() {
+        viewModelScope.launch {
+            val settings = repository.settings.first()
+            val savedDevice = repository.selectedDevice.first()
+            handleFailoverDecision(
+                FailoverSnapshot(
+                    autoSwitch = settings.autoSwitchTransport,
+                    activeTransport = settings.preferredTransport,
+                    bt = repository.bluetoothState.value,
+                    wifi = repository.connectionState.value,
+                    hasSavedWifiDevice = savedDevice != null,
+                    isWifiOnline = repository.isWifiOnline.value,
+                ),
+            )
+        }
+    }
+
+    private suspend fun handleFailoverDecision(snap: FailoverSnapshot) {
+        if (!snap.autoSwitch) return
+        val now = System.currentTimeMillis()
+        val action = TransportFailoverPolicy.evaluate(
+            autoSwitchEnabled = snap.autoSwitch,
+            activeTransport = snap.activeTransport,
+            bluetoothState = snap.bt,
+            connectionState = snap.wifi,
+            hasSavedWifiDevice = snap.hasSavedWifiDevice,
+            isWifiOnline = snap.isWifiOnline,
+            nowMs = now,
+            lastSwitchMs = lastTransportSwitchMs,
+            btTimedOutOrFailed = btAttemptTimedOutOrFailed,
+            wifiReconnectFailed = wifiReconnectFailed,
+        )
+        when (action) {
+            TransportFailoverPolicy.Action.None -> {
+                // Also honor a previously triggered silent fallback once its target comes online.
+                val pending = pendingFailoverTarget
+                if (pending != null && !TransportFailoverPolicy.isInCooldown(now, lastTransportSwitchMs)) {
+                    when {
+                        pending == RemoteTransport.WIFI &&
+                            snap.activeTransport == RemoteTransport.BLUETOOTH &&
+                            snap.wifi is ConnectionState.Connected &&
+                            !snap.bt.isConnected -> {
+                            pendingFailoverTarget = null
+                            lastTransportSwitchMs = now
+                            repository.setPreferredTransport(RemoteTransport.WIFI)
+                            _messages.tryEmit(TransportFailoverPolicy.MSG_BT_TO_WIFI)
+                        }
+                        pending == RemoteTransport.BLUETOOTH &&
+                            snap.activeTransport == RemoteTransport.WIFI &&
+                            snap.bt.isConnected &&
+                            snap.wifi !is ConnectionState.Connected -> {
+                            pendingFailoverTarget = null
+                            lastTransportSwitchMs = now
+                            repository.setPreferredTransport(RemoteTransport.BLUETOOTH)
+                            _messages.tryEmit(TransportFailoverPolicy.MSG_WIFI_TO_BT)
+                        }
+                    }
+                }
+            }
+
+            is TransportFailoverPolicy.Action.SwitchToWifi -> {
+                pendingFailoverTarget = null
+                lastTransportSwitchMs = now
+                repository.setPreferredTransport(RemoteTransport.WIFI)
+                _messages.tryEmit(action.message)
+            }
+
+            is TransportFailoverPolicy.Action.SwitchToBluetooth -> {
+                pendingFailoverTarget = null
+                lastTransportSwitchMs = now
+                repository.setPreferredTransport(RemoteTransport.BLUETOOTH)
+                _messages.tryEmit(action.message)
+            }
+
+            TransportFailoverPolicy.Action.TryWifiFallback -> {
+                if (!TransportFailoverPolicy.isInCooldown(now, lastFailoverAttemptMs)) {
+                    lastFailoverAttemptMs = now
+                    pendingFailoverTarget = RemoteTransport.WIFI
+                    val saved = repository.selectedDevice.first()
+                    if (saved != null) {
+                        connectionManager.connect(
+                            device = saved,
+                            resetBackoff = true,
+                            reason = "auto_failover",
+                        )
+                    } else {
+                        repository.reconnect()
+                    }
+                }
+            }
+
+            is TransportFailoverPolicy.Action.TryBluetoothFallback -> {
+                if (!TransportFailoverPolicy.isInCooldown(now, lastFailoverAttemptMs)) {
+                    lastFailoverAttemptMs = now
+                    pendingFailoverTarget = RemoteTransport.BLUETOOTH
+                    repository.ensureBluetoothRegisteredAndConnect(action.targetAddress)
+                }
+            }
+        }
     }
 
     fun onAppResumed() {
@@ -283,6 +474,14 @@ class RemoteViewModel @Inject constructor(
 
     fun selectTransport(transport: RemoteTransport) {
         viewModelScope.launch {
+            // Respect explicit manual choice immediately and reset the anti-flapping cooldown timer.
+            lastTransportSwitchMs = System.currentTimeMillis()
+            lastFailoverAttemptMs = lastTransportSwitchMs
+            pendingFailoverTarget = null
+            btAttemptTimedOutOrFailed = false
+            wifiReconnectFailed = false
+            btConnectWatchdogJob?.cancel()
+            btConnectWatchdogJob = null
             // Persists preferred transport without disconnecting a healthy Wi-Fi or Bluetooth session.
             repository.setPreferredTransport(transport)
             if (transport == RemoteTransport.BLUETOOTH) {
@@ -666,6 +865,19 @@ class RemoteViewModel @Inject constructor(
         }
     }
 
+    fun restoreCanvasEditSnapshot(snapshot: com.example.jaasremote.domain.model.CanvasEditSnapshot) {
+        viewModelScope.launch {
+            repository.setRemoteScreenModel(snapshot.remoteScreenModel)
+            repository.setCanvasLayoutMode(snapshot.canvasLayoutMode)
+            repository.setDPadStyle(snapshot.dPadStyle)
+            repository.setQuadCornerButtons(snapshot.quadCornerButtons)
+            repository.setGridSpacing(snapshot.gridSpacing)
+            repository.setTransportBarConfig(snapshot.transportBarConfig.clamped())
+            repository.setModeTabBarConfig(snapshot.modeTabBarConfig.clamped())
+            repository.saveRemoteCanvasLayout(RemoteGridEngine.resolveNonOverlapping(snapshot.items))
+        }
+    }
+
     fun selectRemoteModel(model: RemoteScreenModel) {
         viewModelScope.launch {
             val s = uiState.value.settings
@@ -759,6 +971,24 @@ class RemoteViewModel @Inject constructor(
     fun setEditorPanelDockPosition(position: com.example.jaasremote.domain.model.EditorPanelDockPosition) {
         viewModelScope.launch {
             repository.setEditorPanelDockPosition(position)
+        }
+    }
+
+    fun setEditInspectorSplitFraction(fraction: Float) {
+        viewModelScope.launch {
+            repository.setEditInspectorSplitFraction(fraction)
+        }
+    }
+
+    fun setEditInspectorOnStart(onStart: Boolean) {
+        viewModelScope.launch {
+            repository.setEditInspectorOnStart(onStart)
+        }
+    }
+
+    fun setEditInspectorVerticalMode(verticalMode: Boolean?) {
+        viewModelScope.launch {
+            repository.setEditInspectorVerticalMode(verticalMode)
         }
     }
 

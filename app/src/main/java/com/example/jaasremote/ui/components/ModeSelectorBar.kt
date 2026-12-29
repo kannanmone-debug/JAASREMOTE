@@ -1,17 +1,22 @@
 package com.example.jaasremote.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,7 +44,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -58,12 +65,6 @@ import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.ui.theme.JaasTheme
-import com.example.ui.theme.MintAccentFillBottom
-import com.example.ui.theme.MintAccentFillTop
-import com.example.ui.theme.MintActiveInk
-import com.example.ui.theme.MintSecondaryInk
-import com.example.ui.theme.MintShadow
-import com.example.ui.theme.MintTabCapsule
 
 /**
  * Compact 5-mode segmented selector shared by Classic and Liquid Glass themes.
@@ -161,131 +162,160 @@ fun ModeSelectorBar(
 
     @Composable
     fun TabsRow() {
-        Row(
+        val density = LocalDensity.current
+        val activeIndex = visibleModes.indexOf(activeMode).coerceAtLeast(0)
+        val slotGap = 4.dp
+        val vertPad = if (config.size == ModeBarSize.SLIM) 2.dp else 3.dp
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = if (config.size == ModeBarSize.SLIM) 2.dp else 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 4.dp, vertical = vertPad),
         ) {
-            visibleModes.forEach { mode ->
-                val tabSelected = mode == activeMode
-                val isLightMode = !colors.isDark
-                val bgColor by animateColorAsState(
-                    targetValue = if (tabSelected) {
-                        if (colors.isDark) colors.accent.copy(alpha = 0.20f) else colors.buttonElevated
-                    } else {
-                        Color.Transparent
-                    },
-                    label = "mode_pill_bg_${mode.name}",
-                )
-                val fgColor by animateColorAsState(
-                    targetValue = if (tabSelected) colors.accent else colors.textSecondary,
-                    label = "mode_pill_fg_${mode.name}",
-                )
-                val interactionSource = remember { MutableInteractionSource() }
-                val iconTint = if (tabSelected) colors.accent else colors.textSecondary
-
-                val itemMod = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .defaultMinSize(minWidth = 48.dp, minHeight = tabMinHeight)
-                    .then(
-                        if (tabSelected && isLightMode) {
-                            Modifier
-                                .shadow(6.dp, innerTabShape, ambientColor = colors.accent.copy(alpha = 0.22f), spotColor = colors.shadow)
-                                .clip(innerTabShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            colors.buttonElevated.copy(alpha = 0.72f),
-                                            colors.okSurface.copy(alpha = 0.56f),
-                                        ),
-                                    ),
-                                )
-                                .border(
-                                    1.25.dp,
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.96f),
-                                            colors.accent.copy(alpha = 0.34f),
-                                            Color.White.copy(alpha = 0.74f),
-                                        ),
-                                    ),
-                                    innerTabShape,
-                                )
+            val count = visibleModes.size.coerceAtLeast(1)
+            val totalGap = slotGap * (count - 1)
+            val slotWidth = ((maxWidth - totalGap) / count).coerceAtLeast(1.dp)
+            val targetOffsetX = with(density) { ((slotWidth + slotGap) * activeIndex).toPx() }
+            val animatedOffsetX by animateFloatAsState(
+                targetValue = targetOffsetX,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "mode_sliding_pill_x",
+            )
+            val pillHeight = tabMinHeight + if (config.size == ModeBarSize.SLIM) 4.dp else 8.dp
+            // One UI 8.5 frosted active pill gliding smoothly on GPU translationX
+            Box(
+                modifier = Modifier
+                    .width(slotWidth)
+                    .height(pillHeight)
+                    .graphicsLayer { translationX = animatedOffsetX }
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = innerTabShape,
+                        ambientColor = if (colors.isDark) Color.White.copy(alpha = 0.22f) else colors.accent.copy(alpha = 0.22f),
+                        spotColor = colors.shadow,
+                    )
+                    .clip(innerTabShape)
+                    .background(
+                        if (colors.isDark) {
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.84f)),
+                            )
                         } else {
-                            Modifier
-                                .clip(innerTabShape)
-                                .background(bgColor)
+                            Brush.verticalGradient(
+                                listOf(
+                                    colors.buttonElevated.copy(alpha = 0.86f),
+                                    colors.okSurface.copy(alpha = 0.72f),
+                                ),
+                            )
                         },
                     )
-                    .semantics {
-                        role = Role.Tab
-                        selected = tabSelected
-                    }
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(bounded = true, color = colors.accent),
-                        role = Role.Tab,
-                    ) {
-                        if (isEditMode && onEditTap != null) {
-                            onEditTap()
-                        } else if (!tabSelected) {
-                            performSafeHaptic(view, vibrationEnabled, strong = false)
-                            onSelectMode(mode)
-                        }
-                    }
-                    .padding(horizontal = 6.dp, vertical = if (config.size == ModeBarSize.SLIM) 2.dp else 4.dp)
-                    .testTag("mode_tab_${mode.name.lowercase()}")
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.90f),
+                                colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.30f),
+                                Color.White.copy(alpha = 0.65f),
+                            ),
+                        ),
+                        innerTabShape,
+                    ),
+            )
 
-                if (config.size == ModeBarSize.SLIM && config.displayStyle == ModeTabDisplayStyle.ICON_AND_TEXT) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = itemMod,
-                    ) {
-                        Icon(
-                            imageVector = modeIcon(mode),
-                            contentDescription = mode.label,
-                            tint = iconTint,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = mode.shortLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = fgColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = itemMod,
-                    ) {
-                        if (config.displayStyle != ModeTabDisplayStyle.TEXT_ONLY) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(slotGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                visibleModes.forEach { mode ->
+                    val tabSelected = mode == activeMode
+                    val fgColor by animateColorAsState(
+                        targetValue = when {
+                            tabSelected && colors.isDark -> Color(0xFF0F172A)
+                            tabSelected -> colors.accent
+                            else -> colors.textSecondary
+                        },
+                        label = "mode_pill_fg_${mode.name}",
+                    )
+                    val interactionSource = remember { MutableInteractionSource() }
+
+                    val itemMod = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .defaultMinSize(minWidth = 48.dp, minHeight = pillHeight)
+                        .jaasSpringPress(scaleDown = 0.94f)
+                        .clip(innerTabShape)
+                        .semantics {
+                            role = Role.Tab
+                            selected = tabSelected
+                        }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = true, color = colors.accent),
+                            role = Role.Tab,
+                        ) {
+                            if (isEditMode && onEditTap != null) {
+                                onEditTap()
+                            } else if (!tabSelected) {
+                                performSafeHaptic(view, vibrationEnabled, strong = false)
+                                onSelectMode(mode)
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = if (config.size == ModeBarSize.SLIM) 2.dp else 4.dp)
+                        .testTag("mode_tab_${mode.name.lowercase()}")
+
+                    if (config.size == ModeBarSize.SLIM && config.displayStyle == ModeTabDisplayStyle.ICON_AND_TEXT) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = itemMod,
+                        ) {
                             Icon(
                                 imageVector = modeIcon(mode),
                                 contentDescription = mode.label,
-                                tint = iconTint,
-                                modifier = Modifier.size(if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY) 20.dp else 17.dp),
+                                tint = fgColor,
+                                modifier = Modifier.size(16.dp),
                             )
-                        }
-                        if (config.displayStyle != ModeTabDisplayStyle.ICON_ONLY) {
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = mode.shortLabel,
-                                style = if (config.size == ModeBarSize.LARGE) {
-                                    MaterialTheme.typography.labelMedium
-                                } else {
-                                    MaterialTheme.typography.labelSmall
-                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (tabSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = fgColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = itemMod,
+                        ) {
+                            if (config.displayStyle != ModeTabDisplayStyle.TEXT_ONLY) {
+                                Icon(
+                                    imageVector = modeIcon(mode),
+                                    contentDescription = mode.label,
+                                    tint = fgColor,
+                                    modifier = Modifier.size(if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY) 20.dp else 17.dp),
+                                )
+                            }
+                            if (config.displayStyle != ModeTabDisplayStyle.ICON_ONLY) {
+                                Text(
+                                    text = mode.shortLabel,
+                                    style = if (config.size == ModeBarSize.LARGE) {
+                                        MaterialTheme.typography.labelMedium
+                                    } else {
+                                        MaterialTheme.typography.labelSmall
+                                    },
+                                    fontWeight = if (tabSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = fgColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

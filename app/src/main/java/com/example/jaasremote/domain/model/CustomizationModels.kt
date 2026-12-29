@@ -491,6 +491,7 @@ enum class EditorPanelDockPosition(val label: String) {
 data class TransportBarConfig(
     val visible: Boolean = true,
     val showLatencyBadge: Boolean = true,
+    val displayStyle: ModeTabDisplayStyle = ModeTabDisplayStyle.ICON_ONLY,
     val size: TransportBarSize = TransportBarSize.NORMAL,
     val shape: BarShapeOption = BarShapeOption.PILL,
     val appearance: RemoteCanvasAppearance = RemoteCanvasAppearance.SOLID,
@@ -532,6 +533,7 @@ object TransportBarCodec {
         return org.json.JSONObject().apply {
             put("visible", c.visible)
             put("latency", c.showLatencyBadge)
+            put("displayStyle", c.displayStyle.name)
             put("size", c.size.name)
             put("shape", c.shape.name)
             put("appearance", c.appearance.name)
@@ -545,9 +547,17 @@ object TransportBarCodec {
         if (raw.isNullOrBlank()) return TransportBarConfig()
         return runCatching {
             val obj = org.json.JSONObject(raw)
+            val rawDisplay = obj.optString("displayStyle")
+            val parsedDisplay = if (rawDisplay.isNullOrBlank()) {
+                ModeTabDisplayStyle.ICON_ONLY
+            } else {
+                runCatching { ModeTabDisplayStyle.valueOf(rawDisplay) }
+                    .getOrDefault(ModeTabDisplayStyle.ICON_ONLY)
+            }
             TransportBarConfig(
                 visible = obj.optBoolean("visible", true),
                 showLatencyBadge = obj.optBoolean("latency", true),
+                displayStyle = parsedDisplay,
                 size = TransportBarSize.fromStored(obj.optString("size")),
                 shape = BarShapeOption.fromStored(obj.optString("shape")),
                 appearance = runCatching {

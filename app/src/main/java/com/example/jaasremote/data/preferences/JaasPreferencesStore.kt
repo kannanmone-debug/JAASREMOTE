@@ -31,8 +31,10 @@ import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TransportBarCodec
 import com.example.jaasremote.domain.model.TransportBarConfig
+import com.example.jaasremote.domain.model.DEFAULT_EDIT_INSPECTOR_SPLIT
 import com.example.jaasremote.domain.model.TvDevice
 import com.example.jaasremote.domain.model.UiStyle
+import com.example.jaasremote.domain.model.clampEditInspectorSplitFraction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -82,8 +84,12 @@ class JaasPreferencesStore @Inject constructor(
         val TRANSPORT_BAR_CONFIG_JSON = stringPreferencesKey("transport_bar_config_json")
         val MODE_TAB_BAR_CONFIG_JSON = stringPreferencesKey("mode_tab_bar_config_json")
         val EDITOR_PANEL_DOCK_POSITION = stringPreferencesKey("editor_panel_dock_position")
+        val EDIT_INSPECTOR_SPLIT_FRACTION = androidx.datastore.preferences.core.floatPreferencesKey("edit_inspector_split_fraction")
+        val EDIT_INSPECTOR_ON_START = booleanPreferencesKey("edit_inspector_on_start")
+        val EDIT_INSPECTOR_VERTICAL_MODE = stringPreferencesKey("edit_inspector_vertical_mode")
         val CANVAS_LAYOUT_MODE = stringPreferencesKey("canvas_layout_mode")
         val HAPTIC_INTENSITY = stringPreferencesKey("haptic_intensity")
+        val AUTO_SWITCH_TRANSPORT = booleanPreferencesKey("auto_switch_transport")
     }
 
     val devicesFlow: Flow<List<TvDevice>> = context.jaasDataStore.data.map { prefs ->
@@ -144,8 +150,19 @@ class JaasPreferencesStore @Inject constructor(
             transportBarConfig = TransportBarCodec.decode(prefs[Keys.TRANSPORT_BAR_CONFIG_JSON]),
             modeTabBarConfig = ModeTabBarCodec.decode(prefs[Keys.MODE_TAB_BAR_CONFIG_JSON]),
             editorPanelDockPosition = EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]),
+            editInspectorSplitFraction = clampEditInspectorSplitFraction(
+                prefs[Keys.EDIT_INSPECTOR_SPLIT_FRACTION] ?: DEFAULT_EDIT_INSPECTOR_SPLIT,
+            ),
+            editInspectorOnStart = prefs[Keys.EDIT_INSPECTOR_ON_START]
+                ?: (EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]) == EditorPanelDockPosition.TOP),
+            editInspectorVerticalMode = when (prefs[Keys.EDIT_INSPECTOR_VERTICAL_MODE]) {
+                "vertical" -> true
+                "horizontal" -> false
+                else -> null
+            },
             canvasLayoutMode = CanvasLayoutMode.fromStored(prefs[Keys.CANVAS_LAYOUT_MODE]),
             hapticIntensity = HapticIntensity.fromStored(prefs[Keys.HAPTIC_INTENSITY]),
+            autoSwitchTransport = prefs[Keys.AUTO_SWITCH_TRANSPORT] ?: true,
         )
     }
 
@@ -241,6 +258,10 @@ class JaasPreferencesStore @Inject constructor(
 
     suspend fun setAutoReconnect(enabled: Boolean) {
         context.jaasDataStore.edit { it[Keys.AUTO_RECONNECT] = enabled }
+    }
+
+    suspend fun setAutoSwitchTransport(enabled: Boolean) {
+        context.jaasDataStore.edit { it[Keys.AUTO_SWITCH_TRANSPORT] = enabled }
     }
 
     suspend fun setVibrationEnabled(enabled: Boolean) {
@@ -392,7 +413,37 @@ class JaasPreferencesStore @Inject constructor(
     }
 
     suspend fun setEditorPanelDockPosition(position: EditorPanelDockPosition) {
-        context.jaasDataStore.edit { it[Keys.EDITOR_PANEL_DOCK_POSITION] = position.name }
+        context.jaasDataStore.edit {
+            it[Keys.EDITOR_PANEL_DOCK_POSITION] = position.name
+            it[Keys.EDIT_INSPECTOR_ON_START] = (position == EditorPanelDockPosition.TOP)
+        }
+    }
+
+    suspend fun setEditInspectorSplitFraction(fraction: Float) {
+        context.jaasDataStore.edit {
+            it[Keys.EDIT_INSPECTOR_SPLIT_FRACTION] = clampEditInspectorSplitFraction(fraction)
+        }
+    }
+
+    suspend fun setEditInspectorOnStart(onStart: Boolean) {
+        context.jaasDataStore.edit {
+            it[Keys.EDIT_INSPECTOR_ON_START] = onStart
+            it[Keys.EDITOR_PANEL_DOCK_POSITION] = if (onStart) {
+                EditorPanelDockPosition.TOP.name
+            } else {
+                EditorPanelDockPosition.BOTTOM.name
+            }
+        }
+    }
+
+    suspend fun setEditInspectorVerticalMode(verticalMode: Boolean?) {
+        context.jaasDataStore.edit { prefs ->
+            when (verticalMode) {
+                true -> prefs[Keys.EDIT_INSPECTOR_VERTICAL_MODE] = "vertical"
+                false -> prefs[Keys.EDIT_INSPECTOR_VERTICAL_MODE] = "horizontal"
+                null -> prefs.remove(Keys.EDIT_INSPECTOR_VERTICAL_MODE)
+            }
+        }
     }
 
     suspend fun resetBarsToDefault() {

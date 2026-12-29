@@ -787,6 +787,7 @@ class RemoteCanvasLayoutTest {
         val transportCustom = TransportBarConfig(
             visible = false,
             showLatencyBadge = false,
+            displayStyle = ModeTabDisplayStyle.ICON_AND_TEXT,
             size = TransportBarSize.COMPACT_DOTS,
             shape = BarShapeOption.SQUARE,
             appearance = RemoteCanvasAppearance.OUTLINE,
@@ -808,6 +809,15 @@ class RemoteCanvasLayoutTest {
 
         assertEquals(transportCustom, TransportBarCodec.decode(TransportBarCodec.encode(transportCustom)))
         assertEquals(modeCustom, ModeTabBarCodec.decode(ModeTabBarCodec.encode(modeCustom)))
+        assertEquals(
+            ModeTabDisplayStyle.TEXT_ONLY,
+            TransportBarCodec.decode(TransportBarCodec.encode(transportCustom.copy(displayStyle = ModeTabDisplayStyle.TEXT_ONLY))).displayStyle,
+        )
+        // Legacy JSON missing displayStyle or holding an invalid value must default safely to ICON_ONLY
+        val legacyTransportJson = """{"visible":true,"latency":true,"size":"NORMAL","shape":"PILL","appearance":"SOLID","placement":"TOP","midRow":2,"split":false}"""
+        assertEquals(ModeTabDisplayStyle.ICON_ONLY, TransportBarCodec.decode(legacyTransportJson).displayStyle)
+        val invalidDisplayJson = """{"displayStyle":"UNKNOWN_MODE"}"""
+        assertEquals(ModeTabDisplayStyle.ICON_ONLY, TransportBarCodec.decode(invalidDisplayJson).displayStyle)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = JaasPreferencesStore(context)
@@ -838,6 +848,12 @@ class RemoteCanvasLayoutTest {
         val tItems = withSplitTransport.filter { RemoteGridEngine.isSplitTransportAction(it.action) }
         assertEquals(3, tItems.size)
         assertTrue(tItems.all { it.row == 0 && it.colSpan == 4 })
+        val splitBt = tItems.first { it.action == RemoteGridEngine.BAR_TRANSPORT_BT }
+        val splitWifi = tItems.first { it.action == RemoteGridEngine.BAR_TRANSPORT_WIFI }
+        assertEquals(RemoteCanvasShape.CIRCLE, splitBt.shape)
+        assertEquals(RemoteCanvasShape.CIRCLE, splitWifi.shape)
+        assertEquals(RemoteCanvasLabelMode.ICON_ONLY, splitBt.labelMode)
+        assertEquals(RemoteCanvasLabelMode.ICON_ONLY, splitWifi.labelMode)
         assertEquals(baseMaxRow + 1, RemoteGridEngine.maxRowCount(withSplitTransport))
 
         // 2. Split Mode bar (5 tabs with Media + 123 enabled) at TOP -> row 1 right under Transport

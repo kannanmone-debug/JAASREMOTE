@@ -1,11 +1,12 @@
 package com.example.jaasremote.ui.screens.remote
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -98,6 +99,7 @@ import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.CompactRemoteStatusBar
 import com.example.jaasremote.ui.components.FreeformEditToolbar
+import com.example.jaasremote.ui.components.jaasSpringPress
 import com.example.jaasremote.ui.components.FreeformRemoteCanvas
 import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteBackgroundPhotoLayer
@@ -187,9 +189,23 @@ fun ClassicRemoteScreen(
     onResetBars: () -> Unit = {},
     editorPanelDockPosition: EditorPanelDockPosition = uiState.settings.editorPanelDockPosition,
     onEditorPanelDockPositionChange: (EditorPanelDockPosition) -> Unit = {},
+    editInspectorSplitFraction: Float = uiState.settings.editInspectorSplitFraction,
+    onEditInspectorSplitFractionChange: (Float) -> Unit = {},
+    editInspectorOnStart: Boolean = uiState.settings.editInspectorOnStart,
+    onEditInspectorOnStartChange: (Boolean) -> Unit = {},
+    editInspectorVerticalMode: Boolean? = uiState.settings.editInspectorVerticalMode,
+    onEditInspectorVerticalModeChange: (Boolean?) -> Unit = {},
     canvasLayoutMode: CanvasLayoutMode = uiState.settings.canvasLayoutMode,
     onCanvasLayoutModeChange: (CanvasLayoutMode) -> Unit = {},
     onFreeformItemsChange: (List<RemoteCanvasItem>) -> Unit = {},
+    canUndoFreeformEdit: Boolean = false,
+    canRedoFreeformEdit: Boolean = false,
+    onUndoFreeformEdit: () -> Unit = {},
+    onRedoFreeformEdit: () -> Unit = {},
+    onLiveFreeformItemsChange: (List<RemoteCanvasItem>) -> Unit = onFreeformItemsChange,
+    onFreeformResizeStart: () -> Unit = {},
+    onFreeformResizeEnd: () -> Unit = {},
+    onFreeformResizeCancel: () -> Unit = {},
     onExecuteCanvasItem: (RemoteCanvasItem) -> Unit = {},
     onExecuteAction: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -491,6 +507,12 @@ fun ClassicRemoteScreen(
                                 onToggleSnap = onToggleFreeformSnap,
                                 onOpenModels = onOpenModelsSheet,
                                 onReset = onResetFreeformLayout,
+                                canUndo = canUndoFreeformEdit,
+                                canRedo = canRedoFreeformEdit,
+                                onUndo = onUndoFreeformEdit,
+                                onRedo = onRedoFreeformEdit,
+                                vibrationEnabled = vibration,
+                                hapticIntensity = uiState.settings.hapticIntensity,
                             )
                         }
                     } else {
@@ -522,6 +544,7 @@ fun ClassicRemoteScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .widthIn(max = 164.dp)
+                                        .jaasSpringPress()
                                         .defaultMinSize(minHeight = 40.dp)
                                         .then(
                                             if (showLightShadow) Modifier.shadow(3.dp, RoundedCornerShape(24.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
@@ -559,6 +582,7 @@ fun ClassicRemoteScreen(
                                     onClick = onOpenSettings,
                                     modifier = Modifier
                                         .size(48.dp)
+                                        .jaasSpringPress()
                                         .testTag("classic_close_button"),
                                 ) {
                                     Box(
@@ -605,6 +629,7 @@ fun ClassicRemoteScreen(
                                             onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
                                             modifier = Modifier
                                                 .size(48.dp)
+                                                .jaasSpringPress()
                                                 .clip(CircleShape)
                                                 .testTag("classic_power_button"),
                                         ) { pressed ->
@@ -653,40 +678,48 @@ fun ClassicRemoteScreen(
                         (uiState.activeMode != RemoteMode.REMOTE &&
                             (modeTabBarConfig.placement == BarPlacement.MIDDLE || modeTabBarConfig.isSplit))
 
-                    if (showTopTransport) {
-                        Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
-                        renderTransportBar(
-                            isFreeformEditMode && selectedBarTarget == "TRANSPORT",
-                            {
-                                selectedBarTarget = "TRANSPORT"
-                                requestedBarEditTarget = "TRANSPORT"
-                                requestedBarEditNonce++
-                            },
-                            Modifier.fillMaxWidth(),
-                        )
-                    }
+                    val moveTopBarsIntoCanvas = uiState.activeMode == RemoteMode.REMOTE && isFreeformEditMode
 
-                    if (showTopMode) {
-                        Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
-                        renderModeBar(
-                            isFreeformEditMode && selectedBarTarget == "MODE",
-                            {
-                                selectedBarTarget = "MODE"
-                                requestedBarEditTarget = "MODE"
-                                requestedBarEditNonce++
-                            },
-                            Modifier.fillMaxWidth(),
-                        )
+                    if (!moveTopBarsIntoCanvas) {
+                        if (showTopTransport) {
+                            Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+                            renderTransportBar(
+                                isFreeformEditMode && selectedBarTarget == "TRANSPORT",
+                                {
+                                    selectedBarTarget = "TRANSPORT"
+                                    requestedBarEditTarget = "TRANSPORT"
+                                    requestedBarEditNonce++
+                                },
+                                Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        if (showTopMode) {
+                            Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                            renderModeBar(
+                                isFreeformEditMode && selectedBarTarget == "MODE",
+                                {
+                                    selectedBarTarget = "MODE"
+                                    requestedBarEditTarget = "MODE"
+                                    requestedBarEditNonce++
+                                },
+                                Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
                 }
 
                 // ACTIVE MODE BODY (Unified 4-column grid in both View & Edit modes: zero jump!)
-                Crossfade(
+                AnimatedContent(
                     targetState = uiState.activeMode,
-                    animationSpec = tween(200),
-                    label = "classic_mode_crossfade",
+                    transitionSpec = {
+                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                        (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { dir * it / 14 }) togetherWith
+                            (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -dir * it / 18 })
+                    },
+                    label = "classic_mode_transition",
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -745,6 +778,47 @@ fun ClassicRemoteScreen(
                                 onSelectedBarTargetChange = { selectedBarTarget = it },
                                 transportBarContent = renderTransportBar,
                                 modeBarContent = renderModeBar,
+                                topBarsContent = if (isFreeformEditMode) {
+                                    {
+                                        val topTransportVisible = !transportBarConfig.isSplit &&
+                                            transportBarConfig.placement == BarPlacement.TOP &&
+                                            (transportBarConfig.visible || isFreeformEditMode)
+                                        val topModeVisible = !modeTabBarConfig.isSplit &&
+                                            modeTabBarConfig.placement == BarPlacement.TOP &&
+                                            (modeTabBarConfig.visible || isFreeformEditMode)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 5.dp else 7.dp),
+                                        ) {
+                                            if (topTransportVisible) {
+                                                renderTransportBar(
+                                                    selectedBarTarget == "TRANSPORT",
+                                                    {
+                                                        selectedBarTarget = "TRANSPORT"
+                                                        requestedBarEditTarget = "TRANSPORT"
+                                                        requestedBarEditNonce++
+                                                    },
+                                                    Modifier.fillMaxWidth(),
+                                                )
+                                            }
+                                            if (topModeVisible) {
+                                                renderModeBar(
+                                                    selectedBarTarget == "MODE",
+                                                    {
+                                                        selectedBarTarget = "MODE"
+                                                        requestedBarEditTarget = "MODE"
+                                                        requestedBarEditNonce++
+                                                    },
+                                                    Modifier.fillMaxWidth(),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 activeTransport = uiState.activeTransport,
                                 activeMode = uiState.activeMode,
                                 connectionState = uiState.connectionState,
@@ -757,10 +831,20 @@ fun ClassicRemoteScreen(
                                 onSplitBarAction = handleSplitBarAction,
                                 editorPanelDockPosition = editorPanelDockPosition,
                                 onEditorPanelDockPositionChange = onEditorPanelDockPositionChange,
+                                editInspectorSplitFraction = editInspectorSplitFraction,
+                                onEditInspectorSplitFractionChange = onEditInspectorSplitFractionChange,
+                                editInspectorOnStart = editInspectorOnStart,
+                                onEditInspectorOnStartChange = onEditInspectorOnStartChange,
+                                editInspectorVerticalMode = editInspectorVerticalMode,
+                                onEditInspectorVerticalModeChange = onEditInspectorVerticalModeChange,
                                 canvasLayoutMode = canvasLayoutMode,
                                 onCanvasLayoutModeChange = onCanvasLayoutModeChange,
                                 onEnterEditMode = onEnterFreeformEdit,
                                 onOpenThemes = onOpenThemes,
+                                onLiveItemsChange = onLiveFreeformItemsChange,
+                                onResizeStart = onFreeformResizeStart,
+                                onResizeEnd = onFreeformResizeEnd,
+                                onResizeCancel = onFreeformResizeCancel,
                             )
                         }
 

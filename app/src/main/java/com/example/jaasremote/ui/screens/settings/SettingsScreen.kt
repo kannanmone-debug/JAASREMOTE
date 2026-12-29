@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.UiStyle
+import com.example.jaasremote.ui.components.jaasSpringPress
 import com.example.ui.theme.JaasTheme
 
 /**
@@ -188,6 +189,7 @@ private fun SettingsNavRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .jaasSpringPress()
             .defaultMinSize(minHeight = 68.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)

@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.example.jaasremote.data.repository.CustomizationRepository
 import com.example.jaasremote.data.repository.TvRepository
 import com.example.jaasremote.domain.connection.HardwareVolumeKeyHandler
 import com.example.jaasremote.domain.model.AppSettings
@@ -40,6 +41,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var tvRepository: TvRepository
+
+    @Inject
+    lateinit var customizationRepository: CustomizationRepository
 
     @Volatile
     private var latestSettings: AppSettings? = null
@@ -62,6 +66,7 @@ class MainActivity : ComponentActivity() {
             // Wait for the initial DataStore emission (<10ms) before drawing NavHost
             // to completely avoid flashing between dark and light during startup.
             val settings by tvRepository.settings.collectAsStateWithLifecycle(initialValue = null)
+            val activeProfile by customizationRepository.activeProfileFlow.collectAsStateWithLifecycle(initialValue = null)
             latestSettings = settings
             val systemDark = isSystemInDarkTheme()
             val loadedSettings = settings
@@ -73,17 +78,10 @@ class MainActivity : ComponentActivity() {
                         .background(if (systemDark) AmoledBlack else LightBackground),
                 )
             } else {
-                val appIsDark = when (loadedSettings.themeMode) {
-                    AppThemeMode.SYSTEM -> systemDark
-                    AppThemeMode.LIGHT -> false
-                    AppThemeMode.DARK -> true
-                }
-                val onRemoteRoute by isOnRemoteRouteState
-                val remoteIsDark = resolveEffectiveRemoteDark(
+                val effectiveBarDark = resolveEffectiveRemoteDark(
                     surfaceTheme = loadedSettings.remoteSurfaceTheme,
                     customBackground = loadedSettings.customBackground,
                 )
-                val effectiveBarDark = if (onRemoteRoute) remoteIsDark else appIsDark
 
                 DisposableEffect(effectiveBarDark) {
                     enableEdgeToEdge(
@@ -104,7 +102,12 @@ class MainActivity : ComponentActivity() {
                     onDispose {}
                 }
 
-                JaasRemoteTheme(themeMode = loadedSettings.themeMode) {
+                JaasRemoteTheme(
+                    themeMode = loadedSettings.themeMode,
+                    surfaceTheme = loadedSettings.remoteSurfaceTheme,
+                    customBackground = loadedSettings.customBackground,
+                    accentColorHex = activeProfile?.customization?.accentColorHex,
+                ) {
                     val target by pendingOpenTarget
                     JaasNavGraph(
                         openTarget = target,

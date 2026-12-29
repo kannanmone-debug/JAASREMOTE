@@ -199,25 +199,40 @@ fun ThemeAndBackgroundPicker(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Color Palette selector: Material You | Solid | Gradient (keeps ThemeCategory enum untouched)
+        val paletteGroups = remember {
+            listOf(
+                Triple("material_you", "Material You", listOf(ThemeCategory.DYNAMIC)),
+                Triple("solid", "Solid", listOf(ThemeCategory.LIGHT, ThemeCategory.DARK)),
+                Triple("gradient", "Gradient", listOf(ThemeCategory.GRADIENT)),
+            )
+        }
+        var activePaletteKey by remember(selectedTheme) {
+            mutableStateOf(
+                when (selectedTheme.category) {
+                    ThemeCategory.DYNAMIC -> "material_you"
+                    ThemeCategory.LIGHT, ThemeCategory.DARK -> "solid"
+                    ThemeCategory.GRADIENT -> "gradient"
+                },
+            )
+        }
         Text(
-            text = "Theme",
+            text = "Color Palette",
             style = MaterialTheme.typography.labelLarge,
             color = colors.textSecondary,
         )
-
-        // Category pills: Dynamic | Light | Dark | Gradient
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ThemeCategory.entries.forEach { category ->
-                val isCatSelected = category == activeCategory
-                val hasActiveThemeInCat = selectedTheme.category == category
+            paletteGroups.forEach { (key, label, cats) ->
+                val isCatSelected = key == activePaletteKey
+                val hasActiveThemeInGroup = selectedTheme.category in cats
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .weight(1f)
+                        .jaasSpringPress()
                         .height(48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isCatSelected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
@@ -225,17 +240,17 @@ fun ThemeAndBackgroundPicker(
                             1.dp,
                             when {
                                 isCatSelected -> colors.accent
-                                hasActiveThemeInCat -> colors.accent.copy(alpha = 0.5f)
+                                hasActiveThemeInGroup -> colors.accent.copy(alpha = 0.5f)
                                 else -> colors.buttonBorder
                             },
                             RoundedCornerShape(14.dp),
                         )
-                        .clickable { activeCategory = category }
-                        .padding(horizontal = 12.dp)
-                        .testTag("theme_cat_${category.name.lowercase()}"),
+                        .clickable { activePaletteKey = key }
+                        .padding(horizontal = 8.dp)
+                        .testTag("theme_cat_$key"),
                 ) {
                     Text(
-                        text = category.label,
+                        text = label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isCatSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (isCatSelected) colors.accent else colors.textPrimary,
@@ -245,8 +260,11 @@ fun ThemeAndBackgroundPicker(
             }
         }
 
-        val themesInCategory = remember(activeCategory) {
-            RemoteSurfaceTheme.entries.filter { it.category == activeCategory }
+        val activeCats = remember(activePaletteKey) {
+            paletteGroups.firstOrNull { it.first == activePaletteKey }?.third ?: listOf(activeCategory)
+        }
+        val themesInCategory = remember(activeCats) {
+            RemoteSurfaceTheme.entries.filter { it.category in activeCats }
         }
         Row(
             modifier = Modifier
@@ -700,6 +718,24 @@ fun RemoteModelsAndThemesPicker(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (focusedBarTarget != null) {
+            BarCustomizerSection(
+                transportBarConfig = transportBarConfig,
+                modeTabBarConfig = modeTabBarConfig,
+                showMediaTab = showMediaTab,
+                showNumpadTab = showNumpadTab,
+                onTransportBarConfigChange = onTransportBarConfigChange,
+                onModeTabBarConfigChange = onModeTabBarConfigChange,
+                onToggleMediaTab = onToggleMediaTab,
+                onToggleNumpadTab = onToggleNumpadTab,
+                onResetBars = onResetBars,
+                onSplitTransportChange = onSplitTransportChange,
+                onSplitModeChange = onSplitModeChange,
+                focusedBarTarget = focusedBarTarget,
+                maxCanvasRows = maxCanvasRows,
+            )
+        }
+
         if (showThemesAndBackground) {
             ThemeAndBackgroundPicker(
                 selectedTheme = selectedTheme,
@@ -799,21 +835,23 @@ fun RemoteModelsAndThemesPicker(
             }
         }
 
-        BarCustomizerSection(
-            transportBarConfig = transportBarConfig,
-            modeTabBarConfig = modeTabBarConfig,
-            showMediaTab = showMediaTab,
-            showNumpadTab = showNumpadTab,
-            onTransportBarConfigChange = onTransportBarConfigChange,
-            onModeTabBarConfigChange = onModeTabBarConfigChange,
-            onToggleMediaTab = onToggleMediaTab,
-            onToggleNumpadTab = onToggleNumpadTab,
-            onResetBars = onResetBars,
-            onSplitTransportChange = onSplitTransportChange,
-            onSplitModeChange = onSplitModeChange,
-            focusedBarTarget = focusedBarTarget,
-            maxCanvasRows = maxCanvasRows,
-        )
+        if (focusedBarTarget == null) {
+            BarCustomizerSection(
+                transportBarConfig = transportBarConfig,
+                modeTabBarConfig = modeTabBarConfig,
+                showMediaTab = showMediaTab,
+                showNumpadTab = showNumpadTab,
+                onTransportBarConfigChange = onTransportBarConfigChange,
+                onModeTabBarConfigChange = onModeTabBarConfigChange,
+                onToggleMediaTab = onToggleMediaTab,
+                onToggleNumpadTab = onToggleNumpadTab,
+                onResetBars = onResetBars,
+                onSplitTransportChange = onSplitTransportChange,
+                onSplitModeChange = onSplitModeChange,
+                focusedBarTarget = focusedBarTarget,
+                maxCanvasRows = maxCanvasRows,
+            )
+        }
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -926,6 +964,21 @@ private fun BarCustomizerSection(
                     onClick = { onTransportBarConfigChange(transportBarConfig.copy(visible = !transportBarConfig.visible)) },
                     testTag = "transport_bar_visible_toggle",
                 )
+            }
+
+            LabeledChipRow(label = "Display") {
+                ModeTabDisplayStyle.entries.forEach { ds ->
+                    BarOptionPill(
+                        label = ds.label,
+                        selected = transportBarConfig.displayStyle == ds,
+                        onClick = {
+                            onTransportBarConfigChange(
+                                transportBarConfig.copy(displayStyle = ds),
+                            )
+                        },
+                        testTag = "transport_bar_display_${ds.name.lowercase()}",
+                    )
+                }
             }
 
             LabeledChipRow(label = "Labels") {
@@ -1255,6 +1308,12 @@ private fun BarLivePreviewStrip(
             ) {
                 if (isSplit) {
                     listOf("BT", "Wi-Fi").forEachIndexed { idx, lbl ->
+                        val previewText = when {
+                            transportConfig.size == TransportBarSize.COMPACT_DOTS -> "●"
+                            transportConfig.displayStyle == ModeTabDisplayStyle.ICON_ONLY -> "◉"
+                            transportConfig.displayStyle == ModeTabDisplayStyle.TEXT_ONLY -> lbl
+                            else -> "◉ $lbl"
+                        }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -1265,13 +1324,19 @@ private fun BarLivePreviewStrip(
                                 .border(1.dp, if (idx == 0) colors.accent else borderCol, previewShape),
                         ) {
                             Text(
-                                text = if (transportConfig.size == TransportBarSize.COMPACT_DOTS) "●" else lbl,
+                                text = previewText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (idx == 0) colors.accent else colors.textPrimary,
                             )
                         }
                     }
                 } else {
+                    val groupedPreviewText = when {
+                        transportConfig.size == TransportBarSize.COMPACT_DOTS -> "●  ●"
+                        transportConfig.displayStyle == ModeTabDisplayStyle.ICON_ONLY -> "◉  ◉"
+                        transportConfig.displayStyle == ModeTabDisplayStyle.TEXT_ONLY -> "BT  ·  Wi-Fi"
+                        else -> "◉ BT  ·  ◉ Wi-Fi"
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1284,7 +1349,7 @@ private fun BarLivePreviewStrip(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = if (transportConfig.size == TransportBarSize.COMPACT_DOTS) "●  ●" else "BT  ·  Wi-Fi",
+                            text = groupedPreviewText,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.accent,
                         )

@@ -302,6 +302,9 @@ object JaasTheme {
 fun JaasRemoteTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     useAmoled: Boolean = false,
+    surfaceTheme: RemoteSurfaceTheme? = null,
+    customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+    accentColorHex: String? = null,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -311,20 +314,38 @@ fun JaasRemoteTheme(
         AppThemeMode.DARK -> true
     }
 
-    val colorScheme = when {
-        !darkTheme -> JaasLightColorScheme
-        useAmoled -> JaasAmoledColorScheme
-        else -> JaasDarkColorScheme
-    }
-    val extendedColors = when {
+    val baseColors = when {
         !darkTheme -> LightJaasColors
         useAmoled -> AmoledJaasColors
         else -> DarkJaasColors
     }
+    val baseScheme = when {
+        !darkTheme -> JaasLightColorScheme
+        useAmoled -> JaasAmoledColorScheme
+        else -> JaasDarkColorScheme
+    }
 
-    CompositionLocalProvider(LocalJaasColors provides extendedColors) {
+    val resolvedColors: JaasExtendedColors
+    val resolvedScheme: ColorScheme
+    if (surfaceTheme != null) {
+        val basePalette = rememberResolvedRemotePalette(
+            surfaceTheme = surfaceTheme,
+            customBackground = customBackground,
+            baseColors = baseColors,
+        )
+        val palette = remember(basePalette, accentColorHex, surfaceTheme) {
+            basePalette.withProfileAccent(accentColorHex, surfaceTheme)
+        }
+        resolvedColors = palette.extendedColors
+        resolvedScheme = palette.colorScheme
+    } else {
+        resolvedColors = baseColors
+        resolvedScheme = baseScheme
+    }
+
+    CompositionLocalProvider(LocalJaasColors provides resolvedColors) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = resolvedScheme,
             typography = Typography,
             shapes = JaasShapes,
             content = content,
@@ -820,7 +841,7 @@ fun RemoteSurfaceTheme.toJaasExtendedColors(base: JaasExtendedColors): JaasExten
         textSecondary = muted,
         textMuted = if (isMintTheme) MintChevronInk else muted.copy(alpha = 0.78f),
         accent = themeAccent,
-        onAccent = if (isDark) Color.Black else Color.White,
+        onAccent = if (themeAccent.luminance() > 0.45f) TextDarkPrimary else Color.White,
         accentContainer = if (!isDark) lightFillTop else themeAccent.copy(alpha = 0.20f),
         success = if (isMintTheme) MintStatusDot else base.success,
         error = if (isMintTheme) MintPowerIcon else base.error,

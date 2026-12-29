@@ -182,6 +182,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { repository.setAutoReconnect(enabled) }
     }
 
+    fun setAutoSwitchTransport(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoSwitchTransport(enabled) }
+    }
+
     fun setVibration(enabled: Boolean) {
         viewModelScope.launch { repository.setVibrationEnabled(enabled) }
     }

@@ -402,10 +402,20 @@ private fun SliderVolumeBody(
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
         label = "vol_slider_fill",
     )
+    val isDark = com.example.ui.theme.JaasTheme.isDark
+    val fillPrimary = if (isDark) Color.White.copy(alpha = 0.92f) else accentColor.copy(alpha = 0.88f)
+    val fillSecondary = if (isDark) accentColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
+    val activeInk = if (isDark) Color(0xFF0F172A) else Color.White
+    val onFill = if (animLevel >= 0.45f) activeInk else contentColor
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .then(surfaceMod)
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                if (isDark) Color.Black.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.26f),
+            )
             .then(
                 if (isEditMode) {
                     Modifier.clickable(onClick = onSelectInEdit)
@@ -434,33 +444,54 @@ private fun SliderVolumeBody(
             .testTag("vol_style_slider"),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = (size.minDimension / 2f).coerceAtMost(24.dp.toPx())
             val fillBrush = if (isVertical) {
-                Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.72f), accentColor.copy(alpha = 0.34f)))
+                Brush.verticalGradient(listOf(fillPrimary, fillSecondary))
             } else {
-                Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.34f), accentColor.copy(alpha = 0.78f)))
+                Brush.horizontalGradient(listOf(fillSecondary, fillPrimary))
             }
             if (isVertical) {
                 val h = size.height * animLevel
-                drawRoundRect(
-                    brush = fillBrush,
-                    topLeft = Offset(0f, size.height - h),
-                    size = Size(size.width, h),
-                    cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                )
+                if (h > 1f) {
+                    drawRoundRect(
+                        brush = fillBrush,
+                        topLeft = Offset(0f, size.height - h),
+                        size = Size(size.width, h),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                    // Subtle top meniscus sheen
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.72f),
+                        start = Offset(radius * 0.45f, (size.height - h) + 1.5.dp.toPx()),
+                        end = Offset(size.width - radius * 0.45f, (size.height - h) + 1.5.dp.toPx()),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
             } else {
                 val w = size.width * animLevel
-                drawRoundRect(
-                    brush = fillBrush,
-                    topLeft = Offset.Zero,
-                    size = Size(w, size.height),
-                    cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-                )
+                if (w > 1f) {
+                    drawRoundRect(
+                        brush = fillBrush,
+                        topLeft = Offset.Zero,
+                        size = Size(w, size.height),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                    // Subtle vertical leading sheen
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.72f),
+                        start = Offset(w - 1.5.dp.toPx(), radius * 0.45f),
+                        end = Offset(w - 1.5.dp.toPx(), size.height - radius * 0.45f),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
             }
         }
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -470,20 +501,43 @@ private fun SliderVolumeBody(
                     verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxHeight(),
                 ) {
-                    Text("${(level * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = contentColor, maxLines = 1)
-                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
+                    Text(
+                        "${(level * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (animLevel >= 0.85f) activeInk else contentColor,
+                        maxLines = 1,
+                    )
+                    Icon(
+                        imageVector = if (level <= 0.01f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = if (animLevel >= 0.16f) activeInk else contentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             } else {
                 Icon(
                     imageVector = if (level <= 0.01f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = null,
-                    tint = contentColor,
+                    tint = if (animLevel >= 0.16f) activeInk else contentColor,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(labelText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = contentColor, maxLines = 1)
+                Text(
+                    labelText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onFill,
+                    maxLines = 1,
+                )
                 Spacer(Modifier.weight(1f))
-                Text("${(level * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = contentColor, maxLines = 1)
+                Text(
+                    "${(level * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (animLevel >= 0.88f) activeInk else contentColor,
+                    maxLines = 1,
+                )
             }
         }
     }

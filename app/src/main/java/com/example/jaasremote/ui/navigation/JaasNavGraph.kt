@@ -1,5 +1,13 @@
 package com.example.jaasremote.ui.navigation
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +76,33 @@ fun JaasNavGraph(
     NavHost(
         navController = navController,
         startDestination = JaasRoutes.ROUTE_REMOTE,
+        enterTransition = {
+            slideInHorizontally(
+                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                initialOffsetX = { (it * 0.12f).toInt() },
+            ) + fadeIn(tween(260)) + scaleIn(
+                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                initialScale = 0.97f,
+            )
+        },
+        exitTransition = {
+            fadeOut(tween(220)) + scaleOut(
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                targetScale = 0.96f,
+            )
+        },
+        popEnterTransition = {
+            fadeIn(tween(240)) + scaleIn(
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                initialScale = 0.96f,
+            )
+        },
+        popExitTransition = {
+            slideOutHorizontally(
+                animationSpec = tween(240, easing = FastOutSlowInEasing),
+                targetOffsetX = { (it * 0.12f).toInt() },
+            ) + fadeOut(tween(220))
+        },
     ) {
         composable(JaasRoutes.ROUTE_REMOTE) { entry ->
             val openEditRequested by entry.savedStateHandle

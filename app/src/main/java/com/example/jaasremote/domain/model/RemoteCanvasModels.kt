@@ -2324,10 +2324,10 @@ object RemoteGridEngine {
                 RemoteCanvasItem("inp", "Input", "APP:com.android.tv.settings", "settings", row = 0, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
                 RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 0, col = 9, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
                 RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 1, col = 0, colSpan = 12, rowSpan = 3, heightDp = 188f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
-                RemoteCanvasItem("vol_v", "Vol", NAV_VOL_ROCKER_VERT, "vol_rocker", row = 4, col = 0, colSpan = 3, rowSpan = 2, orientation = RemoteButtonOrientation.VERTICAL, appearance = appearance, shape = RemoteCanvasShape.PILL),
-                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 4, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
-                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 5, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
-                RemoteCanvasItem("ch_v", "Ch", NAV_CH_ROCKER_VERT, "ch_rocker", row = 4, col = 9, colSpan = 3, rowSpan = 2, orientation = RemoteButtonOrientation.VERTICAL, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("vol_v", "Vol", NAV_VOL_ROCKER_VERT, "vol_rocker", row = 4, col = 0, colSpan = 3, rowSpan = 2, heightDp = 112f, orientation = RemoteButtonOrientation.VERTICAL, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 4, col = 3, colSpan = 6, heightDp = 54f, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 5, col = 3, colSpan = 6, heightDp = 54f, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("ch_v", "Ch", NAV_CH_ROCKER_VERT, "ch_rocker", row = 4, col = 9, colSpan = 3, rowSpan = 2, heightDp = 112f, orientation = RemoteButtonOrientation.VERTICAL, appearance = appearance, shape = RemoteCanvasShape.PILL),
                 RemoteCanvasItem("rew", "Rew", "CMD:MEDIA_REWIND", "rewind", row = 6, col = 0, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
                 RemoteCanvasItem("pp", "Play", "CMD:PLAY_PAUSE", "play_pause", row = 6, col = 3, colSpan = 6, appearance = appearance),
                 RemoteCanvasItem("ff", "FF", "CMD:MEDIA_FAST_FORWARD", "ff", row = 6, col = 9, colSpan = 3, appearance = appearance, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
@@ -2570,6 +2570,16 @@ object RemoteGridEngine {
     ): List<RemoteCanvasItem> {
         val base = items.filterNot { isSplitTransportAction(it.action) }
         val shape = barShapeToCanvasShape(config.shape)
+        val transportBtnShape = if (config.displayStyle == ModeTabDisplayStyle.ICON_ONLY && config.shape == BarShapeOption.PILL) {
+            RemoteCanvasShape.CIRCLE
+        } else {
+            shape
+        }
+        val transportLabelMode = when (config.displayStyle) {
+            ModeTabDisplayStyle.ICON_ONLY -> RemoteCanvasLabelMode.ICON_ONLY
+            ModeTabDisplayStyle.TEXT_ONLY -> RemoteCanvasLabelMode.TEXT_ONLY
+            ModeTabDisplayStyle.ICON_AND_TEXT -> RemoteCanvasLabelMode.ICON_AND_TEXT
+        }
         val height = config.size.heightDp.toFloat().coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
         val appearance = if (isGlassStyle && config.appearance == RemoteCanvasAppearance.SOLID) {
             RemoteCanvasAppearance.LIQUID_GLASS
@@ -2594,8 +2604,9 @@ object RemoteGridEngine {
                     col = 0,
                     colSpan = 4,
                     heightDp = height,
-                    shape = shape,
+                    shape = transportBtnShape,
                     appearance = appearance,
+                    labelMode = transportLabelMode,
                     cornerRadiusDp = cornerRadius,
                     isBuiltIn = true,
                 ),
@@ -2608,8 +2619,9 @@ object RemoteGridEngine {
                     col = 4,
                     colSpan = 4,
                     heightDp = height,
-                    shape = shape,
+                    shape = transportBtnShape,
                     appearance = appearance,
+                    labelMode = transportLabelMode,
                     cornerRadiusDp = cornerRadius,
                     isBuiltIn = true,
                 ),
@@ -2639,8 +2651,9 @@ object RemoteGridEngine {
                     col = 0,
                     colSpan = 6,
                     heightDp = height,
-                    shape = shape,
+                    shape = transportBtnShape,
                     appearance = appearance,
+                    labelMode = transportLabelMode,
                     cornerRadiusDp = cornerRadius,
                     isBuiltIn = true,
                 ),
@@ -2653,8 +2666,9 @@ object RemoteGridEngine {
                     col = 6,
                     colSpan = 6,
                     heightDp = height,
-                    shape = shape,
+                    shape = transportBtnShape,
                     appearance = appearance,
+                    labelMode = transportLabelMode,
                     cornerRadiusDp = cornerRadius,
                     isBuiltIn = true,
                 ),

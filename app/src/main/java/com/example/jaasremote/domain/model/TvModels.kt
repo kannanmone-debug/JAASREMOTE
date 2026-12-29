@@ -65,6 +65,32 @@ enum class HapticIntensity(val displayName: String) {
     }
 }
 
+const val MIN_EDIT_INSPECTOR_SPLIT = 0.25f
+const val MAX_EDIT_INSPECTOR_SPLIT = 0.70f
+const val DEFAULT_EDIT_INSPECTOR_SPLIT = 0.40f
+
+fun clampEditInspectorSplitFraction(value: Float): Float =
+    if (value.isNaN() || value.isInfinite()) DEFAULT_EDIT_INSPECTOR_SPLIT
+    else value.coerceIn(MIN_EDIT_INSPECTOR_SPLIT, MAX_EDIT_INSPECTOR_SPLIT)
+
+fun resolveEditInspectorVertical(verticalMode: Boolean?, availableWidthDp: Float): Boolean =
+    verticalMode ?: (availableWidthDp < 600f)
+
+fun computeEditPreviewFitScale(
+    availableHeightPx: Float,
+    contentHeightPx: Float,
+    availableWidthPx: Float = 1f,
+    contentWidthPx: Float = 1f,
+    minScale: Float = 0.45f,
+): Float {
+    if (availableHeightPx <= 0f || contentHeightPx <= 0f || availableWidthPx <= 0f || contentWidthPx <= 0f) {
+        return 1f
+    }
+    val hScale = availableHeightPx / contentHeightPx
+    val wScale = availableWidthPx / contentWidthPx
+    return minOf(hScale, wScale).coerceIn(minScale, 1f)
+}
+
 data class AppSettings(
     val selectedDeviceId: String? = null,
     val uiStyle: UiStyle = UiStyle.LIQUID_GLASS,
@@ -92,6 +118,10 @@ data class AppSettings(
     val transportBarConfig: TransportBarConfig = TransportBarConfig(),
     val modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
     val editorPanelDockPosition: EditorPanelDockPosition = EditorPanelDockPosition.BOTTOM,
+    val editInspectorSplitFraction: Float = DEFAULT_EDIT_INSPECTOR_SPLIT,
+    val editInspectorOnStart: Boolean = false,
+    val editInspectorVerticalMode: Boolean? = null,
     val canvasLayoutMode: CanvasLayoutMode = CanvasLayoutMode.GRID,
     val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
+    val autoSwitchTransport: Boolean = true,
 )

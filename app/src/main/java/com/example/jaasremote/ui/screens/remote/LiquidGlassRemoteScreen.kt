@@ -2,7 +2,6 @@ package com.example.jaasremote.ui.screens.remote
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -12,6 +11,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -111,6 +112,7 @@ import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteBackgroundPhotoLayer
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.jaasremote.ui.components.jaasSpringPress
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import com.example.jaasremote.ui.screens.modes.KeyboardStudioPanel
 import com.example.jaasremote.ui.screens.modes.MediaControlsPanel
@@ -118,10 +120,6 @@ import com.example.jaasremote.ui.screens.modes.MouseStudioPanel
 import com.example.jaasremote.ui.screens.modes.NumberPadPanel
 import com.example.ui.theme.JaasTheme
 import com.example.ui.theme.LocalJaasColors
-import com.example.ui.theme.MintHeaderInk
-import com.example.ui.theme.MintPowerFill
-import com.example.ui.theme.MintPowerHalo
-import com.example.ui.theme.MintPowerIcon
 import com.example.ui.theme.ResolvedRemotePalette
 import com.example.ui.theme.rememberResolvedRemotePalette
 import dev.chrisbanes.haze.hazeSource
@@ -201,9 +199,23 @@ fun LiquidGlassRemoteScreen(
     onResetBars: () -> Unit = {},
     editorPanelDockPosition: EditorPanelDockPosition = uiState.settings.editorPanelDockPosition,
     onEditorPanelDockPositionChange: (EditorPanelDockPosition) -> Unit = {},
+    editInspectorSplitFraction: Float = uiState.settings.editInspectorSplitFraction,
+    onEditInspectorSplitFractionChange: (Float) -> Unit = {},
+    editInspectorOnStart: Boolean = uiState.settings.editInspectorOnStart,
+    onEditInspectorOnStartChange: (Boolean) -> Unit = {},
+    editInspectorVerticalMode: Boolean? = uiState.settings.editInspectorVerticalMode,
+    onEditInspectorVerticalModeChange: (Boolean?) -> Unit = {},
     canvasLayoutMode: CanvasLayoutMode = uiState.settings.canvasLayoutMode,
     onCanvasLayoutModeChange: (CanvasLayoutMode) -> Unit = {},
     onFreeformItemsChange: (List<RemoteCanvasItem>) -> Unit = {},
+    canUndoFreeformEdit: Boolean = false,
+    canRedoFreeformEdit: Boolean = false,
+    onUndoFreeformEdit: () -> Unit = {},
+    onRedoFreeformEdit: () -> Unit = {},
+    onLiveFreeformItemsChange: (List<RemoteCanvasItem>) -> Unit = onFreeformItemsChange,
+    onFreeformResizeStart: () -> Unit = {},
+    onFreeformResizeEnd: () -> Unit = {},
+    onFreeformResizeCancel: () -> Unit = {},
     onExecuteCanvasItem: (RemoteCanvasItem) -> Unit = {},
     onExecuteAction: (String, String) -> Unit = { _, _ -> },
     glassAlpha: Float = 0.34f,
@@ -432,10 +444,10 @@ fun LiquidGlassRemoteScreen(
 
     val driftTransition = rememberInfiniteTransition(label = "glass_ambient_drift")
     val drift by driftTransition.animateFloat(
-        initialValue = 0f,
+        initialValue = -1f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(14_000, easing = LinearEasing),
+            animation = tween(18_000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "glass_drift_progress",
@@ -559,22 +571,23 @@ fun LiquidGlassRemoteScreen(
                     blue = (resolvedAccent.red * 0.40f + 0.60f).coerceIn(0f, 1f),
                     alpha = 1f,
                 )
+                val driftAmpPx = with(density) { 18.dp.toPx() }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val orbOneCenter = Offset(
-                        x = size.width * (0.18f + 0.28f * drift),
-                        y = size.height * (0.20f + 0.14f * drift),
+                        x = size.width * 0.24f + driftAmpPx * drift,
+                        y = size.height * 0.22f + driftAmpPx * 0.7f * drift,
                     )
                     val orbTwoCenter = Offset(
-                        x = size.width * (0.86f - 0.24f * drift),
-                        y = size.height * (0.58f - 0.10f * drift),
+                        x = size.width * 0.80f - driftAmpPx * drift,
+                        y = size.height * 0.56f - driftAmpPx * 0.6f * drift,
                     )
                     val orbThreeCenter = Offset(
-                        x = size.width * (0.42f + 0.20f * (1f - drift)),
-                        y = size.height * 0.84f,
+                        x = size.width * 0.44f - driftAmpPx * 0.8f * drift,
+                        y = size.height * 0.84f + driftAmpPx * 0.4f * drift,
                     )
                     val orbFourCenter = Offset(
-                        x = size.width * (0.76f - 0.14f * drift),
-                        y = size.height * 0.18f,
+                        x = size.width * 0.74f - driftAmpPx * 0.5f * drift,
+                        y = size.height * 0.18f + driftAmpPx * 0.5f * drift,
                     )
                     val glowFactor = (0.55f + 0.45f * resolvedGlow).coerceIn(0.45f, 1.15f)
                     if (isDark) {
@@ -692,6 +705,12 @@ fun LiquidGlassRemoteScreen(
                                     onToggleSnap = onToggleFreeformSnap,
                                     onOpenModels = onOpenModelsSheet,
                                     onReset = onResetFreeformLayout,
+                                    canUndo = canUndoFreeformEdit,
+                                    canRedo = canRedoFreeformEdit,
+                                    onUndo = onUndoFreeformEdit,
+                                    onRedo = onRedoFreeformEdit,
+                                    vibrationEnabled = vibration,
+                                    hapticIntensity = uiState.settings.hapticIntensity,
                                 )
                             }
                         } else {
@@ -708,7 +727,7 @@ fun LiquidGlassRemoteScreen(
                                     fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (!isDark) MintHeaderInk else colors.textPrimary,
+                                    color = colors.textPrimary,
                                     letterSpacing = (-0.5).sp,
                                     maxLines = 1,
                                     modifier = Modifier.testTag("jaas_wordmark"),
@@ -726,7 +745,9 @@ fun LiquidGlassRemoteScreen(
                                         blurRadius = resolvedBlur.dp,
                                         glowIntensity = resolvedGlow,
                                         accentColor = resolvedAccent,
-                                        modifier = Modifier.widthIn(max = 164.dp),
+                                        modifier = Modifier
+                                            .widthIn(max = 164.dp)
+                                            .jaasSpringPress(),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -765,7 +786,9 @@ fun LiquidGlassRemoteScreen(
                                         blurRadius = resolvedBlur.dp,
                                         glowIntensity = resolvedGlow,
                                         accentColor = resolvedAccent,
-                                        modifier = Modifier.size(40.dp),
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .jaasSpringPress(),
                                     ) {
                                         IconButton(
                                             onClick = onOpenSettings,
@@ -783,6 +806,7 @@ fun LiquidGlassRemoteScreen(
                                     }
 
                                     if (cfg.isVisible(BuiltInButtonId.POWER)) {
+                                        val powerTint = colors.error
                                         Box(contentAlignment = Alignment.Center) {
                                             if (!isDark) {
                                                 Box(
@@ -790,7 +814,7 @@ fun LiquidGlassRemoteScreen(
                                                         .size(52.dp)
                                                         .background(
                                                             Brush.radialGradient(
-                                                                colors = listOf(MintPowerHalo, Color.Transparent),
+                                                                colors = listOf(powerTint.copy(alpha = 0.24f), Color.Transparent),
                                                             ),
                                                             shape = CircleShape,
                                                         ),
@@ -805,6 +829,7 @@ fun LiquidGlassRemoteScreen(
                                                 onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
                                                 modifier = Modifier
                                                     .size(48.dp)
+                                                    .jaasSpringPress()
                                                     .clip(CircleShape)
                                                     .testTag("glass_power_button"),
                                             ) { pressed ->
@@ -816,26 +841,26 @@ fun LiquidGlassRemoteScreen(
                                                     blurRadius = resolvedBlur.dp,
                                                     glowIntensity = resolvedGlow,
                                                     pressed = pressed,
-                                                    accentColor = if (!isDark) MintPowerIcon else resolvedAccent,
+                                                    accentColor = powerTint,
                                                     tintOverride = when {
-                                                        !isDark && pressed -> MintPowerFill
-                                                        !isDark -> MintPowerFill.copy(alpha = 0.92f)
-                                                        pressed -> colors.error.copy(alpha = 0.24f)
-                                                        else -> null
+                                                        !isDark && pressed -> powerTint.copy(alpha = 0.26f)
+                                                        !isDark -> powerTint.copy(alpha = 0.14f)
+                                                        pressed -> powerTint.copy(alpha = 0.28f)
+                                                        else -> powerTint.copy(alpha = 0.16f)
                                                     },
                                                     borderOverride = if (pressed) {
-                                                        colors.error.copy(alpha = 0.8f)
+                                                        powerTint.copy(alpha = 0.85f)
                                                     } else if (!isDark) {
                                                         Color.White.copy(alpha = 0.92f)
                                                     } else {
-                                                        null
+                                                        powerTint.copy(alpha = 0.45f)
                                                     },
                                                     modifier = Modifier.size(40.dp),
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.PowerSettingsNew,
                                                         contentDescription = null,
-                                                        tint = if (!isDark) MintPowerIcon else colors.error,
+                                                        tint = if (isDark) Color(0xFFFF6B6B) else powerTint,
                                                         modifier = Modifier.size(20.dp),
                                                     )
                                                 }
@@ -855,40 +880,48 @@ fun LiquidGlassRemoteScreen(
                             (uiState.activeMode != RemoteMode.REMOTE &&
                                 (modeTabBarConfig.placement == BarPlacement.MIDDLE || modeTabBarConfig.isSplit))
 
-                        if (showTopTransport) {
-                            Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
-                            renderTransportBar(
-                                isFreeformEditMode && selectedBarTarget == "TRANSPORT",
-                                {
-                                    selectedBarTarget = "TRANSPORT"
-                                    requestedBarEditTarget = "TRANSPORT"
-                                    requestedBarEditNonce++
-                                },
-                                Modifier.fillMaxWidth(),
-                            )
-                        }
+                        val moveTopBarsIntoCanvas = uiState.activeMode == RemoteMode.REMOTE && isFreeformEditMode
 
-                        if (showTopMode) {
-                            Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
-                            renderModeBar(
-                                isFreeformEditMode && selectedBarTarget == "MODE",
-                                {
-                                    selectedBarTarget = "MODE"
-                                    requestedBarEditTarget = "MODE"
-                                    requestedBarEditNonce++
-                                },
-                                Modifier.fillMaxWidth(),
-                            )
+                        if (!moveTopBarsIntoCanvas) {
+                            if (showTopTransport) {
+                                Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+                                renderTransportBar(
+                                    isFreeformEditMode && selectedBarTarget == "TRANSPORT",
+                                    {
+                                        selectedBarTarget = "TRANSPORT"
+                                        requestedBarEditTarget = "TRANSPORT"
+                                        requestedBarEditNonce++
+                                    },
+                                    Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (showTopMode) {
+                                Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                                renderModeBar(
+                                    isFreeformEditMode && selectedBarTarget == "MODE",
+                                    {
+                                        selectedBarTarget = "MODE"
+                                        requestedBarEditTarget = "MODE"
+                                        requestedBarEditNonce++
+                                    },
+                                    Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
                     }
 
                     // ACTIVE MODE BODY (Unified 4-column grid in both View & Edit modes: zero jump!)
-                    Crossfade(
+                    AnimatedContent(
                         targetState = uiState.activeMode,
-                        animationSpec = tween(220),
-                        label = "glass_mode_crossfade",
+                        transitionSpec = {
+                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                            (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { dir * it / 14 }) togetherWith
+                                (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -dir * it / 18 })
+                        },
+                        label = "glass_mode_transition",
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -947,6 +980,47 @@ fun LiquidGlassRemoteScreen(
                                     onSelectedBarTargetChange = { selectedBarTarget = it },
                                     transportBarContent = renderTransportBar,
                                     modeBarContent = renderModeBar,
+                                    topBarsContent = if (isFreeformEditMode) {
+                                        {
+                                            val topTransportVisible = !transportBarConfig.isSplit &&
+                                                transportBarConfig.placement == BarPlacement.TOP &&
+                                                (transportBarConfig.visible || isFreeformEditMode)
+                                            val topModeVisible = !modeTabBarConfig.isSplit &&
+                                                modeTabBarConfig.placement == BarPlacement.TOP &&
+                                                (modeTabBarConfig.visible || isFreeformEditMode)
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                                verticalArrangement = Arrangement.spacedBy(if (compactHeight) 5.dp else 7.dp),
+                                            ) {
+                                                if (topTransportVisible) {
+                                                    renderTransportBar(
+                                                        selectedBarTarget == "TRANSPORT",
+                                                        {
+                                                            selectedBarTarget = "TRANSPORT"
+                                                            requestedBarEditTarget = "TRANSPORT"
+                                                            requestedBarEditNonce++
+                                                        },
+                                                        Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                                if (topModeVisible) {
+                                                    renderModeBar(
+                                                        selectedBarTarget == "MODE",
+                                                        {
+                                                            selectedBarTarget = "MODE"
+                                                            requestedBarEditTarget = "MODE"
+                                                            requestedBarEditNonce++
+                                                        },
+                                                        Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     activeTransport = uiState.activeTransport,
                                     activeMode = uiState.activeMode,
                                     vibrationEnabled = vibration,
@@ -959,10 +1033,20 @@ fun LiquidGlassRemoteScreen(
                                     onSplitBarAction = handleSplitBarAction,
                                     editorPanelDockPosition = editorPanelDockPosition,
                                     onEditorPanelDockPositionChange = onEditorPanelDockPositionChange,
+                                    editInspectorSplitFraction = editInspectorSplitFraction,
+                                    onEditInspectorSplitFractionChange = onEditInspectorSplitFractionChange,
+                                    editInspectorOnStart = editInspectorOnStart,
+                                    onEditInspectorOnStartChange = onEditInspectorOnStartChange,
+                                    editInspectorVerticalMode = editInspectorVerticalMode,
+                                    onEditInspectorVerticalModeChange = onEditInspectorVerticalModeChange,
                                     canvasLayoutMode = canvasLayoutMode,
                                     onCanvasLayoutModeChange = onCanvasLayoutModeChange,
                                     onEnterEditMode = onEnterFreeformEdit,
                                     onOpenThemes = onOpenThemes,
+                                    onLiveItemsChange = onLiveFreeformItemsChange,
+                                    onResizeStart = onFreeformResizeStart,
+                                    onResizeEnd = onFreeformResizeEnd,
+                                    onResizeCancel = onFreeformResizeCancel,
                                 )
                             }
 
