@@ -127,7 +127,8 @@ class TvRepository @Inject constructor(
 
     // --- Independent Bluetooth HID Remote Transport ---
     fun bluetoothRequiredPermissions(): Array<String> = bluetoothHidManager.requiredPermissions()
-    fun refreshBluetoothCapability(): BluetoothHidState = bluetoothHidManager.refreshCapability()
+    fun refreshBluetoothCapability(resetOemCache: Boolean = false): BluetoothHidState =
+        bluetoothHidManager.refreshCapability(resetOemCache = resetOemCache)
     fun buildBluetoothDiscoverableIntent(durationSeconds: Int = 120) =
         bluetoothHidManager.buildDiscoverableIntent(durationSeconds)
     fun onBluetoothDiscoverableResult(granted: Boolean) =

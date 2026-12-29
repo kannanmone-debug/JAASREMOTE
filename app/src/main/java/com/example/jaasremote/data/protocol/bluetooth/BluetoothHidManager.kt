@@ -104,6 +104,12 @@ class BluetoothHidManager private constructor(
     @Volatile private var receiverStarted: Boolean = false
     @Volatile private var lastReportSentMs: Long = 0L
     private var autoConnectRetryJob: Job? = null
+    private var registerWatchdogJob: Job? = null
+    private var connectWatchdogJob: Job? = null
+
+    internal var proxyRetryDelayMs: Long = PROXY_RETRY_DELAY_MS
+    internal var registerTimeoutMs: Long = REGISTER_TIMEOUT_MS
+    internal var connectTimeoutMs: Long = CONNECT_TIMEOUT_MS
 
     init {
         refreshCapability()
@@ -115,7 +121,9 @@ class BluetoothHidManager private constructor(
                     it.copy(
                         lastHostAddress = settings.lastBtHostAddress,
                         lastHostName = settings.lastBtHostName,
-                        oemHidSupported = it.oemHidSupported ?: settings.btHidAvailable,
+                        // Only seed positive availability from prefs so a transient binder refusal
+                        // can never permanently lock out Bluetooth HID across restarts.
+                        oemHidSupported = it.oemHidSupported ?: settings.btHidAvailable?.takeIf { ok -> ok },
                     )
                 }
             }
@@ -215,7 +223,10 @@ class BluetoothHidManager private constructor(
     fun requiredPermissions(): Array<String> = backend.requiredRuntimePermissions()
 
     /** Strictly read-only capability check. Requests ZERO permissions. */
-    fun refreshCapability(): BluetoothHidState {
+    fun refreshCapability(resetOemCache: Boolean = false): BluetoothHidState {
+        if (resetOemCache) {
+            clearUnavailableCache()
+        }
         val api = backend.apiLevel
         val hasHw = backend.hasBluetoothHardware()
         val hasHidApi = api >= Build.VERSION_CODES.P
@@ -281,7 +292,8 @@ class BluetoothHidManager private constructor(
     suspend fun ensureRegisteredAndConnect(
         targetHostAddress: String? = lastHostAddress ?: _state.value.lastHostAddress,
     ): Result<Unit> {
-        val snap = refreshCapability()
+        // Always clear any cached UNAVAILABLE_OEM refusal so user-triggered connects re-probe fresh.
+        val snap = refreshCapability(resetOemCache = true)
         if (!snap.hasBluetoothHardware) {
             return Result.failure(IllegalStateException("No Bluetooth"))
         }
@@ -293,9 +305,6 @@ class BluetoothHidManager private constructor(
         }
         if (!snap.isBluetoothEnabled) {
             return Result.failure(IllegalStateException("Bluetooth off"))
-        }
-        if (snap.oemHidSupported == false) {
-            return Result.failure(UnsupportedOperationException("HID unavailable"))
         }
 
         val resolvedTarget = targetHostAddress?.takeIf { it.isNotBlank() }
@@ -330,7 +339,7 @@ class BluetoothHidManager private constructor(
     suspend fun registerHidDevice(): Result<Unit> = registerHidDeviceInternal(targetHostForUi = null)
 
     private suspend fun registerHidDeviceInternal(targetHostForUi: String?): Result<Unit> = lifecycleMutex.withLock {
-        val snap = refreshCapability()
+        val snap = refreshCapability(resetOemCache = true)
         if (!snap.hasBluetoothHardware) {
             return Result.failure(IllegalStateException("No Bluetooth"))
         }
@@ -348,7 +357,8 @@ class BluetoothHidManager private constructor(
             return Result.success(Unit)
         }
 
-        activeGeneration = sessionGen.incrementAndGet()
+        val gen = sessionGen.incrementAndGet()
+        activeGeneration = gen
         appContext?.let {
             BluetoothHidService.start(
                 context = it,
@@ -362,10 +372,18 @@ class BluetoothHidManager private constructor(
                 errorDetail = null,
             )
         }
-        val started = backend.openProxyAndRegister(this)
+        var started = backend.openProxyAndRegister(this)
         if (!started) {
-            logger.w(TAG, "OEM Bluetooth stack refused getProfileProxy(HID_DEVICE)")
-            persistAvailability(false)
+            logger.w(TAG, "getProfileProxy(HID_DEVICE) returned false; retrying once after ${proxyRetryDelayMs}ms")
+            delay(proxyRetryDelayMs)
+            if (activeGeneration != gen) {
+                return Result.failure(IllegalStateException("Registration cancelled"))
+            }
+            started = backend.openProxyAndRegister(this)
+        }
+        if (!started) {
+            logger.w(TAG, "OEM Bluetooth stack refused getProfileProxy(HID_DEVICE) after retry")
+            cancelWatchdogs()
             appContext?.let { BluetoothHidService.stop(it) }
             _state.update {
                 it.copy(
@@ -378,11 +396,13 @@ class BluetoothHidManager private constructor(
             }
             return Result.failure(UnsupportedOperationException("HID unavailable"))
         }
+        startRegisterWatchdog(gen)
         return Result.success(Unit)
     }
 
     suspend fun unregisterHidDevice() = lifecycleMutex.withLock {
         autoConnectRetryJob?.cancel()
+        cancelWatchdogs()
         pendingConnectHostAddress = null
         activeGeneration = sessionGen.incrementAndGet()
         releaseAllKeysAndButtons()
@@ -424,6 +444,7 @@ class BluetoothHidManager private constructor(
         }
         val ok = backend.connectHost(address)
         if (!ok) {
+            connectWatchdogJob?.cancel()
             _state.update {
                 it.copy(
                     status = BluetoothHidStatus.REGISTERED_DISCONNECTED,
@@ -433,6 +454,7 @@ class BluetoothHidManager private constructor(
             }
             return Result.failure(IllegalStateException("Connect request rejected"))
         }
+        startConnectWatchdog(activeGeneration)
         appContext?.let {
             BluetoothHidService.start(
                 context = it,
@@ -473,6 +495,7 @@ class BluetoothHidManager private constructor(
 
     suspend fun disconnectHost() = lifecycleMutex.withLock {
         autoConnectRetryJob?.cancel()
+        connectWatchdogJob?.cancel()
         pendingConnectHostAddress = null
         val host = _state.value.connectedHost ?: return@withLock
         releaseAllKeysAndButtons()
@@ -759,6 +782,7 @@ class BluetoothHidManager private constructor(
 
     fun release() {
         autoConnectRetryJob?.cancel()
+        cancelWatchdogs()
         pendingConnectHostAddress = null
         activeGeneration = sessionGen.incrementAndGet()
         mouseExecutor?.shutdownNow()
@@ -777,10 +801,16 @@ class BluetoothHidManager private constructor(
 
     override fun onProxyConnected(supported: Boolean) {
         logger.d(TAG, "HID proxy connected supported=$supported")
-        persistAvailability(supported)
+        if (supported) {
+            persistAvailability(true)
+        } else {
+            // Do NOT permanently persist false — a binder reset or restart should re-probe fresh.
+            persistAvailability(null)
+            cancelWatchdogs()
+        }
         _state.update {
             it.copy(
-                oemHidSupported = supported,
+                oemHidSupported = if (supported) true else false,
                 status = if (supported) it.status else BluetoothHidStatus.UNAVAILABLE_OEM,
                 statusMessage = if (supported) {
                     if (pendingConnectHostAddress != null) "Connecting…" else "Registering…"
@@ -798,6 +828,7 @@ class BluetoothHidManager private constructor(
     override fun onProxyDisconnected() {
         logger.w(TAG, "HID proxy disconnected")
         autoConnectRetryJob?.cancel()
+        cancelWatchdogs()
         activeButtonsMask = HidMouseButton.NONE
         appContext?.let { BluetoothHidService.stop(it) }
         _state.update {
@@ -816,6 +847,7 @@ class BluetoothHidManager private constructor(
 
     override fun onAppStatusChanged(registered: Boolean, pluggedHost: BluetoothHostInfo?) {
         logger.d(TAG, "onAppStatusChanged registered=$registered host=${pluggedHost?.name} pending=$pendingConnectHostAddress")
+        registerWatchdogJob?.cancel()
         if (registered) {
             persistAvailability(true)
             val bonded = backend.getBondedHosts()
@@ -861,6 +893,7 @@ class BluetoothHidManager private constructor(
                         val ok = backend.connectHost(addr)
                         if (ok) {
                             logger.d(TAG, "Auto-connect initiated after HID registration to $addr")
+                            startConnectWatchdog(gen)
                             return@launch
                         }
                         logger.w(TAG, "Auto-connect attempt rejected for $addr (wait=${waitMs}ms)")
@@ -882,6 +915,7 @@ class BluetoothHidManager private constructor(
             }
         } else {
             autoConnectRetryJob?.cancel()
+            connectWatchdogJob?.cancel()
             appContext?.let { BluetoothHidService.stop(it) }
             _state.update {
                 it.copy(
@@ -904,6 +938,7 @@ class BluetoothHidManager private constructor(
         when (state) {
             BluetoothProfile.STATE_CONNECTED -> {
                 autoConnectRetryJob?.cancel()
+                connectWatchdogJob?.cancel()
                 pendingConnectHostAddress = null
                 lastHostAddress = host.address
                 lastHostName = host.name
@@ -949,6 +984,7 @@ class BluetoothHidManager private constructor(
                 }
             }
             BluetoothProfile.STATE_DISCONNECTED -> {
+                connectWatchdogJob?.cancel()
                 activeButtonsMask = HidMouseButton.NONE
                 lastReportSentMs = 0L
                 _state.update {
@@ -971,6 +1007,7 @@ class BluetoothHidManager private constructor(
         logger.d(TAG, "onAdapterStateChanged enabled=$enabled")
         if (!enabled) {
             autoConnectRetryJob?.cancel()
+            cancelWatchdogs()
             pendingConnectHostAddress = null
             activeButtonsMask = HidMouseButton.NONE
             lastReportSentMs = 0L
@@ -1011,7 +1048,71 @@ class BluetoothHidManager private constructor(
         }
     }
 
-    private fun persistAvailability(available: Boolean) {
+    private fun clearUnavailableCache() {
+        if (_state.value.oemHidSupported == false) {
+            _state.update { it.copy(oemHidSupported = null, errorDetail = null) }
+            persistAvailability(null)
+        }
+    }
+
+    private fun cancelWatchdogs() {
+        registerWatchdogJob?.cancel()
+        registerWatchdogJob = null
+        connectWatchdogJob?.cancel()
+        connectWatchdogJob = null
+    }
+
+    private fun startRegisterWatchdog(gen: Long) {
+        registerWatchdogJob?.cancel()
+        registerWatchdogJob = scope.launch {
+            delay(registerTimeoutMs)
+            if (activeGeneration != gen) return@launch
+            val snap = _state.value
+            if (!snap.isRegistered && (snap.status == BluetoothHidStatus.REGISTERING || snap.status == BluetoothHidStatus.CONNECTING)) {
+                logger.w(TAG, "HID registration timed out after ${registerTimeoutMs}ms (gen=$gen)")
+                pendingConnectHostAddress = null
+                activeGeneration = sessionGen.incrementAndGet()
+                runCatching { backend.closeProxy() }
+                appContext?.let { BluetoothHidService.stop(it) }
+                _state.update {
+                    it.copy(
+                        status = if (it.isBluetoothEnabled && it.hasPermissions && it.supportsHidApi) {
+                            BluetoothHidStatus.IDLE
+                        } else {
+                            it.status
+                        },
+                        isRegistered = false,
+                        connectedHost = null,
+                        statusMessage = "BT stack busy — tap retry",
+                        errorDetail = "Registration timed out after ${registerTimeoutMs / 1000L}s",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startConnectWatchdog(gen: Long) {
+        connectWatchdogJob?.cancel()
+        connectWatchdogJob = scope.launch {
+            delay(connectTimeoutMs)
+            if (activeGeneration != gen) return@launch
+            val snap = _state.value
+            if (snap.status == BluetoothHidStatus.CONNECTING && !snap.isConnected) {
+                logger.w(TAG, "HID connect timed out after ${connectTimeoutMs}ms (gen=$gen, target=$pendingConnectHostAddress)")
+                pendingConnectHostAddress = null
+                _state.update {
+                    it.copy(
+                        status = if (it.isRegistered) BluetoothHidStatus.REGISTERED_DISCONNECTED else BluetoothHidStatus.IDLE,
+                        connectedHost = null,
+                        statusMessage = "Timeout — re-pair TV if needed",
+                        errorDetail = "Connect timed out after ${connectTimeoutMs / 1000L}s",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun persistAvailability(available: Boolean?) {
         scope.launch {
             preferencesStore.setBtHidAvailable(available)
         }
@@ -1023,6 +1124,9 @@ class BluetoothHidManager private constructor(
         const val CLICK_HOLD_DELAY_MS = 40L
         const val IDLE_WAKE_THRESHOLD_MS = 2_500L
         const val WAKE_PULSE_SETTLE_MS = 12L
+        const val PROXY_RETRY_DELAY_MS = 600L
+        const val REGISTER_TIMEOUT_MS = 8_000L
+        const val CONNECT_TIMEOUT_MS = 10_000L
         val CONNECT_BACKOFF_DELAYS_MS = listOf(800L, 1_800L)
     }
 }

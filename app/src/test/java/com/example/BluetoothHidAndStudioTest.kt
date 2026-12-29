@@ -485,6 +485,74 @@ class BluetoothHidAndStudioTest {
         assertEquals(RemoteTransport.BLUETOOTH, prefs.settingsFlow.first().preferredTransport)
     }
 
+    @Test
+    fun `transient openProxyAndRegister false followed by true succeeds without poisoning UNAVAILABLE_OEM`() = runBlocking {
+        val flakyBackend = FakeBluetoothHidBackend(bondedList = listOf(miBoxHost))
+        flakyBackend.proxyResultsQueue.addAll(listOf(false, true))
+        val flakyManager = BluetoothHidManager(flakyBackend, prefs, AndroidRemoteLogger()).apply {
+            proxyRetryDelayMs = 20L
+        }
+
+        val res = flakyManager.registerHidDevice()
+        assertTrue("Expected retry after single transient refusal to succeed", res.isSuccess)
+        assertEquals(2, flakyBackend.openProxyAttempts)
+        assertTrue(flakyManager.state.value.status != BluetoothHidStatus.UNAVAILABLE_OEM)
+        assertTrue(flakyManager.state.value.oemHidSupported != false)
+        assertTrue(prefs.settingsFlow.first().btHidAvailable != false)
+
+        // Complete registration and confirm state reaches REGISTERED_DISCONNECTED
+        flakyBackend.callbacks?.onProxyConnected(true)
+        flakyBackend.callbacks?.onAppStatusChanged(registered = true, pluggedHost = null)
+        assertEquals(BluetoothHidStatus.REGISTERED_DISCONNECTED, flakyManager.state.value.status)
+        assertEquals(true, flakyManager.state.value.oemHidSupported)
+
+        // Refresh clears a transient in-memory UNAVAILABLE_OEM state
+        flakyBackend.callbacks?.onProxyConnected(false)
+        assertEquals(BluetoothHidStatus.UNAVAILABLE_OEM, flakyManager.state.value.status)
+        val refreshed = flakyManager.refreshCapability(resetOemCache = true)
+        assertTrue(refreshed.status != BluetoothHidStatus.UNAVAILABLE_OEM)
+        assertNull(refreshed.oemHidSupported)
+        flakyManager.release()
+    }
+
+    @Test
+    fun `register and connect watchdogs exit REGISTERING and CONNECTING cleanly on timeout`() = runBlocking {
+        val stuckBackend = FakeBluetoothHidBackend(bondedList = listOf(miBoxHost))
+        val watchdogManager = BluetoothHidManager(stuckBackend, prefs, AndroidRemoteLogger()).apply {
+            registerTimeoutMs = 80L
+            connectTimeoutMs = 80L
+        }
+
+        // 1. REGISTERING watchdog closes stale proxy and returns to IDLE
+        assertTrue(watchdogManager.registerHidDevice().isSuccess)
+        assertEquals(BluetoothHidStatus.REGISTERING, watchdogManager.state.value.status)
+        val regDeadline = System.currentTimeMillis() + 1_000L
+        while (watchdogManager.state.value.status == BluetoothHidStatus.REGISTERING &&
+            System.currentTimeMillis() < regDeadline
+        ) {
+            kotlinx.coroutines.delay(15L)
+        }
+        assertEquals(BluetoothHidStatus.IDLE, watchdogManager.state.value.status)
+        assertEquals("BT stack busy — tap retry", watchdogManager.state.value.statusMessage)
+        assertTrue("Expected closeProxy() to be called on register timeout", stuckBackend.closeProxyCalls >= 1)
+
+        // 2. CONNECTING watchdog after connectHost()==true exits cleanly to REGISTERED_DISCONNECTED
+        assertTrue(watchdogManager.ensureRegisteredAndConnect(miBoxHost.address).isSuccess)
+        stuckBackend.callbacks?.onProxyConnected(true)
+        stuckBackend.callbacks?.onAppStatusChanged(registered = true, pluggedHost = null)
+        assertEquals(BluetoothHidStatus.CONNECTING, watchdogManager.state.value.status)
+
+        val connDeadline = System.currentTimeMillis() + 1_000L
+        while (watchdogManager.state.value.status == BluetoothHidStatus.CONNECTING &&
+            System.currentTimeMillis() < connDeadline
+        ) {
+            kotlinx.coroutines.delay(15L)
+        }
+        assertEquals(BluetoothHidStatus.REGISTERED_DISCONNECTED, watchdogManager.state.value.status)
+        assertEquals("Timeout — re-pair TV if needed", watchdogManager.state.value.statusMessage)
+        watchdogManager.release()
+    }
+
     private class FakeBluetoothHidBackend(
         var apiLevelOverride: Int = 35,
         var hasHardware: Boolean = true,
@@ -497,6 +565,9 @@ class BluetoothHidAndStudioTest {
 
         var callbacks: BluetoothHidCallbacks? = null
         var registerCalls = 0
+        var openProxyAttempts = 0
+        var closeProxyCalls = 0
+        val proxyResultsQueue = ArrayDeque<Boolean>()
         val reports = mutableListOf<Pair<Int, ByteArray>>()
 
         override fun hasBluetoothHardware(): Boolean = hasHardware
@@ -505,12 +576,16 @@ class BluetoothHidAndStudioTest {
         override fun isBluetoothEnabled(): Boolean = btEnabled
         override fun openProxyAndRegister(callbacks: BluetoothHidCallbacks): Boolean {
             this.callbacks = callbacks
-            if (!proxyResult) return false
+            openProxyAttempts++
+            val result = if (proxyResultsQueue.isNotEmpty()) proxyResultsQueue.removeFirst() else proxyResult
+            if (!result) return false
             registerCalls++
             return true
         }
         override fun unregisterApp(): Boolean = true
-        override fun closeProxy() = Unit
+        override fun closeProxy() {
+            closeProxyCalls++
+        }
         override fun connectHost(address: String): Boolean = true
         override fun disconnectHost(address: String): Boolean = true
         override fun getBondedHosts(): List<BluetoothHostInfo> = bondedList

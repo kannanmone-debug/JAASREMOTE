@@ -459,6 +459,7 @@ class TvAppLibraryRepository @Inject constructor(
         connectionManager: TvConnectionManager,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val cred = tvDeviceId?.let { credentialStore.loadCredential(it) }
+        var companionError: String? = null
         if (cred != null) {
             var activeCred: CompanionCredential = cred
             var compRes = companionClient.launchApp(
@@ -492,7 +493,7 @@ class TvAppLibraryRepository @Inject constructor(
                 }
             }
             if (compRes.isSuccess) {
-                tvDeviceId?.let { credentialStore.updateLastConnected(it, System.currentTimeMillis()) }
+                tvDeviceId.let { credentialStore.updateLastConnected(it, System.currentTimeMillis()) }
                 _companionState.update {
                     it.copy(
                         status = CompanionConnectionStatus.CONNECTED,
@@ -505,6 +506,7 @@ class TvAppLibraryRepository @Inject constructor(
                 return@withContext Result.success(Unit)
             }
             val ex = compRes.exceptionOrNull()
+            companionError = ex?.message?.takeIf { it.isNotBlank() } ?: "TV Companion launch failed"
             if (isAuthOrCertError(ex)) {
                 _companionState.update {
                     it.copy(
@@ -517,24 +519,47 @@ class TvAppLibraryRepository @Inject constructor(
         }
 
         // Fallback to ATV v2 (works even when Bluetooth is active!)
-        if (connectionManager.connectionState.value.isConnected &&
-            connectionManager.activeProtocol.value == ActiveProtocol.ANDROID_TV_REMOTE_V2
-        ) {
-            if (packageName == QuickTvAppShortcut.TV_SETTINGS.packageName) {
+        val isWifiConnected = connectionManager.connectionState.value.isConnected
+        val activeProto = connectionManager.activeProtocol.value
+        val isSettingsTarget = packageName == QuickTvAppShortcut.TV_SETTINGS.packageName
+        var atvError: String? = null
+        if (isWifiConnected) {
+            if (isSettingsTarget) {
                 val keyRes = connectionManager.sendCommand(RemoteCommand.SETTINGS, KeyAction.TAP)
                 if (keyRes is CommandResult.Success) {
                     return@withContext Result.success(Unit)
                 }
-            } else {
+                atvError = describeCommandFailure(keyRes)
+            } else if (activeProto == ActiveProtocol.ANDROID_TV_REMOTE_V2) {
                 val uri = QuickTvAppShortcut.deepLinkForPackage(packageName, deepLinkUri)
                 val linkRes = connectionManager.sendAppLink(uri)
                 if (linkRes is CommandResult.Success) {
                     return@withContext Result.success(Unit)
                 }
+                atvError = describeCommandFailure(linkRes)
+            } else {
+                atvError = "ATV v2 unavailable (${activeProto?.shortLabel ?: "unknown"})"
             }
+            runCatching {
+                android.util.Log.w(
+                    "TvAppLibraryRepo",
+                    "launchQuickApp failed pkg=$packageName proto=${activeProto?.name} companion=$companionError atv=$atvError",
+                )
+            }
+            val reason = atvError ?: companionError ?: "update TV Companion"
+            val prefix = if (isSettingsTarget) "Settings launch failed" else "$label launch failed"
+            return@withContext Result.failure(IllegalStateException("$prefix: $reason"))
         }
 
         Result.failure(IllegalStateException(QuickTvAppShortcut.MSG_CONNECT_WIFI_TO_LAUNCH))
+    }
+
+    private fun describeCommandFailure(res: CommandResult): String = when (res) {
+        is CommandResult.Error -> res.message
+        is CommandResult.NotConnected -> res.reason
+        is CommandResult.Unsupported -> "${res.command.label} unsupported on ${res.protocolName}"
+        is CommandResult.UnsupportedText -> res.reason
+        is CommandResult.Success -> "ok"
     }
 
     private fun isAuthOrCertError(ex: Throwable?): Boolean {

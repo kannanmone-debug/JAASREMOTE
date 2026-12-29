@@ -127,7 +127,7 @@ class SettingsViewModel @Inject constructor(
         repository.onBluetoothDiscoverableResult(granted)
 
     fun refreshBluetoothCapability() {
-        repository.refreshBluetoothCapability()
+        repository.refreshBluetoothCapability(resetOemCache = true)
     }
 
     fun registerBluetoothHid() {

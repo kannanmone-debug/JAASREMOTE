@@ -234,6 +234,64 @@ class QuickTvAppsAndCodecTest {
         assertEquals(1, fakeAtv.sentCommands.size)
     }
 
+    @Test
+    fun launchQuickApp_tvSettings_whenWifiConnectedAndLaunchFails_neverShowsConnectWifiMessage() = runBlocking {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        cm.activeNetwork?.let { network ->
+            val caps = ShadowNetworkCapabilities.newInstance()
+            shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            shadowOf(cm).setNetworkCapabilities(network, caps)
+        }
+        val logger = object : RemoteLogger {
+            override fun d(tag: String, message: String) {}
+            override fun w(tag: String, message: String) {}
+            override fun e(tag: String, message: String, throwable: Throwable?) {}
+        }
+        val fakeAtv = FakeAtvV2Connection().apply {
+            nextCommandResult = CommandResult.Error("Key rejected by TV")
+        }
+        val fakeMiLink = FakeAtvV2Connection(ActiveProtocol.MILINK, failConnect = true)
+        val connectionManager = TvConnectionManager(
+            networkMonitor = NetworkMonitor(context),
+            discoveryManager = TvDiscoveryManager(context),
+            preferencesStore = JaasPreferencesStore(context),
+            miLinkConnection = fakeMiLink,
+            androidTvRemoteConnection = fakeAtv,
+            logger = logger,
+        )
+        val miBox = TvDevice(
+            id = "tv_mibox_err",
+            name = "Xiaomi Mi Box 4K",
+            host = "192.168.1.50",
+            model = "MIBOX4",
+            preferredProtocol = ProtocolType.ANDROID_TV_REMOTE_V2,
+        )
+        connectionManager.connect(miBox)
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (!connectionManager.snapshot.value.isReadyForCommands && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(20L)
+        }
+        assertTrue(connectionManager.connectionState.value.isConnected)
+
+        val repo = TvAppLibraryRepository(
+            dao = NoOpAppShortcutDao(),
+            credentialStore = CompanionCredentialStore(context),
+            companionClient = CompanionClient(logger),
+            discoveryManager = CompanionDiscoveryManager(context),
+            iconCache = AppIconCache(context),
+        )
+        val res = repo.launchQuickApp(
+            tvDeviceId = null,
+            packageName = QuickTvAppShortcut.TV_SETTINGS.packageName,
+            label = "TV Settings",
+            connectionManager = connectionManager,
+        )
+        assertTrue(res.isFailure)
+        val msg = res.exceptionOrNull()?.message.orEmpty()
+        assertTrue("Must NEVER show Connect Wi-Fi hint while connected, got: $msg", msg != QuickTvAppShortcut.MSG_CONNECT_WIFI_TO_LAUNCH)
+        assertTrue("Expected real failure reason in message, got: $msg", msg.contains("Key rejected by TV"))
+    }
+
     private class FakeAtvV2Connection(
         override val protocol: ActiveProtocol = ActiveProtocol.ANDROID_TV_REMOTE_V2,
         private val failConnect: Boolean = false,
@@ -242,6 +300,7 @@ class QuickTvAppsAndCodecTest {
         override val state: StateFlow<ConnectionState> = _state.asStateFlow()
         val sentCommands = mutableListOf<Pair<RemoteCommand, KeyAction>>()
         val sentAppLinks = mutableListOf<String>()
+        var nextCommandResult: CommandResult = CommandResult.Success(3L)
         private var ready = false
 
         override fun isSessionReady(): Boolean = ready && _state.value.isConnected
@@ -257,7 +316,7 @@ class QuickTvAppsAndCodecTest {
 
         override suspend fun sendCommand(command: RemoteCommand, action: KeyAction): CommandResult {
             sentCommands.add(command to action)
-            return CommandResult.Success(3L)
+            return nextCommandResult
         }
 
         override suspend fun sendAppLink(appLink: String): CommandResult {
