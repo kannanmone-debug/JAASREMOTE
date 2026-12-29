@@ -10,6 +10,7 @@ import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.RemoteGridEngine
 import com.example.jaasremote.domain.model.RemoteScreenModel
@@ -183,6 +184,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setVibration(enabled: Boolean) {
         viewModelScope.launch { repository.setVibrationEnabled(enabled) }
+    }
+
+    fun setHapticIntensity(intensity: HapticIntensity) {
+        viewModelScope.launch { repository.setHapticIntensity(intensity) }
     }
 
     fun setKeepScreenOn(enabled: Boolean) {

@@ -15,6 +15,7 @@ import com.example.jaasremote.domain.model.CustomBackgroundConfig
 import com.example.jaasremote.domain.model.DPadStyle
 import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.ModeTabBarCodec
 import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.ProtocolType
@@ -82,6 +83,7 @@ class JaasPreferencesStore @Inject constructor(
         val MODE_TAB_BAR_CONFIG_JSON = stringPreferencesKey("mode_tab_bar_config_json")
         val EDITOR_PANEL_DOCK_POSITION = stringPreferencesKey("editor_panel_dock_position")
         val CANVAS_LAYOUT_MODE = stringPreferencesKey("canvas_layout_mode")
+        val HAPTIC_INTENSITY = stringPreferencesKey("haptic_intensity")
     }
 
     val devicesFlow: Flow<List<TvDevice>> = context.jaasDataStore.data.map { prefs ->
@@ -107,7 +109,7 @@ class JaasPreferencesStore @Inject constructor(
             selectedDeviceId = prefs[Keys.SELECTED_DEVICE_ID],
             uiStyle = prefs[Keys.UI_STYLE]?.let { raw ->
                 runCatching { UiStyle.valueOf(raw) }.getOrNull()
-            } ?: UiStyle.CLASSIC,
+            } ?: UiStyle.LIQUID_GLASS,
             autoConnect = prefs[Keys.AUTO_CONNECT] ?: true,
             autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
@@ -117,7 +119,7 @@ class JaasPreferencesStore @Inject constructor(
             activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: RemoteProfile.ID_STANDARD,
             themeMode = prefs[Keys.APP_THEME_MODE]?.let { raw ->
                 runCatching { AppThemeMode.valueOf(raw) }.getOrNull()
-            } ?: AppThemeMode.SYSTEM,
+            } ?: AppThemeMode.LIGHT,
             preferredTransport = prefs[Keys.PREFERRED_TRANSPORT]?.let { raw ->
                 runCatching { RemoteTransport.valueOf(raw) }.getOrNull()
             } ?: RemoteTransport.BLUETOOTH,
@@ -132,7 +134,9 @@ class JaasPreferencesStore @Inject constructor(
             showMediaTab = prefs[Keys.SHOW_MEDIA_TAB] ?: false,
             showNumpadTab = prefs[Keys.SHOW_NUMPAD_TAB] ?: false,
             remoteScreenModel = RemoteScreenModel.fromStored(prefs[Keys.REMOTE_SCREEN_MODEL]),
-            remoteSurfaceTheme = RemoteSurfaceTheme.fromStored(prefs[Keys.REMOTE_SURFACE_THEME]),
+            remoteSurfaceTheme = prefs[Keys.REMOTE_SURFACE_THEME]?.let { raw ->
+                RemoteSurfaceTheme.fromStored(raw)
+            } ?: RemoteSurfaceTheme.MINT_BREEZE,
             dPadStyle = DPadStyle.fromStored(prefs[Keys.D_PAD_STYLE]),
             quadCornerButtons = QuadCornerCodec.decode(prefs[Keys.QUAD_CORNER_BUTTONS_JSON]),
             gridSpacing = GridSpacingPreset.fromStored(prefs[Keys.GRID_SPACING_PRESET]),
@@ -141,6 +145,7 @@ class JaasPreferencesStore @Inject constructor(
             modeTabBarConfig = ModeTabBarCodec.decode(prefs[Keys.MODE_TAB_BAR_CONFIG_JSON]),
             editorPanelDockPosition = EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]),
             canvasLayoutMode = CanvasLayoutMode.fromStored(prefs[Keys.CANVAS_LAYOUT_MODE]),
+            hapticIntensity = HapticIntensity.fromStored(prefs[Keys.HAPTIC_INTENSITY]),
         )
     }
 
@@ -240,6 +245,10 @@ class JaasPreferencesStore @Inject constructor(
 
     suspend fun setVibrationEnabled(enabled: Boolean) {
         context.jaasDataStore.edit { it[Keys.VIBRATION_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticIntensity(intensity: HapticIntensity) {
+        context.jaasDataStore.edit { it[Keys.HAPTIC_INTENSITY] = intensity.name }
     }
 
     suspend fun setKeepScreenOn(enabled: Boolean) {

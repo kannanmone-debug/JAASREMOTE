@@ -57,8 +57,10 @@ import com.example.jaasremote.domain.model.RemoteCommand
 import com.example.jaasremote.domain.model.TouchpadGesture
 import com.example.jaasremote.domain.model.TouchpadGestureMath
 import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
+import com.example.jaasremote.ui.components.JaasHapticType
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.jaasremote.ui.components.performJaasHaptic
 import com.example.jaasremote.ui.components.performSafeHaptic
 import com.example.ui.theme.JaasTheme
 import kotlinx.coroutines.delay
@@ -143,6 +145,7 @@ fun TouchpadModePanel(
                             var remY = 0f
                             var remScroll = 0f
                             var totalMovePx = 0f
+                            var lastScrollHapticMs = 0L
                             var multiTouchUsed = false
                             var dragging = false
                             var releasedNormally = false
@@ -182,6 +185,11 @@ fun TouchpadModePanel(
                                             val wheelStep = remScroll.toInt().coerceIn(-10, 10)
                                             if (wheelStep != 0) {
                                                 remScroll -= wheelStep
+                                                val nowMs = SystemClock.elapsedRealtime()
+                                                if (nowMs - lastScrollHapticMs >= 50L) {
+                                                    lastScrollHapticMs = nowMs
+                                                    performJaasHaptic(view, currentVibration, JaasHapticType.DETENT_TICK)
+                                                }
                                                 // Swipe down scrolls page up (natural scroll inverted to standard HID wheel)
                                                 currentOnMouseScroll(-wheelStep)
                                                 lastGestureLabel = if (wheelStep < 0) "Scroll Down" else "Scroll Up"
@@ -431,7 +439,10 @@ fun TouchpadModePanel(
                     contentDescription = "Scroll up",
                     vibrationEnabled = vibrationEnabled,
                     supportsRepeat = true,
-                    onTap = { onMouseScroll(2) },
+                    onTap = {
+                        performJaasHaptic(view, currentVibration, JaasHapticType.DETENT_TICK)
+                        onMouseScroll(2)
+                    },
                     modifier = Modifier.height(48.dp).weight(0.75f).clip(RoundedCornerShape(16.dp)).testTag("bt_mouse_scroll_up"),
                 ) { pressed ->
                     AdaptiveSurfaceBox(surfaceStyle = surfaceStyle, shape = RoundedCornerShape(16.dp), pressed = pressed, modifier = Modifier.fillMaxSize()) {
@@ -442,7 +453,10 @@ fun TouchpadModePanel(
                     contentDescription = "Scroll down",
                     vibrationEnabled = vibrationEnabled,
                     supportsRepeat = true,
-                    onTap = { onMouseScroll(-2) },
+                    onTap = {
+                        performJaasHaptic(view, currentVibration, JaasHapticType.DETENT_TICK)
+                        onMouseScroll(-2)
+                    },
                     modifier = Modifier.height(48.dp).weight(0.75f).clip(RoundedCornerShape(16.dp)).testTag("bt_mouse_scroll_down"),
                 ) { pressed ->
                     AdaptiveSurfaceBox(surfaceStyle = surfaceStyle, shape = RoundedCornerShape(16.dp), pressed = pressed, modifier = Modifier.fillMaxSize()) {

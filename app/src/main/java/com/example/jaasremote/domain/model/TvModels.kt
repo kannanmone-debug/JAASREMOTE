@@ -52,9 +52,22 @@ enum class AppThemeMode {
     DARK,
 }
 
+/** User-selectable tactile feedback strength under Settings -> Controls -> Vibration. */
+enum class HapticIntensity(val displayName: String) {
+    LIGHT("Light"),
+    MEDIUM("Medium"),
+    STRONG("Strong");
+
+    companion object {
+        fun fromStored(raw: String?): HapticIntensity =
+            if (raw.isNullOrBlank()) MEDIUM
+            else runCatching { valueOf(raw) }.getOrDefault(MEDIUM)
+    }
+}
+
 data class AppSettings(
     val selectedDeviceId: String? = null,
-    val uiStyle: UiStyle = UiStyle.CLASSIC,
+    val uiStyle: UiStyle = UiStyle.LIQUID_GLASS,
     val autoConnect: Boolean = true,
     val autoReconnect: Boolean = true,
     val vibrationEnabled: Boolean = true,
@@ -62,7 +75,7 @@ data class AppSettings(
     val touchpadSensitivity: Float = 1.0f,
     val showFavoriteAppsStrip: Boolean = true,
     val activeProfileId: String = RemoteProfile.ID_STANDARD,
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val preferredTransport: RemoteTransport = RemoteTransport.BLUETOOTH,
     val lastBtHostAddress: String? = null,
     val lastBtHostName: String? = null,
@@ -71,7 +84,7 @@ data class AppSettings(
     val showMediaTab: Boolean = false,
     val showNumpadTab: Boolean = false,
     val remoteScreenModel: RemoteScreenModel = RemoteScreenModel.CLASSIC_TV,
-    val remoteSurfaceTheme: RemoteSurfaceTheme = RemoteSurfaceTheme.MIDNIGHT_OLED,
+    val remoteSurfaceTheme: RemoteSurfaceTheme = RemoteSurfaceTheme.MINT_BREEZE,
     val dPadStyle: DPadStyle = DPadStyle.CLASSIC_CIRCLE,
     val quadCornerButtons: List<QuadCornerButton> = QuadCornerButton.defaults(),
     val gridSpacing: GridSpacingPreset = GridSpacingPreset.NORMAL,
@@ -80,4 +93,5 @@ data class AppSettings(
     val modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
     val editorPanelDockPosition: EditorPanelDockPosition = EditorPanelDockPosition.BOTTOM,
     val canvasLayoutMode: CanvasLayoutMode = CanvasLayoutMode.GRID,
+    val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
 )

@@ -751,6 +751,7 @@ fun RemoteModelsAndThemesPicker(
             focusedBarTarget = focusedBarTarget,
             maxCanvasRows = maxCanvasRows,
         )
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -1282,7 +1283,8 @@ private fun RemoteModelCard(
                     val h = (item.rowSpan * cellH + (item.rowSpan - 1) * gap).coerceAtLeast(1f)
                     val fill = when {
                         item.action == RemoteGridEngine.NAV_DPAD ||
-                            item.action == RemoteGridEngine.NAV_TRACKPAD -> previewAccent.copy(alpha = 0.35f)
+                            item.action == RemoteGridEngine.NAV_TRACKPAD ||
+                            item.action == RemoteGridEngine.NAV_JOYSTICK -> previewAccent.copy(alpha = 0.38f)
                         item.accentColorHex != null -> parseAccentColor(item.accentColorHex).copy(alpha = 0.55f)
                         else -> previewBtn
                     }
@@ -1292,12 +1294,20 @@ private fun RemoteModelCard(
                         RemoteCanvasShape.SQUIRCLE -> 4.dp.toPx()
                         RemoteCanvasShape.ROUNDED_SQUARE -> 3.dp.toPx()
                     }
-                    drawRoundRect(
-                        color = fill,
-                        topLeft = Offset(x, y),
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(radius, radius),
-                    )
+                    if (item.action == RemoteGridEngine.NAV_JOYSTICK) {
+                        val side = minOf(w, h)
+                        val cx = x + w / 2f
+                        val cy = y + h / 2f
+                        drawCircle(color = fill, radius = side / 2f, center = Offset(cx, cy))
+                        drawCircle(color = previewAccent.copy(alpha = 0.85f), radius = side * 0.24f, center = Offset(cx, cy))
+                    } else {
+                        drawRoundRect(
+                            color = fill,
+                            topLeft = Offset(x, y),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(radius, radius),
+                        )
+                    }
                 }
             }
         }
@@ -1328,7 +1338,8 @@ private fun RemoteModelCard(
             text = model.subtitle,
             style = MaterialTheme.typography.labelSmall,
             color = colors.textSecondary,
-            maxLines = 1,
+            maxLines = 2,
+            minLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -44,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.jaasremote.domain.model.BarShapeOption
@@ -51,8 +54,16 @@ import com.example.jaasremote.domain.model.ModeBarSize
 import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.ModeTabDisplayStyle
 import com.example.jaasremote.domain.model.RemoteCanvasAppearance
+import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.RemoteMode
+import com.example.jaasremote.domain.model.UiStyle
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.MintAccentFillBottom
+import com.example.ui.theme.MintAccentFillTop
+import com.example.ui.theme.MintActiveInk
+import com.example.ui.theme.MintSecondaryInk
+import com.example.ui.theme.MintShadow
+import com.example.ui.theme.MintTabCapsule
 
 /**
  * Compact 5-mode segmented selector shared by Classic and Liquid Glass themes.
@@ -102,9 +113,9 @@ fun ModeSelectorBar(
         BarShapeOption.SQUARE -> RoundedCornerShape(4.dp)
     }
     val tabMinHeight = when (config.size) {
-        ModeBarSize.SLIM -> 40.dp
-        ModeBarSize.NORMAL -> 48.dp
-        ModeBarSize.LARGE -> 54.dp
+        ModeBarSize.SLIM -> 36.dp
+        ModeBarSize.NORMAL -> 36.dp
+        ModeBarSize.LARGE -> 48.dp
     }
     val effectiveStyle = surfaceStyle.copy(
         isGlass = config.appearance == RemoteCanvasAppearance.LIQUID_GLASS ||
@@ -159,9 +170,10 @@ fun ModeSelectorBar(
         ) {
             visibleModes.forEach { mode ->
                 val tabSelected = mode == activeMode
+                val isLightMode = !colors.isDark
                 val bgColor by animateColorAsState(
                     targetValue = if (tabSelected) {
-                        if (colors.isDark) colors.accent.copy(alpha = 0.20f) else colors.accentContainer
+                        if (colors.isDark) colors.accent.copy(alpha = 0.20f) else colors.buttonElevated
                     } else {
                         Color.Transparent
                     },
@@ -172,14 +184,29 @@ fun ModeSelectorBar(
                     label = "mode_pill_fg_${mode.name}",
                 )
                 val interactionSource = remember { MutableInteractionSource() }
-                val iconTint = if (tabSelected) colors.accent else colors.textPrimary.copy(alpha = 0.78f)
+                val iconTint = if (tabSelected) colors.accent else colors.textSecondary
 
                 val itemMod = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
                     .defaultMinSize(minWidth = 48.dp, minHeight = tabMinHeight)
-                    .clip(innerTabShape)
-                    .background(bgColor)
+                    .then(
+                        if (tabSelected && isLightMode) {
+                            Modifier
+                                .shadow(4.dp, innerTabShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                .clip(innerTabShape)
+                                .background(Brush.verticalGradient(listOf(colors.buttonElevated, colors.okSurface)))
+                                .border(
+                                    1.1.dp,
+                                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.96f), colors.buttonBorder)),
+                                    innerTabShape,
+                                )
+                        } else {
+                            Modifier
+                                .clip(innerTabShape)
+                                .background(bgColor)
+                        },
+                    )
                     .semantics {
                         role = Role.Tab
                         selected = tabSelected
@@ -292,13 +319,47 @@ fun ModeSelectorBar(
         }
         RemoteCanvasAppearance.SOLID,
         RemoteCanvasAppearance.LIQUID_GLASS -> {
-            AdaptiveSurfaceBox(
-                surfaceStyle = effectiveStyle,
-                shape = shape,
-                borderColorOverride = if (isEditMode && isSelected) colors.accent else null,
-                modifier = outerMod.then(
-                    if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier,
-                ),
+            if (!colors.isDark) {
+                Box(
+                    modifier = outerMod
+                        .shadow(2.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                        .clip(shape)
+                        .background(colors.divider.copy(alpha = 0.72f))
+                        .border(1.dp, Color.White.copy(alpha = 0.80f), shape)
+                        .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
+                ) {
+                    TabsRow()
+                }
+            } else {
+                AdaptiveSurfaceBox(
+                    surfaceStyle = effectiveStyle,
+                    shape = shape,
+                    borderColorOverride = if (isEditMode && isSelected) colors.accent else null,
+                    modifier = outerMod.then(
+                        if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier,
+                    ),
+                ) {
+                    TabsRow()
+                }
+            }
+        }
+        RemoteCanvasAppearance.NEUMORPHIC,
+        RemoteCanvasAppearance.BRUSHED_METAL,
+        RemoteCanvasAppearance.NEON_CYBER,
+        RemoteCanvasAppearance.CERAMIC_GLOSS,
+        RemoteCanvasAppearance.CARBON_MATTE,
+        RemoteCanvasAppearance.RETRO_RUBBER -> {
+            Box(
+                modifier = outerMod
+                    .remoteAppearanceSurface(
+                        appearance = config.appearance,
+                        shape = shape,
+                        uiStyle = if (surfaceStyle.isGlass) UiStyle.LIQUID_GLASS else UiStyle.CLASSIC,
+                        customization = RemoteCustomizationConfig(),
+                        accentColor = colors.accent,
+                        isSelected = isEditMode && isSelected,
+                    )
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
             ) {
                 TabsRow()
             }

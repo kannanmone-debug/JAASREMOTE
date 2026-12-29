@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,8 +68,10 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.jaasremote.domain.model.BarPlacement
@@ -115,6 +118,10 @@ import com.example.jaasremote.ui.screens.modes.MouseStudioPanel
 import com.example.jaasremote.ui.screens.modes.NumberPadPanel
 import com.example.ui.theme.JaasTheme
 import com.example.ui.theme.LocalJaasColors
+import com.example.ui.theme.MintHeaderInk
+import com.example.ui.theme.MintPowerFill
+import com.example.ui.theme.MintPowerHalo
+import com.example.ui.theme.MintPowerIcon
 import com.example.ui.theme.ResolvedRemotePalette
 import com.example.ui.theme.rememberResolvedRemotePalette
 import dev.chrisbanes.haze.hazeSource
@@ -529,8 +536,8 @@ fun LiquidGlassRemoteScreen(
                         .background(palette.overlayScrimColor),
                 )
             }
-            if (photoFile == null) {
-            // Soft drifting radial gradient aurora orbs to give frosted lenses real depth
+            if (photoFile == null && isDark) {
+            // Soft drifting radial gradient aurora orbs to give dark frosted lenses real depth
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val orbOneCenter = Offset(
                     x = size.width * (0.20f + 0.35f * drift),
@@ -545,9 +552,9 @@ fun LiquidGlassRemoteScreen(
                     y = size.height * 0.85f,
                 )
                 val glowFactor = (0.55f + 0.45f * resolvedGlow).coerceIn(0.45f, 1.15f)
-                val glowAlphaA = ((if (isDark) 0.28f else 0.22f) * glowFactor).coerceIn(0f, 0.45f)
-                val glowAlphaB = ((if (isDark) 0.26f else 0.18f) * glowFactor).coerceIn(0f, 0.45f)
-                val glowAlphaC = ((if (isDark) 0.20f else 0.20f) * glowFactor).coerceIn(0f, 0.40f)
+                val glowAlphaA = (0.28f * glowFactor).coerceIn(0f, 0.45f)
+                val glowAlphaB = (0.26f * glowFactor).coerceIn(0f, 0.45f)
+                val glowAlphaC = (0.20f * glowFactor).coerceIn(0f, 0.40f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(glass.ambientC.copy(alpha = glowAlphaA), Color.Transparent),
@@ -590,7 +597,7 @@ fun LiquidGlassRemoteScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 460.dp)
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
             ) {
                 val compactHeight = maxHeight < 700.dp
 
@@ -627,78 +634,64 @@ fun LiquidGlassRemoteScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(48.dp)
                                     .onSizeChanged { if (it.height > 0) headerRowHeightPx = it.height },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                GlassLensContainer(
-                                    hazeState = hazeState,
-                                    supportsHardwareBlur = supportsHardwareBlur,
-                                    shape = CircleShape,
-                                    alpha = resolvedAlpha,
-                                    blurRadius = resolvedBlur.dp,
-                                    glowIntensity = resolvedGlow,
-                                    accentColor = resolvedAccent,
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    IconButton(
-                                        onClick = onOpenSettings,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .testTag("glass_close_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.cd_close_remote),
-                                            tint = colors.textPrimary,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
-
-                                GlassLensContainer(
-                                    hazeState = hazeState,
-                                    supportsHardwareBlur = supportsHardwareBlur,
-                                    shape = RoundedCornerShape(24.dp),
-                                    alpha = resolvedAlpha,
-                                    blurRadius = resolvedBlur.dp,
-                                    glowIntensity = resolvedGlow,
-                                    accentColor = resolvedAccent,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .padding(horizontal = 10.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .combinedClickable(
-                                                onClick = onOpenSwitcher,
-                                                onLongClick = onOpenLayoutEditor,
-                                            )
-                                            .padding(horizontal = 16.dp, vertical = 11.dp)
-                                            .testTag("glass_device_dropdown"),
-                                    ) {
-                                        Text(
-                                            text = deviceTitle,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = colors.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = stringResource(R.string.cd_select_device),
-                                            tint = resolvedAccent,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "JAAS",
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (!isDark) MintHeaderInk else colors.textPrimary,
+                                    letterSpacing = (-0.5).sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("jaas_wordmark"),
+                                )
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    GlassLensContainer(
+                                        hazeState = hazeState,
+                                        supportsHardwareBlur = supportsHardwareBlur,
+                                        shape = RoundedCornerShape(24.dp),
+                                        alpha = resolvedAlpha,
+                                        blurRadius = resolvedBlur.dp,
+                                        glowIntensity = resolvedGlow,
+                                        accentColor = resolvedAccent,
+                                        modifier = Modifier.widthIn(max = 164.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .combinedClickable(
+                                                    onClick = onOpenSwitcher,
+                                                    onLongClick = onEnterFreeformEdit,
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                                .testTag("glass_device_dropdown"),
+                                        ) {
+                                            Text(
+                                                text = deviceTitle.uppercase(),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = stringResource(R.string.cd_select_device),
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+
                                     GlassLensContainer(
                                         hazeState = hazeState,
                                         supportsHardwareBlur = supportsHardwareBlur,
@@ -707,17 +700,17 @@ fun LiquidGlassRemoteScreen(
                                         blurRadius = resolvedBlur.dp,
                                         glowIntensity = resolvedGlow,
                                         accentColor = resolvedAccent,
-                                        modifier = Modifier.size(48.dp),
+                                        modifier = Modifier.size(40.dp),
                                     ) {
                                         IconButton(
-                                            onClick = onEnterFreeformEdit,
+                                            onClick = onOpenSettings,
                                             modifier = Modifier
-                                                .fillMaxSize()
-                                                .testTag("glass_customize_button"),
+                                                .size(48.dp)
+                                                .testTag("glass_close_button"),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Tune,
-                                                contentDescription = "Customize remote layout",
+                                                imageVector = Icons.Rounded.Settings,
+                                                contentDescription = stringResource(R.string.cd_close_remote),
                                                 tint = colors.textPrimary,
                                                 modifier = Modifier.size(20.dp),
                                             )
@@ -725,41 +718,64 @@ fun LiquidGlassRemoteScreen(
                                     }
 
                                     if (cfg.isVisible(BuiltInButtonId.POWER)) {
-                                        RemoteTouchSurface(
-                                            contentDescription = stringResource(R.string.cd_power),
-                                            vibrationEnabled = vibration,
-                                            supportsLongPress = true,
-                                            onTap = { onCommand(RemoteCommand.POWER, KeyAction.TAP) },
-                                            onLongPressStart = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_START) },
-                                            onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .testTag("glass_power_button"),
-                                        ) { pressed ->
-                                            GlassLensContainer(
-                                                hazeState = hazeState,
-                                                supportsHardwareBlur = supportsHardwareBlur,
-                                                shape = CircleShape,
-                                                alpha = resolvedAlpha,
-                                                blurRadius = resolvedBlur.dp,
-                                                glowIntensity = resolvedGlow,
-                                                pressed = pressed,
-                                                accentColor = resolvedAccent,
-                                                tintOverride = if (pressed) colors.error.copy(alpha = 0.24f) else null,
-                                                borderOverride = if (pressed) colors.error.copy(alpha = 0.8f) else null,
-                                                modifier = Modifier.fillMaxSize(),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PowerSettingsNew,
-                                                    contentDescription = null,
-                                                    tint = colors.error,
-                                                    modifier = Modifier.size(22.dp),
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (!isDark) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(52.dp)
+                                                        .background(
+                                                            Brush.radialGradient(
+                                                                colors = listOf(MintPowerHalo, Color.Transparent),
+                                                            ),
+                                                            shape = CircleShape,
+                                                        ),
                                                 )
                                             }
+                                            RemoteTouchSurface(
+                                                contentDescription = stringResource(R.string.cd_power),
+                                                vibrationEnabled = vibration,
+                                                supportsLongPress = true,
+                                                onTap = { onCommand(RemoteCommand.POWER, KeyAction.TAP) },
+                                                onLongPressStart = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_START) },
+                                                onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .testTag("glass_power_button"),
+                                            ) { pressed ->
+                                                GlassLensContainer(
+                                                    hazeState = hazeState,
+                                                    supportsHardwareBlur = supportsHardwareBlur,
+                                                    shape = CircleShape,
+                                                    alpha = resolvedAlpha,
+                                                    blurRadius = resolvedBlur.dp,
+                                                    glowIntensity = resolvedGlow,
+                                                    pressed = pressed,
+                                                    accentColor = if (!isDark) MintPowerIcon else resolvedAccent,
+                                                    tintOverride = when {
+                                                        !isDark && pressed -> MintPowerFill
+                                                        !isDark -> MintPowerFill.copy(alpha = 0.92f)
+                                                        pressed -> colors.error.copy(alpha = 0.24f)
+                                                        else -> null
+                                                    },
+                                                    borderOverride = if (pressed) {
+                                                        colors.error.copy(alpha = 0.8f)
+                                                    } else if (!isDark) {
+                                                        Color.White.copy(alpha = 0.92f)
+                                                    } else {
+                                                        null
+                                                    },
+                                                    modifier = Modifier.size(40.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PowerSettingsNew,
+                                                        contentDescription = null,
+                                                        tint = if (!isDark) MintPowerIcon else colors.error,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
+                                            }
                                         }
-                                    } else {
-                                        Spacer(Modifier.size(48.dp))
                                     }
                                 }
                             }
@@ -868,6 +884,9 @@ fun LiquidGlassRemoteScreen(
                                     modeBarContent = renderModeBar,
                                     activeTransport = uiState.activeTransport,
                                     activeMode = uiState.activeMode,
+                                    vibrationEnabled = vibration,
+                                    hapticIntensity = uiState.settings.hapticIntensity,
+                                    onMouseMove = onMouseMove,
                                     connectionState = uiState.connectionState,
                                     bluetoothState = uiState.bluetoothState,
                                     hasSavedDevice = uiState.selectedDevice != null,
@@ -877,6 +896,7 @@ fun LiquidGlassRemoteScreen(
                                     onEditorPanelDockPositionChange = onEditorPanelDockPositionChange,
                                     canvasLayoutMode = canvasLayoutMode,
                                     onCanvasLayoutModeChange = onCanvasLayoutModeChange,
+                                    onEnterEditMode = onEnterFreeformEdit,
                                 )
                             }
 

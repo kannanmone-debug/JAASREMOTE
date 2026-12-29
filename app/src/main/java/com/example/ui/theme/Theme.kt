@@ -64,19 +64,19 @@ val DarkGlassStyle = JaasGlassStyle(
 )
 
 val LightGlassStyle = JaasGlassStyle(
-    backdropBase = LightGlassBackdrop,
-    fill = LightGlassFill,
+    backdropBase = MintBackdropMid,
+    fill = MintGlassFillTop,
     fallbackFill = LightGlassFallbackFill,
-    borderTop = LightGlassBorderTop,
-    borderBottom = LightGlassBorderBottom,
+    borderTop = MintRimTop,
+    borderBottom = MintRimBottom,
     innerSheen = LightGlassHighlight,
-    ambientA = Color(0xFF6B85F5),
-    ambientB = Color(0xFF9BA8FA),
-    ambientC = Color(0xFF8CC8F8),
-    shadowColor = Color(0x1F273B7A),
-    divider = Color(0xFFD7DEF0),
-    statusBarFill = Color(0xCCF7F9FF),
-    statusBarBorder = Color(0xFFCFD8EE),
+    ambientA = MintAccentFillTop,
+    ambientB = MintBackdropBottom,
+    ambientC = MintAccentFillBottom,
+    shadowColor = MintShadow,
+    divider = Color(0xFFCFE0DC),
+    statusBarFill = MintGlassFillTop,
+    statusBarBorder = MintRimTop,
 )
 
 /**
@@ -149,31 +149,36 @@ val AmoledJaasColors = DarkJaasColors.copy(
 
 val LightJaasColors = JaasExtendedColors(
     isDark = false,
-    background = LightBackground,
-    surface = LightSurface,
-    surfaceElevated = LightSurfaceElevated,
-    buttonSurface = LightButtonSurface,
-    buttonElevated = LightButtonElevated,
-    buttonBorder = LightButtonBorder,
-    padTop = LightPadTop,
-    padBottom = LightPadBottom,
-    okSurface = LightOkSurface,
-    statusBarFill = LightSurface,
-    statusBarBorder = LightDivider,
-    divider = LightDivider,
-    textPrimary = TextDarkPrimary,
-    textSecondary = TextDarkSecondary,
-    textMuted = TextDarkMuted,
-    accent = LightPrimary,
+    background = Color(0xFFDCE7E4),
+    surface = Color(0xFFE8F1EE),
+    surfaceElevated = Color(0xEBFFFFFF),
+    buttonSurface = Color(0xEBFFFFFF),
+    buttonElevated = MintAccentFillTop,
+    buttonBorder = Color(0xFFA8C1BA),
+    padTop = Color(0xEBFFFFFF),
+    padBottom = Color(0xCCEDF3F1),
+    okSurface = MintOkOrbTop,
+    statusBarFill = Color(0xEBFFFFFF),
+    statusBarBorder = Color(0xF5FFFFFF),
+    divider = Color(0xFFB5CCC5),
+    textPrimary = MintPrimaryInk,
+    textSecondary = MintSecondaryInk,
+    textMuted = MintChevronInk,
+    accent = MintActiveInk,
     onAccent = Color.White,
-    accentContainer = LightPrimaryContainer,
-    success = LightSuccess,
+    accentContainer = MintAccentFillTop,
+    success = MintStatusDot,
     warning = LightWarning,
-    error = LightError,
+    error = MintPowerIcon,
     onError = Color.White,
-    shadow = Color(0x18171923),
-    dpadTick = Color(0x3D4057D6),
-    glass = LightGlassStyle,
+    shadow = Color(0x28132F28),
+    dpadTick = Color(0xFFB5CCC5),
+    glass = LightGlassStyle.copy(
+        backdropBase = Color(0xFFDCE7E4),
+        borderBottom = Color(0xFFA8C1BA),
+        shadowColor = Color(0x28132F28),
+        divider = Color(0xFFB5CCC5),
+    ),
 )
 
 val JaasDarkColorScheme = darkColorScheme(
@@ -390,18 +395,66 @@ data class ResolvedRemotePalette(
             parsed
         }
         val onContrasted = if (contrasted.luminance() > 0.45f) TextDarkPrimary else Color.White
-        val updatedExtended = extendedColors.copy(
-            accent = contrasted,
-            onAccent = onContrasted,
-            accentContainer = contrasted.copy(alpha = if (extendedColors.isDark) 0.22f else 0.14f),
-            glass = extendedColors.glass.copy(ambientA = contrasted),
-        )
+        val updatedExtended = if (extendedColors.isDark) {
+            extendedColors.copy(
+                accent = contrasted,
+                onAccent = onContrasted,
+                accentContainer = contrasted.copy(alpha = 0.22f),
+                glass = extendedColors.glass.copy(ambientA = contrasted),
+            )
+        } else {
+            val isMintDefault = contrasted == MintActiveInk
+            val fillTop = if (isMintDefault) MintAccentFillTop else blendLightGlass(Color.White, contrasted, 0.22f)
+            val fillBottom = if (isMintDefault) MintAccentFillBottom else blendLightGlass(Color(0xFFE4EEEB), contrasted, 0.34f)
+            val rimBot = blendLightGlass(Color(0xFFA8C1BA), contrasted, 0.22f)
+            val groove = blendLightGlass(Color(0xFFB5CCC5), contrasted, 0.14f)
+            extendedColors.copy(
+                accent = contrasted,
+                onAccent = onContrasted,
+                accentContainer = fillTop,
+                buttonElevated = fillTop,
+                okSurface = if (isMintDefault) MintOkOrbTop else fillBottom,
+                buttonBorder = rimBot,
+                dpadTick = groove,
+                divider = groove,
+                glass = extendedColors.glass.copy(
+                    ambientA = contrasted,
+                    ambientC = fillBottom,
+                    borderBottom = rimBot,
+                    divider = groove,
+                ),
+            )
+        }
+        val updatedStops = if (!extendedColors.isDark && gradientStops.size >= 2) {
+            lightFrostedBackdropStops(contrasted)
+        } else {
+            gradientStops
+        }
         return copy(
             extendedColors = updatedExtended,
             colorScheme = updatedExtended.toMaterialColorScheme(),
+            gradientStops = updatedStops,
         )
     }
 }
+
+/** Smooth linear blend helper used to derive dynamic frosted glass washes and rims from any accent color. */
+fun blendLightGlass(base: Color, tint: Color, fraction: Float): Color {
+    val t = fraction.coerceIn(0f, 1f)
+    return Color(
+        red = base.red * (1f - t) + tint.red * t,
+        green = base.green * (1f - t) + tint.green * t,
+        blue = base.blue * (1f - t) + tint.blue * t,
+        alpha = 1f,
+    )
+}
+
+/** Deepened 3-stop Light frosted backdrop so white 3D glass buttons clearly lift off the canvas. */
+fun lightFrostedBackdropStops(accent: Color): List<Color> = listOf(
+    blendLightGlass(Color(0xFFE8F1EE), accent, 0.14f),
+    blendLightGlass(Color(0xFFDCE7E4), accent, 0.08f),
+    blendLightGlass(Color(0xFFD1DFDC), accent, 0.10f),
+)
 
 /**
  * Resolves live palette tokens for the active [RemoteSurfaceTheme] (including Material You
@@ -428,11 +481,19 @@ fun rememberResolvedRemotePalette(
 
         when (customBackground.mode) {
             RemoteBackgroundMode.THEME_DEFAULT -> {
-                val stops = listOfNotNull(
-                    surfaceTheme.gradientStartHex?.let { parseAccentColor(it) },
-                    surfaceTheme.gradientMidHex?.let { parseAccentColor(it) },
-                    surfaceTheme.gradientEndHex?.let { parseAccentColor(it) },
-                )
+                val stops = when {
+                    !surfaceTheme.isDark && surfaceTheme == RemoteSurfaceTheme.DYNAMIC_LIGHT ->
+                        lightFrostedBackdropStops(baseExtended.accent)
+                    !surfaceTheme.isDark && surfaceTheme == RemoteSurfaceTheme.MINT_BREEZE ->
+                        lightFrostedBackdropStops(baseExtended.accent)
+                    !surfaceTheme.isDark && surfaceTheme.gradientStartHex == null ->
+                        lightFrostedBackdropStops(baseExtended.accent)
+                    else -> listOfNotNull(
+                        surfaceTheme.gradientStartHex?.let { parseAccentColor(it) },
+                        surfaceTheme.gradientMidHex?.let { parseAccentColor(it) },
+                        surfaceTheme.gradientEndHex?.let { parseAccentColor(it) },
+                    )
+                }
                 val finalColors = if (stops.isNotEmpty()) {
                     baseExtended.copy(
                         buttonSurface = baseExtended.buttonSurface.copy(alpha = customBackground.buttonGlassOpacity),
@@ -620,40 +681,47 @@ private fun RemoteSurfaceTheme.toDynamicExtendedColors(
             ambientB = scheme.tertiary,
         )
     } else {
+        val fillTop = blendLightGlass(Color.White, themeAccent, 0.22f)
+        val fillBottom = blendLightGlass(Color(0xFFE4EEEB), themeAccent, 0.34f)
+        val rimBot = blendLightGlass(Color(0xFFA8C1BA), themeAccent, 0.22f)
+        val groove = blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f)
         LightGlassStyle.copy(
-            backdropBase = bg,
-            fill = surf.copy(alpha = 0.86f),
-            fallbackFill = surf.copy(alpha = 0.95f),
-            borderTop = Color.White,
-            borderBottom = border,
-            divider = border,
-            statusBarFill = surf.copy(alpha = 0.92f),
-            statusBarBorder = border,
+            backdropBase = Color(0xFFDCE7E4),
+            fill = Color(0xEBFFFFFF),
+            fallbackFill = Color(0xF0EDF3F1),
+            borderTop = Color(0xFAFFFFFF),
+            borderBottom = rimBot,
+            divider = groove,
+            statusBarFill = Color(0xEBFFFFFF),
+            statusBarBorder = Color(0xFAFFFFFF),
             ambientA = themeAccent.copy(alpha = 0.42f),
             ambientB = scheme.secondaryContainer,
+            ambientC = fillBottom,
+            shadowColor = Color(0x28132F28),
         )
     }
     return base.copy(
         isDark = isDark,
-        background = bg,
-        surface = surf,
-        surfaceElevated = btn,
-        buttonSurface = btn,
-        buttonElevated = surf,
-        buttonBorder = border,
-        padTop = surf,
-        padBottom = btn,
-        okSurface = btn,
-        statusBarFill = surf,
-        statusBarBorder = border,
-        divider = border,
+        background = if (isDark) bg else Color(0xFFDCE7E4),
+        surface = if (isDark) surf else Color(0xFFE8F1EE),
+        surfaceElevated = if (isDark) btn else Color(0xEBFFFFFF),
+        buttonSurface = if (isDark) btn else Color(0xEBFFFFFF),
+        buttonElevated = if (isDark) surf else blendLightGlass(Color.White, themeAccent, 0.22f),
+        buttonBorder = if (isDark) border else blendLightGlass(Color(0xFFA8C1BA), themeAccent, 0.22f),
+        padTop = if (isDark) surf else Color(0xEBFFFFFF),
+        padBottom = if (isDark) btn else Color(0xCCEDF3F1),
+        okSurface = if (isDark) btn else blendLightGlass(Color(0xFFE4EEEB), themeAccent, 0.34f),
+        statusBarFill = if (isDark) surf else Color(0xEBFFFFFF),
+        statusBarBorder = if (isDark) border else Color(0xFAFFFFFF),
+        divider = if (isDark) border else blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f),
         textPrimary = text,
         textSecondary = muted,
         textMuted = muted.copy(alpha = 0.78f),
         accent = themeAccent,
         onAccent = scheme.onPrimary,
-        accentContainer = scheme.primaryContainer,
-        shadow = if (isDark) Color(0x99000000) else Color(0x18171923),
+        accentContainer = if (isDark) scheme.primaryContainer else blendLightGlass(Color.White, themeAccent, 0.22f),
+        shadow = if (isDark) Color(0x99000000) else Color(0x28132F28),
+        dpadTick = if (isDark) base.dpadTick else blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f),
         glass = glassStyle,
     )
 }
@@ -729,27 +797,46 @@ fun RemoteSurfaceTheme.toJaasExtendedColors(base: JaasExtendedColors): JaasExten
             ambientB = border,
         )
     }
+    val isMintTheme = this == RemoteSurfaceTheme.MINT_BREEZE
+    val lightRimBot = if (!isDark) blendLightGlass(Color(0xFFA8C1BA), themeAccent, 0.22f) else border
+    val lightGroove = if (!isDark) blendLightGlass(Color(0xFFB5CCC5), themeAccent, 0.14f) else border
+    val lightFillTop = if (isMintTheme) MintAccentFillTop else blendLightGlass(Color.White, themeAccent, 0.22f)
+    val lightFillBot = if (isMintTheme) MintAccentFillBottom else blendLightGlass(Color(0xFFE4EEEB), themeAccent, 0.34f)
     return base.copy(
         isDark = isDark,
-        background = bg,
-        surface = surf,
+        background = if (!isDark && isMintTheme) Color(0xFFDCE7E4) else bg,
+        surface = if (!isDark && isMintTheme) Color(0xFFE8F1EE) else surf,
         surfaceElevated = btn,
         buttonSurface = btn,
-        buttonElevated = surf,
-        buttonBorder = border,
-        padTop = surf,
-        padBottom = btn,
-        okSurface = if (isDark) btn else surf,
+        buttonElevated = if (!isDark) lightFillTop else surf,
+        buttonBorder = if (!isDark) lightRimBot else border,
+        padTop = if (!isDark) Color(0xEBFFFFFF) else surf,
+        padBottom = if (!isDark) Color(0xCCEDF3F1) else btn,
+        okSurface = if (!isDark) lightFillBot else btn,
         statusBarFill = surf,
-        statusBarBorder = border,
-        divider = border,
+        statusBarBorder = if (!isDark) Color(0xFAFFFFFF) else border,
+        divider = if (!isDark) lightGroove else border,
         textPrimary = text,
         textSecondary = muted,
-        textMuted = muted.copy(alpha = 0.78f),
+        textMuted = if (isMintTheme) MintChevronInk else muted.copy(alpha = 0.78f),
         accent = themeAccent,
         onAccent = if (isDark) Color.Black else Color.White,
-        accentContainer = themeAccent.copy(alpha = if (isDark) 0.20f else 0.14f),
-        shadow = if (isDark) Color(0x99000000) else Color(0x18171923),
-        glass = glassStyle,
+        accentContainer = if (!isDark) lightFillTop else themeAccent.copy(alpha = 0.20f),
+        success = if (isMintTheme) MintStatusDot else base.success,
+        error = if (isMintTheme) MintPowerIcon else base.error,
+        shadow = if (isDark) Color(0x99000000) else Color(0x28132F28),
+        dpadTick = if (!isDark) lightGroove else base.dpadTick,
+        glass = if (!isDark) {
+            LightGlassStyle.copy(
+                backdropBase = if (isMintTheme) Color(0xFFDCE7E4) else bg,
+                borderBottom = lightRimBot,
+                divider = lightGroove,
+                ambientA = themeAccent.copy(alpha = 0.38f),
+                ambientC = lightFillBot,
+                shadowColor = Color(0x28132F28),
+            )
+        } else {
+            glassStyle
+        },
     )
 }

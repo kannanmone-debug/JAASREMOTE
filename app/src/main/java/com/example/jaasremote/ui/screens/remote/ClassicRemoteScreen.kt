@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,8 +62,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.jaasremote.domain.model.BarPlacement
 import com.example.jaasremote.domain.model.BuiltInButtonId
@@ -455,7 +458,7 @@ fun ClassicRemoteScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .widthIn(max = 460.dp)
-                .padding(horizontal = 18.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp, vertical = 6.dp),
         ) {
             val compactHeight = maxHeight < 700.dp
 
@@ -492,132 +495,147 @@ fun ClassicRemoteScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(48.dp)
                                 .onSizeChanged { if (it.height > 0) headerRowHeightPx = it.height },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             val showLightShadow = !colors.isDark && colors.buttonSurface.alpha >= 0.85f
-                            IconButton(
-                                onClick = onOpenSettings,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .then(
-                                        if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
-                                        else Modifier,
-                                    )
-                                    .clip(CircleShape)
-                                    .background(colors.buttonSurface)
-                                    .border(1.dp, colors.buttonBorder, CircleShape)
-                                    .testTag("classic_close_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.cd_close_remote),
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
+                            Text(
+                                text = "JAAS",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (!colors.isDark) Color(0xFF1A2623) else colors.textPrimary,
+                                letterSpacing = (-0.5).sp,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("jaas_wordmark"),
+                            )
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .padding(horizontal = 10.dp)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .then(
-                                        if (showLightShadow) Modifier.shadow(3.dp, RoundedCornerShape(24.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
-                                        else Modifier,
-                                    )
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(colors.buttonSurface)
-                                    .border(1.dp, colors.buttonBorder, RoundedCornerShape(24.dp))
-                                    .combinedClickable(
-                                        onClick = onOpenSwitcher,
-                                        onLongClick = onOpenLayoutEditor,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    .testTag("classic_device_dropdown"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = deviceTitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = stringResource(R.string.cd_select_device),
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                IconButton(
-                                    onClick = onEnterFreeformEdit,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .widthIn(max = 164.dp)
+                                        .defaultMinSize(minHeight = 40.dp)
                                         .then(
-                                            if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                            if (showLightShadow) Modifier.shadow(3.dp, RoundedCornerShape(24.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
                                             else Modifier,
                                         )
-                                        .clip(CircleShape)
+                                        .clip(RoundedCornerShape(24.dp))
                                         .background(colors.buttonSurface)
-                                        .border(1.dp, colors.buttonBorder, CircleShape)
-                                        .testTag("classic_customize_button"),
+                                        .border(1.dp, if (!colors.isDark) Color.White.copy(alpha = 0.92f) else colors.buttonBorder, RoundedCornerShape(24.dp))
+                                        .combinedClickable(
+                                            onClick = onOpenSwitcher,
+                                            onLongClick = onEnterFreeformEdit,
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        .testTag("classic_device_dropdown"),
                                 ) {
+                                    Text(
+                                        text = deviceTitle.uppercase(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Spacer(Modifier.width(3.dp))
                                     Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = "Customize remote layout",
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(20.dp),
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = stringResource(R.string.cd_select_device),
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
 
-                                if (cfg.isVisible(BuiltInButtonId.POWER)) {
-                                    RemoteTouchSurface(
-                                        contentDescription = stringResource(R.string.cd_power),
-                                        vibrationEnabled = vibration,
-                                        supportsLongPress = true,
-                                        onTap = { onCommand(RemoteCommand.POWER, KeyAction.TAP) },
-                                        onLongPressStart = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_START) },
-                                        onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
+                                IconButton(
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("classic_close_button"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(40.dp)
+                                            .then(
+                                                if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                                else Modifier,
+                                            )
                                             .clip(CircleShape)
-                                            .testTag("classic_power_button"),
-                                    ) { pressed ->
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .then(
-                                                    if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
-                                                    else Modifier,
-                                                )
-                                                .clip(CircleShape)
-                                                .background(if (pressed) colors.error.copy(alpha = 0.18f) else colors.buttonSurface)
-                                                .border(
-                                                    1.dp,
-                                                    if (pressed) colors.error.copy(alpha = 0.7f) else colors.buttonBorder,
-                                                    CircleShape,
-                                                ),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PowerSettingsNew,
-                                                contentDescription = null,
-                                                tint = colors.error,
-                                                modifier = Modifier.size(22.dp),
+                                            .background(colors.buttonSurface)
+                                            .border(1.dp, if (!colors.isDark) Color.White.copy(alpha = 0.92f) else colors.buttonBorder, CircleShape),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = stringResource(R.string.cd_close_remote),
+                                            tint = colors.textPrimary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+
+                                if (cfg.isVisible(BuiltInButtonId.POWER)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (!colors.isDark) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(52.dp)
+                                                    .background(
+                                                        Brush.radialGradient(
+                                                            colors = listOf(Color(0x40FF6B6B), Color.Transparent),
+                                                        ),
+                                                        shape = CircleShape,
+                                                    ),
                                             )
                                         }
+                                        RemoteTouchSurface(
+                                            contentDescription = stringResource(R.string.cd_power),
+                                            vibrationEnabled = vibration,
+                                            supportsLongPress = true,
+                                            onTap = { onCommand(RemoteCommand.POWER, KeyAction.TAP) },
+                                            onLongPressStart = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_START) },
+                                            onLongPressEnd = { onCommand(RemoteCommand.POWER, KeyAction.LONG_PRESS_END) },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .testTag("classic_power_button"),
+                                        ) { pressed ->
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .then(
+                                                        if (showLightShadow) Modifier.shadow(3.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                                        else Modifier,
+                                                    )
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        when {
+                                                            !colors.isDark -> Color(0xFFFFE5E5)
+                                                            pressed -> colors.error.copy(alpha = 0.18f)
+                                                            else -> colors.buttonSurface
+                                                        },
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        if (pressed) colors.error.copy(alpha = 0.7f) else if (!colors.isDark) Color.White.copy(alpha = 0.92f) else colors.buttonBorder,
+                                                        CircleShape,
+                                                    ),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PowerSettingsNew,
+                                                    contentDescription = null,
+                                                    tint = if (!colors.isDark) Color(0xFFD93838) else colors.error,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
                                     }
-                                } else {
-                                    Spacer(Modifier.size(48.dp))
                                 }
                             }
                         }
@@ -728,6 +746,9 @@ fun ClassicRemoteScreen(
                                 activeMode = uiState.activeMode,
                                 connectionState = uiState.connectionState,
                                 bluetoothState = uiState.bluetoothState,
+                                vibrationEnabled = vibration,
+                                hapticIntensity = uiState.settings.hapticIntensity,
+                                onMouseMove = onMouseMove,
                                 hasSavedDevice = uiState.selectedDevice != null,
                                 isWifiOnline = uiState.isWifiOnline,
                                 onSplitBarAction = handleSplitBarAction,
@@ -735,6 +756,7 @@ fun ClassicRemoteScreen(
                                 onEditorPanelDockPositionChange = onEditorPanelDockPositionChange,
                                 canvasLayoutMode = canvasLayoutMode,
                                 onCanvasLayoutModeChange = onCanvasLayoutModeChange,
+                                onEnterEditMode = onEnterFreeformEdit,
                             )
                         }
 

@@ -1,6 +1,7 @@
 package com.example.jaasremote.ui.screens.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,10 +49,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -72,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.ProtocolType
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.RemoteModelsAndThemesPicker
@@ -522,6 +526,59 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setVibration,
                     testTag = "toggle_vibration",
                 )
+                if (uiState.settings.vibrationEnabled) {
+                    val view = androidx.compose.ui.platform.LocalView.current
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Strength",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        HapticIntensity.entries.forEach { level ->
+                            val selected = uiState.settings.hapticIntensity == level
+                            Surface(
+                                onClick = {
+                                    viewModel.setHapticIntensity(level)
+                                    com.example.jaasremote.ui.components.performJaasHaptic(
+                                        view = view,
+                                        vibrationEnabled = true,
+                                        type = com.example.jaasremote.ui.components.JaasHapticType.DETENT_TICK,
+                                        intensity = level,
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) colors.accent else colors.buttonBorder,
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .testTag("haptic_intensity_${level.name.lowercase()}"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                ) {
+                                    Text(
+                                        text = level.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) colors.accent else colors.textPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 HorizontalDivider(color = colors.divider)
                 SettingToggleRow(
                     title = stringResource(R.string.settings_keep_screen_on),

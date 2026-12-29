@@ -2,6 +2,7 @@ package com.example.jaasremote.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -91,19 +92,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,7 +128,9 @@ import com.example.jaasremote.domain.model.CanvasLayoutMode
 import com.example.jaasremote.domain.model.EditorPanelDockPosition
 import com.example.jaasremote.domain.model.FreeAlignGuides
 import com.example.jaasremote.domain.model.GridSpacingPreset
+import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.InputCustomButton
+import com.example.jaasremote.domain.model.JoystickMode
 import com.example.jaasremote.domain.model.KeyAction
 import com.example.jaasremote.domain.model.ModeTabBarConfig
 import com.example.jaasremote.domain.model.QuadCornerButton
@@ -144,6 +152,7 @@ import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.UiStyle
+import com.example.jaasremote.domain.model.VolumeControlStyle
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
 import kotlin.math.abs
@@ -381,9 +390,14 @@ fun FreeformRemoteCanvas(
     onEditorPanelDockPositionChange: (EditorPanelDockPosition) -> Unit = {},
     canvasLayoutMode: CanvasLayoutMode = CanvasLayoutMode.GRID,
     onCanvasLayoutModeChange: (CanvasLayoutMode) -> Unit = {},
+    vibrationEnabled: Boolean = true,
+    hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
+    onMouseMove: (Int, Int) -> Unit = { _, _ -> },
+    onEnterEditMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
+    val view = LocalView.current
     val density = LocalDensity.current
     val baseSafeItems = remember(items) { RemoteGridEngine.resolveNonOverlapping(items) }
     val safeItems = remember(baseSafeItems, dPadStyle, quadCornerButtons) {
@@ -401,6 +415,17 @@ fun FreeformRemoteCanvas(
     var pendingAutoFit by remember(isEditMode) { mutableStateOf<PendingAutoFit?>(null) }
     var focusedBarTarget by remember(isEditMode) { mutableStateOf<String?>(null) }
     var activeResizeLabel by remember { mutableStateOf<String?>(null) }
+
+    val editEntryPop = remember { Animatable(1f) }
+    var wasEditMode by remember { mutableStateOf(isEditMode) }
+    LaunchedEffect(isEditMode) {
+        if (isEditMode && !wasEditMode) {
+            editEntryPop.snapTo(1f)
+            editEntryPop.animateTo(1.02f, animationSpec = tween(durationMillis = 100))
+            editEntryPop.animateTo(1f, animationSpec = tween(durationMillis = 140))
+        }
+        wasEditMode = isEditMode
+    }
 
     LaunchedEffect(isEditMode, requestedBarEditNonce, requestedBarEditTarget) {
         if (isEditMode && requestedBarEditNonce > 0 && requestedBarEditTarget != null) {
@@ -669,7 +694,16 @@ fun FreeformRemoteCanvas(
                                 },
                             )
                         } else {
-                            Modifier
+                            // Long-press empty canvas space (~550ms) to enter Edit Mode without
+                            // interfering with hold-to-repeat controls (D-Pad, VOL, CH, Joystick).
+                            Modifier.pointerInput(isEditMode, vibrationEnabled, hapticIntensity) {
+                                detectTapGestures(
+                                    onLongPress = {
+                                        performJaasHaptic(view, vibrationEnabled, JaasHapticType.RIM_BUMP, hapticIntensity)
+                                        onEnterEditMode()
+                                    },
+                                )
+                            }
                         },
                     )
                     .testTag("freeform_remote_canvas"),
@@ -1012,19 +1046,25 @@ fun FreeformRemoteCanvas(
                     val safeSlotHPx = maxOf(slotHPx, gridRenderHPx)
                     val gridBaseYPx = (slotYPx + (safeSlotHPx - gridRenderHPx) / 2f).coerceAtLeast(0f)
 
-                    val freeWDp = (item.freeWidthDp ?: with(density) { gridRenderWPx.toDp().value })
-                        .coerceIn(
-                            if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
-                            else RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
-                            totalWidthDp,
-                        )
-                    val freeHDp = (item.freeHeightDp ?: with(density) { gridRenderHPx.toDp().value })
-                        .coerceIn(
-                            if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
-                            else RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP,
-                            if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP
-                            else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f,
-                        )
+                    val squareLocked = RemoteGridEngine.isSquareLocked(item)
+                    val freeMinW = when {
+                        RemoteGridEngine.isDpadOrPad(item) -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                        item.action == RemoteGridEngine.NAV_TOUCHPAD -> RemoteGridEngine.FREE_MIN_TOUCHPAD_WIDTH_DP
+                        else -> RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
+                    }
+                    val freeMinH = when {
+                        RemoteGridEngine.isDpadOrPad(item) -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                        item.action == RemoteGridEngine.NAV_TOUCHPAD -> RemoteGridEngine.FREE_MIN_TOUCHPAD_HEIGHT_DP
+                        else -> RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
+                    }
+                    val freeMaxH = if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP
+                    else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f
+                    val rawFreeW = (item.freeWidthDp ?: with(density) { gridRenderWPx.toDp().value })
+                        .coerceIn(freeMinW, totalWidthDp)
+                    val rawFreeH = (item.freeHeightDp ?: with(density) { gridRenderHPx.toDp().value })
+                        .coerceIn(freeMinH, freeMaxH)
+                    val freeWDp = if (squareLocked) minOf(rawFreeW, rawFreeH).coerceIn(freeMinW, totalWidthDp) else rawFreeW
+                    val freeHDp = if (squareLocked) freeWDp else rawFreeH
                     val freeXDp = (item.freeXdp ?: with(density) { gridBaseXPx.toDp().value })
                         .coerceIn(0f, (totalWidthDp - freeWDp).coerceAtLeast(0f))
                     val freeYDp = (item.freeYdp ?: with(density) { gridBaseYPx.toDp().value })
@@ -1309,9 +1349,11 @@ fun FreeformRemoteCanvas(
                         Modifier
                     }
 
+                    val dragScale = if (isFreeCanvas && isDragging) 1.03f else 1f
+                    val itemExactShape = resolveTileShape(item, customization)
                     Box(
                         modifier = Modifier
-                            .zIndex(if (isDragging) 10f else if (isSelected) 5f else 0f)
+                            .zIndex(if (isDragging) 12f else if (isSelected) 5f else 0f)
                             .offset {
                                 IntOffset(
                                     x = (baseXPx + liveDx).roundToInt(),
@@ -1323,9 +1365,21 @@ fun FreeformRemoteCanvas(
                                 height = with(density) { renderHPx.toDp() },
                             )
                             .graphicsLayer {
-                                scaleX = livePinchScale
-                                scaleY = livePinchScale
+                                scaleX = livePinchScale * dragScale * editEntryPop.value
+                                scaleY = livePinchScale * dragScale * editEntryPop.value
                             }
+                            .then(
+                                if (isFreeCanvas && isDragging) {
+                                    Modifier.shadow(
+                                        elevation = 12.dp,
+                                        shape = itemExactShape,
+                                        ambientColor = colors.accent.copy(alpha = 0.45f),
+                                        spotColor = Color.Black.copy(alpha = 0.55f),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .then(pinchMod)
                             .then(dragMod)
                             .testTag("canvas_item_${item.id}"),
@@ -1345,6 +1399,9 @@ fun FreeformRemoteCanvas(
                             bluetoothState = bluetoothState,
                             hasSavedDevice = hasSavedDevice,
                             isWifiOnline = isWifiOnline,
+                            vibrationEnabled = vibrationEnabled,
+                            hapticIntensity = hapticIntensity,
+                            onMouseMove = onMouseMove,
                             onTap = {
                                 if (isEditMode) {
                                     selectedCornerSlot = null
@@ -1377,21 +1434,23 @@ fun FreeformRemoteCanvas(
                             val minHDp = if (dpadLike) RemoteGridEngine.MIN_DPAD_HEIGHT_DP else RemoteGridEngine.MIN_BUTTON_HEIGHT_DP
                             val maxHDp = if (dpadLike) RemoteGridEngine.MAX_DPAD_HEIGHT_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP
 
-                            val isSquareCenteredDpad = item.action == RemoteGridEngine.NAV_DPAD &&
-                                (dPadStyle == DPadStyle.CLASSIC_CIRCLE || dPadStyle == DPadStyle.CROSS_PLUS)
+                            val isSquareCenteredDpad = RemoteGridEngine.isSquareLocked(item) &&
+                                dPadStyle != DPadStyle.QUAD_CORNER &&
+                                dPadStyle != DPadStyle.SQUIRCLE_TRACKPAD
                             val frameWPx = if (isSquareCenteredDpad) minOf(renderWPx, renderHPx) else renderWPx
                             val frameHPx = if (isSquareCenteredDpad) minOf(renderWPx, renderHPx) else renderHPx
                             val frameWDp = with(density) { frameWPx.toDp() }
                             val frameHDp = with(density) { frameHPx.toDp() }
                             val minFrameSideDp = minOf(frameWDp, frameHDp)
                             val cornerInsetDp = when {
-                                item.action == RemoteGridEngine.NAV_DPAD && dPadStyle == DPadStyle.CLASSIC_CIRCLE ->
+                                item.action == RemoteGridEngine.NAV_DPAD &&
+                                    (dPadStyle == DPadStyle.CLASSIC_CIRCLE || dPadStyle == DPadStyle.APPLE_TV_RING || dPadStyle == DPadStyle.RETRO_DISC || dPadStyle == DPadStyle.JOYSTICK_PUCK) ->
                                     minFrameSideDp * 0.1464f
                                 item.action == RemoteGridEngine.NAV_DPAD && dPadStyle == DPadStyle.SQUIRCLE_TRACKPAD ->
                                     minFrameSideDp * 0.078f
                                 item.action == RemoteGridEngine.NAV_DPAD && dPadStyle == DPadStyle.QUAD_CORNER ->
                                     (customization.cornerRadiusDp + 4).coerceIn(14, 34).dp * 0.293f
-                                item.action == RemoteGridEngine.NAV_DPAD && dPadStyle == DPadStyle.CROSS_PLUS ->
+                                item.action == RemoteGridEngine.NAV_DPAD && (dPadStyle == DPadStyle.CROSS_PLUS || dPadStyle == DPadStyle.OCTAGON_PRO) ->
                                     0.dp
                                 item.shape == RemoteCanvasShape.CIRCLE ->
                                     minFrameSideDp * 0.1464f
@@ -1474,18 +1533,17 @@ fun FreeformRemoteCanvas(
                                                     accumDx += drag.x
                                                     if (isFreeCanvas) {
                                                         val deltaDp = with(density) { accumDx.toDp().value }
-                                                        val minW = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
-                                                        val maxW = (totalWidthDp - startXDp).coerceAtLeast(minW)
-                                                        val nextW = (startWidthDp + deltaDp).coerceIn(minW, maxW)
-                                                        activeResizeLabel = "${nextW.roundToInt()} × ${startHeightDp.roundToInt()} dp"
-                                                        latestOnItemsChange(
-                                                            RemoteGridEngine.resizeFreeItem(
-                                                                items = latestFreeSeededAll,
-                                                                itemId = item.id,
-                                                                newWidthDp = nextW,
-                                                                canvasWidthDp = totalWidthDp,
-                                                            ),
+                                                        val updated = RemoteGridEngine.resizeFreeItem(
+                                                            items = latestFreeSeededAll,
+                                                            itemId = item.id,
+                                                            newWidthDp = startWidthDp + deltaDp,
+                                                            canvasWidthDp = totalWidthDp,
                                                         )
+                                                        val resized = updated.firstOrNull { it.id == item.id }
+                                                        if (resized != null) {
+                                                            activeResizeLabel = "${(resized.freeWidthDp ?: startWidthDp).roundToInt()} × ${(resized.freeHeightDp ?: startHeightDp).roundToInt()} dp"
+                                                        }
+                                                        latestOnItemsChange(updated)
                                                     } else {
                                                         val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
                                                         val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
@@ -1551,18 +1609,17 @@ fun FreeformRemoteCanvas(
                                                     accumDy += drag.y
                                                     val deltaDp = with(density) { accumDy.toDp().value }
                                                     if (isFreeCanvas) {
-                                                        val minFreeH = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
-                                                        val maxFreeH = if (dpadLike) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f
-                                                        val clampedH = (startHDp + deltaDp).coerceIn(minFreeH, maxFreeH)
-                                                        activeResizeLabel = "${startWDp.roundToInt()} × ${clampedH.roundToInt()} dp"
-                                                        latestOnItemsChange(
-                                                            RemoteGridEngine.resizeFreeItem(
-                                                                items = latestFreeSeededAll,
-                                                                itemId = item.id,
-                                                                newHeightDp = clampedH,
-                                                                canvasWidthDp = totalWidthDp,
-                                                            ),
+                                                        val updated = RemoteGridEngine.resizeFreeItem(
+                                                            items = latestFreeSeededAll,
+                                                            itemId = item.id,
+                                                            newHeightDp = startHDp + deltaDp,
+                                                            canvasWidthDp = totalWidthDp,
                                                         )
+                                                        val resized = updated.firstOrNull { it.id == item.id }
+                                                        if (resized != null) {
+                                                            activeResizeLabel = "${(resized.freeWidthDp ?: startWDp).roundToInt()} × ${(resized.freeHeightDp ?: startHDp).roundToInt()} dp"
+                                                        }
+                                                        latestOnItemsChange(updated)
                                                     } else {
                                                         val nextHDp = ((startHDp + deltaDp) / 2f).roundToInt() * 2f
                                                         val clampedH = nextHDp.coerceIn(minHDp, maxHDp)
@@ -1631,22 +1688,18 @@ fun FreeformRemoteCanvas(
                                                     val deltaDp = with(density) { accumDy.toDp().value }
                                                     if (isFreeCanvas) {
                                                         val deltaWDp = with(density) { accumDx.toDp().value }
-                                                        val minW = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
-                                                        val minFreeH = if (dpadLike) RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP else RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
-                                                        val maxW = (totalWidthDp - startXDp).coerceAtLeast(minW)
-                                                        val maxFreeH = if (dpadLike) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f
-                                                        val nextW = (startWidthDp + deltaWDp).coerceIn(minW, maxW)
-                                                        val nextH = (startHDp + deltaDp).coerceIn(minFreeH, maxFreeH)
-                                                        activeResizeLabel = "${nextW.roundToInt()} × ${nextH.roundToInt()} dp"
-                                                        latestOnItemsChange(
-                                                            RemoteGridEngine.resizeFreeItem(
-                                                                items = latestFreeSeededAll,
-                                                                itemId = item.id,
-                                                                newWidthDp = nextW,
-                                                                newHeightDp = nextH,
-                                                                canvasWidthDp = totalWidthDp,
-                                                            ),
+                                                        val updated = RemoteGridEngine.resizeFreeItem(
+                                                            items = latestFreeSeededAll,
+                                                            itemId = item.id,
+                                                            newWidthDp = startWidthDp + deltaWDp,
+                                                            newHeightDp = startHDp + deltaDp,
+                                                            canvasWidthDp = totalWidthDp,
                                                         )
+                                                        val resized = updated.firstOrNull { it.id == item.id }
+                                                        if (resized != null) {
+                                                            activeResizeLabel = "${(resized.freeWidthDp ?: startWidthDp).roundToInt()} × ${(resized.freeHeightDp ?: startHDp).roundToInt()} dp"
+                                                        }
+                                                        latestOnItemsChange(updated)
                                                     } else {
                                                         val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
                                                         val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
@@ -1697,7 +1750,7 @@ fun FreeformRemoteCanvas(
                 CustomButtonsStrip(
                     buttons = customButtons,
                     surfaceStyle = effectiveSurfaceStyle,
-                    vibrationEnabled = true,
+                    vibrationEnabled = vibrationEnabled,
                     showLabels = customization.showLabels,
                     iconSizeScale = customization.iconSizeScale,
                     cornerRadiusDp = customization.cornerRadiusDp,
@@ -2571,21 +2624,112 @@ fun FreeformRemoteCanvas(
                                         }
                                     }
 
-                                    // Appearance & Label mode row
+                                    // Contextual Volume Control Style picker (5 interactive styles)
+                                    if (RemoteGridEngine.isVolumeOrChannelControl(selectedItem)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            VolumeControlStyle.entries.forEach { vStyle ->
+                                                CompactOptionChip(
+                                                    label = vStyle.displayName,
+                                                    selected = selectedItem.volumeStyle == vStyle,
+                                                    accent = themeAccent,
+                                                    onClick = {
+                                                        val updated = safeItems.map { item ->
+                                                            if (item.id != selectedItem.id) item
+                                                            else if (vStyle == VolumeControlStyle.GEAR_DIAL) {
+                                                                val side = minOf(item.freeWidthDp ?: 112f, item.freeHeightDp ?: 112f).coerceAtLeast(88f)
+                                                                item.copy(
+                                                                    volumeStyle = vStyle,
+                                                                    shape = RemoteCanvasShape.CIRCLE,
+                                                                    freeWidthDp = if (item.freeWidthDp != null) side else null,
+                                                                    freeHeightDp = if (item.freeHeightDp != null) side else null,
+                                                                )
+                                                            } else {
+                                                                item.copy(volumeStyle = vStyle)
+                                                            }
+                                                        }
+                                                        onItemsChange(updated)
+                                                    },
+                                                    modifier = Modifier.testTag("volume_style_chip_${vStyle.name.lowercase()}"),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Contextual Virtual Joystick Mode toggle (D-Pad | Mouse)
+                                    if (RemoteGridEngine.isJoystick(selectedItem)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            JoystickMode.entries.forEach { jMode ->
+                                                CompactOptionChip(
+                                                    label = jMode.displayName,
+                                                    selected = selectedItem.joystickMode == jMode,
+                                                    accent = themeAccent,
+                                                    onClick = {
+                                                        onItemsChange(
+                                                            safeItems.map {
+                                                                if (it.id == selectedItem.id) it.copy(joystickMode = jMode) else it
+                                                            },
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("joystick_mode_chip_${jMode.name.lowercase()}"),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // 10 Visual Surface Appearances + "Apply to All" chip
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RemoteCanvasAppearance.entries.forEach { look ->
+                                            SurfaceStyleSwatchChip(
+                                                appearance = look,
+                                                selected = selectedItem.appearance == look,
+                                                accent = themeAccent,
+                                                customization = customization,
+                                                uiStyle = uiStyle,
+                                                onClick = {
+                                                    onItemsChange(
+                                                        safeItems.map {
+                                                            if (it.id == selectedItem.id) it.copy(appearance = look) else it
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        CompactOptionChip(
+                                            label = "Apply to All",
+                                            selected = false,
+                                            accent = themeAccent,
+                                            onClick = {
+                                                onItemsChange(safeItems.map { it.copy(appearance = selectedItem.appearance) })
+                                            },
+                                            modifier = Modifier.testTag("apply_appearance_all_button"),
+                                        )
+                                    }
+
+                                    // Label mode row
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        RemoteCanvasAppearance.entries.forEach { look ->
-                                            CompactOptionChip(
-                                                label = look.label,
-                                                selected = selectedItem.appearance == look,
-                                                accent = themeAccent,
-                                                onClick = { onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(appearance = look) else it }) },
-                                            )
-                                        }
                                         RemoteCanvasLabelMode.entries.forEach { lm ->
                                             CompactOptionChip(
                                                 label = lm.label,
@@ -2972,6 +3116,9 @@ private fun GridControlTile(
     bluetoothState: BluetoothHidState = BluetoothHidState(),
     hasSavedDevice: Boolean = false,
     isWifiOnline: Boolean = true,
+    vibrationEnabled: Boolean = true,
+    hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
+    onMouseMove: (Int, Int) -> Unit = { _, _ -> },
     onTap: () -> Unit,
     onCornerTap: (QuadCornerButton) -> Unit,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
@@ -3020,29 +3167,21 @@ private fun GridControlTile(
     }
     val borderWidth = if (isSelected) 2.dp else if (isSplitActive) 1.5.dp else 1.dp
 
+    val isLightFrostedBrandApp = !colors.isDark && useLiquidGlass && item.action.startsWith("APP:")
+
     @Composable
-    fun Modifier.tileSurfaceModifier(targetShape: Shape): Modifier = if (useLiquidGlass) {
-        iosLiquidGlassSurface(
-            shape = targetShape,
-            transparency = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.92f),
-            glassBlurDp = customization.glassBlurDp,
-            glowIntensity = customization.glowIntensity,
-            tintOverride = when {
-                item.accentColorHex != null -> parseAccentColor(item.accentColorHex).copy(alpha = if (colors.isDark) 0.20f else 0.16f)
-                isSplitActive -> themeAccent.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
-                else -> null
-            },
-            borderOverride = if (isSelected) colors.accent else if (isSplitActive) themeAccent else null,
-            accentColor = themeAccent,
-            borderWidth = borderWidth,
-        )
-    } else {
-        this
-            .alpha(item.opacity)
-            .clip(targetShape)
-            .background(bgColor)
-            .border(borderWidth, borderColor, targetShape)
-    }
+    fun Modifier.tileSurfaceModifier(targetShape: Shape): Modifier = remoteAppearanceSurface(
+        appearance = item.appearance,
+        shape = targetShape,
+        uiStyle = uiStyle,
+        customization = customization,
+        opacity = item.opacity,
+        accentColor = if (isLightFrostedBrandApp) colors.accent else themeAccent,
+        tintOverride = if (isLightFrostedBrandApp) null else item.accentColorHex?.let { parseAccentColor(it) },
+        isSelected = isSelected,
+        isActive = isSplitActive,
+        borderWidth = borderWidth,
+    )
 
     when (item.action) {
         RemoteGridEngine.NAV_DPAD -> {
@@ -3052,16 +3191,39 @@ private fun GridControlTile(
                 quadCornerButtons = quadCornerButtons,
                 selectedCornerSlot = selectedCornerSlot,
                 customization = customization,
+                uiStyle = uiStyle,
                 useLiquidGlass = useLiquidGlass,
                 bgColor = bgColor,
                 borderColor = borderColor,
                 borderWidth = borderWidth,
                 themeText = themeText,
                 themeAccent = themeAccent,
+                isSelected = isSelected,
                 isEditMode = isEditMode,
+                vibrationEnabled = vibrationEnabled,
+                hapticIntensity = hapticIntensity,
+                onMouseMove = onMouseMove,
                 onTap = onTap,
                 onCornerTap = onCornerTap,
                 onCommand = onCommand,
+            )
+        }
+
+        RemoteGridEngine.NAV_JOYSTICK -> {
+            VirtualJoystickWidget(
+                mode = item.joystickMode,
+                appearance = item.appearance,
+                uiStyle = uiStyle,
+                customization = customization,
+                themeAccent = themeAccent,
+                themeText = themeText,
+                isSelected = isSelected,
+                isEditMode = isEditMode,
+                vibrationEnabled = vibrationEnabled,
+                hapticIntensity = hapticIntensity,
+                onSelectInEdit = onTap,
+                onCommand = onCommand,
+                onMouseMove = onMouseMove,
             )
         }
 
@@ -3135,78 +3297,29 @@ private fun GridControlTile(
         RemoteGridEngine.NAV_CH_ROCKER,
         RemoteGridEngine.NAV_CH_ROCKER_VERT -> {
             val isVol = item.action == RemoteGridEngine.NAV_VOL_ROCKER || item.action == RemoteGridEngine.NAV_VOL_ROCKER_VERT
-            val downCmd = if (isVol) RemoteCommand.VOLUME_DOWN else RemoteCommand.DOWN
-            val upCmd = if (isVol) RemoteCommand.VOLUME_UP else RemoteCommand.UP
             val baseVertical = item.action == RemoteGridEngine.NAV_VOL_ROCKER_VERT ||
                 item.action == RemoteGridEngine.NAV_CH_ROCKER_VERT ||
                 item.orientation == RemoteButtonOrientation.VERTICAL
             val effectiveVertical = if (item.rotationDeg == 90 || item.rotationDeg == 270) !baseVertical else baseVertical
             val reverseEnds = item.rotationDeg == 180 || item.rotationDeg == 270
 
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .tileSurfaceModifier(shape),
-            ) {
-                val iconDp = (RemoteGridEngine.computeProportionalIconDp(maxWidth.value, maxHeight.value, item.overallScale) *
-                    customization.iconSizeScale).coerceIn(14f, 44f).dp
-                val fontSp = RemoteGridEngine.computeProportionalFontSp(maxWidth.value, maxHeight.value, item.overallScale).sp
-                val labelText = if (isVol) "VOL" else "CH"
-
-                if (effectiveVertical) {
-                    val topIsUp = !reverseEnds
-                    val topCmd = if (topIsUp) upCmd else downCmd
-                    val bottomCmd = if (topIsUp) downCmd else upCmd
-                    val topIcon = if (topIsUp) Icons.Rounded.Add else Icons.Rounded.Remove
-                    val bottomIcon = if (topIsUp) Icons.Rounded.Remove else Icons.Rounded.Add
-                    val topDesc = if (topIsUp) (if (isVol) "Volume up" else "Channel up") else (if (isVol) "Volume down" else "Channel down")
-                    val bottomDesc = if (topIsUp) (if (isVol) "Volume down" else "Channel down") else (if (isVol) "Volume up" else "Channel up")
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f).fillMaxWidth().clickable { if (isEditMode) onTap() else onCommand(topCmd, KeyAction.TAP) },
-                        ) {
-                            Icon(topIcon, contentDescription = topDesc, tint = themeText, modifier = Modifier.size(iconDp))
-                        }
-                        Text(labelText, style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSp), color = themeText.copy(alpha = 0.65f))
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f).fillMaxWidth().clickable { if (isEditMode) onTap() else onCommand(bottomCmd, KeyAction.TAP) },
-                        ) {
-                            Icon(bottomIcon, contentDescription = bottomDesc, tint = themeText, modifier = Modifier.size(iconDp))
-                        }
-                    }
-                } else {
-                    val leftIsDown = !reverseEnds
-                    val leftCmd = if (leftIsDown) downCmd else upCmd
-                    val rightCmd = if (leftIsDown) upCmd else downCmd
-                    val leftIcon = if (leftIsDown) Icons.Rounded.Remove else Icons.Rounded.Add
-                    val rightIcon = if (leftIsDown) Icons.Rounded.Add else Icons.Rounded.Remove
-                    val leftDesc = if (leftIsDown) (if (isVol) "Volume down" else "Channel down") else (if (isVol) "Volume up" else "Channel up")
-                    val rightDesc = if (leftIsDown) (if (isVol) "Volume up" else "Channel up") else (if (isVol) "Volume down" else "Channel down")
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f).fillMaxSize().clickable { if (isEditMode) onTap() else onCommand(leftCmd, KeyAction.TAP) },
-                        ) {
-                            Icon(leftIcon, contentDescription = leftDesc, tint = themeText, modifier = Modifier.size(iconDp))
-                        }
-                        Text(labelText, style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSp), color = themeText.copy(alpha = 0.65f))
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f).fillMaxSize().clickable { if (isEditMode) onTap() else onCommand(rightCmd, KeyAction.TAP) },
-                        ) {
-                            Icon(rightIcon, contentDescription = rightDesc, tint = themeText, modifier = Modifier.size(iconDp))
-                        }
-                    }
-                }
-            }
+            InteractiveVolumeControl(
+                item = item,
+                isVol = isVol,
+                isVertical = effectiveVertical,
+                reverseEnds = reverseEnds,
+                shape = shape,
+                uiStyle = uiStyle,
+                customization = customization,
+                themeAccent = themeAccent,
+                themeText = themeText,
+                isSelected = isSelected,
+                isEditMode = isEditMode,
+                vibrationEnabled = vibrationEnabled,
+                hapticIntensity = hapticIntensity,
+                onSelectInEdit = onTap,
+                onCommand = onCommand,
+            )
         }
 
         else -> {
@@ -3448,13 +3561,18 @@ private fun DPadClusterTile(
     quadCornerButtons: List<QuadCornerButton>,
     selectedCornerSlot: QuadCornerSlot?,
     customization: RemoteCustomizationConfig,
+    uiStyle: UiStyle,
     useLiquidGlass: Boolean,
     bgColor: Color,
     borderColor: Color,
     borderWidth: androidx.compose.ui.unit.Dp,
     themeText: Color,
     themeAccent: Color,
+    isSelected: Boolean,
     isEditMode: Boolean,
+    vibrationEnabled: Boolean,
+    hapticIntensity: HapticIntensity,
+    onMouseMove: (Int, Int) -> Unit,
     onTap: () -> Unit,
     onCornerTap: (QuadCornerButton) -> Unit,
     onCommand: (RemoteCommand, KeyAction) -> Unit,
@@ -3464,22 +3582,16 @@ private fun DPadClusterTile(
     val themeSurface = colors.surface
 
     @Composable
-    fun Modifier.dpadBodyModifier(targetShape: Shape): Modifier = if (useLiquidGlass) {
-        iosLiquidGlassSurface(
-            shape = targetShape,
-            transparency = (customization.buttonTransparency * item.opacity).coerceIn(0.15f, 0.92f),
-            glassBlurDp = customization.glassBlurDp,
-            glowIntensity = customization.glowIntensity,
-            borderOverride = if (borderColor == colors.accent) colors.accent else null,
-            accentColor = themeAccent,
-            borderWidth = borderWidth,
-        )
-    } else {
-        this
-            .clip(targetShape)
-            .background(bgColor)
-            .border(borderWidth, borderColor, targetShape)
-    }
+    fun Modifier.dpadBodyModifier(targetShape: Shape): Modifier = remoteAppearanceSurface(
+        appearance = item.appearance,
+        shape = targetShape,
+        uiStyle = uiStyle,
+        customization = customization,
+        opacity = item.opacity,
+        accentColor = themeAccent,
+        isSelected = isSelected || borderColor == colors.accent,
+        borderWidth = borderWidth,
+    )
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
@@ -3502,11 +3614,13 @@ private fun DPadClusterTile(
                         .then(if (isEditMode) Modifier.clickable(onClick = onTap) else Modifier),
                 ) {
                     CircularDPadCore(
-                        okSize = (minSide * 0.36f).coerceIn(48.dp, 86.dp),
+                        okSize = (minSide * 0.36f).coerceIn(48.dp, 90.dp),
                         scaleFactor = scaleFactor,
                         themeText = themeText,
                         themeAccent = themeAccent,
                         isEditMode = isEditMode,
+                        vibrationEnabled = vibrationEnabled,
+                        hapticIntensity = hapticIntensity,
                         onSelectTile = onTap,
                         onCommand = onCommand,
                     )
@@ -3554,12 +3668,14 @@ private fun DPadClusterTile(
                             .dpadBodyModifier(CircleShape),
                     ) {
                         CircularDPadCore(
-                            okSize = if (isCompactDpad) 38.dp else (innerCircleSize * 0.36f).coerceIn(48.dp, 80.dp),
+                            okSize = if (isCompactDpad) 38.dp else (innerCircleSize * 0.36f).coerceIn(48.dp, 84.dp),
                             scaleFactor = scaleFactor,
                             compact = isCompactDpad,
                             themeText = themeText,
                             themeAccent = themeAccent,
                             isEditMode = isEditMode,
+                            vibrationEnabled = vibrationEnabled,
+                            hapticIntensity = hapticIntensity,
                             onSelectTile = onTap,
                             onCommand = onCommand,
                         )
@@ -3665,6 +3781,8 @@ private fun DPadClusterTile(
                         themeText = themeText.copy(alpha = 0.78f),
                         themeAccent = themeAccent,
                         isEditMode = isEditMode,
+                        vibrationEnabled = vibrationEnabled,
+                        hapticIntensity = hapticIntensity,
                         onSelectTile = onTap,
                         onCommand = onCommand,
                     )
@@ -3697,10 +3815,37 @@ private fun DPadClusterTile(
                         themeText = themeText,
                         themeAccent = themeAccent,
                         isEditMode = isEditMode,
+                        vibrationEnabled = vibrationEnabled,
+                        hapticIntensity = hapticIntensity,
                         onSelectTile = onTap,
                         onCommand = onCommand,
                     )
                 }
+            }
+
+            DPadStyle.APPLE_TV_RING,
+            DPadStyle.OCTAGON_PRO,
+            DPadStyle.FLOATING_ARROWS,
+            DPadStyle.SPLIT_PILLS,
+            DPadStyle.JOYSTICK_PUCK,
+            DPadStyle.RETRO_DISC -> {
+                ExtendedDPadGeometry(
+                    style = dPadStyle,
+                    item = item,
+                    uiStyle = uiStyle,
+                    customization = customization,
+                    minSide = minSide,
+                    scaleFactor = scaleFactor,
+                    themeText = themeText,
+                    themeAccent = themeAccent,
+                    isSelected = isSelected,
+                    isEditMode = isEditMode,
+                    vibrationEnabled = vibrationEnabled,
+                    hapticIntensity = hapticIntensity,
+                    onSelectTile = onTap,
+                    onCommand = onCommand,
+                    onMouseMove = onMouseMove,
+                )
             }
         }
     }
@@ -3716,12 +3861,42 @@ private fun CircularDPadCore(
     onCommand: (RemoteCommand, KeyAction) -> Unit,
     compact: Boolean = false,
     scaleFactor: Float = 1f,
+    vibrationEnabled: Boolean = true,
+    hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
 ) {
+    val view = LocalView.current
+    val colors = JaasTheme.colors
+    val isLightGlass = !colors.isDark
     val arrowBoxSize = if (compact) 30.dp else (42f * scaleFactor).coerceIn(34f, 56f).dp
     val arrowIconSize = if (compact) 20.dp else (24f * scaleFactor).coerceIn(18f, 36f).dp
     val arrowPadding = if (compact) 2.dp else 4.dp
     val okFontSp = (if (compact) 11f else (14f * scaleFactor).coerceIn(11f, 20f)).sp
+    val chevronTint = if (isLightGlass) colors.textSecondary else themeText
+    fun fireArrow(cmd: RemoteCommand) {
+        if (isEditMode) onSelectTile()
+        else {
+            performJaasHaptic(view, vibrationEnabled, JaasHapticType.TAP, hapticIntensity)
+            onCommand(cmd, KeyAction.TAP)
+        }
+    }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // Recessed inner groove ring on Light 3D frosted D-Pad (accent-tinted via theme)
+        if (isLightGlass) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val grooveRadius = size.minDimension * 0.30f
+                val strokePx = 1.25.dp.toPx()
+                drawCircle(
+                    color = colors.dpadTick.copy(alpha = 0.85f),
+                    radius = grooveRadius,
+                    style = Stroke(width = strokePx),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.82f),
+                    radius = grooveRadius + strokePx,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -3730,10 +3905,10 @@ private fun CircularDPadCore(
                 .minimumInteractiveComponentSize()
                 .size(arrowBoxSize)
                 .clip(CircleShape)
-                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.UP, KeyAction.TAP) }
+                .clickable { fireArrow(RemoteCommand.UP) }
                 .testTag("dpad_arrow_up"),
         ) {
-            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Up", tint = themeText, modifier = Modifier.size(arrowIconSize))
+            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Up", tint = chevronTint, modifier = Modifier.size(arrowIconSize))
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -3743,10 +3918,10 @@ private fun CircularDPadCore(
                 .minimumInteractiveComponentSize()
                 .size(arrowBoxSize)
                 .clip(CircleShape)
-                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.DOWN, KeyAction.TAP) }
+                .clickable { fireArrow(RemoteCommand.DOWN) }
                 .testTag("dpad_arrow_down"),
         ) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Down", tint = themeText, modifier = Modifier.size(arrowIconSize))
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Down", tint = chevronTint, modifier = Modifier.size(arrowIconSize))
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -3756,10 +3931,10 @@ private fun CircularDPadCore(
                 .minimumInteractiveComponentSize()
                 .size(arrowBoxSize)
                 .clip(CircleShape)
-                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.LEFT, KeyAction.TAP) }
+                .clickable { fireArrow(RemoteCommand.LEFT) }
                 .testTag("dpad_arrow_left"),
         ) {
-            Icon(Icons.Rounded.KeyboardArrowLeft, contentDescription = "Left", tint = themeText, modifier = Modifier.size(arrowIconSize))
+            Icon(Icons.Rounded.KeyboardArrowLeft, contentDescription = "Left", tint = chevronTint, modifier = Modifier.size(arrowIconSize))
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -3769,27 +3944,71 @@ private fun CircularDPadCore(
                 .minimumInteractiveComponentSize()
                 .size(arrowBoxSize)
                 .clip(CircleShape)
-                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.RIGHT, KeyAction.TAP) }
+                .clickable { fireArrow(RemoteCommand.RIGHT) }
                 .testTag("dpad_arrow_right"),
         ) {
-            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = "Right", tint = themeText, modifier = Modifier.size(arrowIconSize))
+            Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = "Right", tint = chevronTint, modifier = Modifier.size(arrowIconSize))
         }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .size(okSize)
-                .clip(CircleShape)
-                .background(themeAccent.copy(alpha = 0.24f))
-                .border(1.2.dp, themeAccent.copy(alpha = 0.72f), CircleShape)
-                .clickable { if (isEditMode) onSelectTile() else onCommand(RemoteCommand.OK, KeyAction.TAP) }
+                .then(
+                    if (isLightGlass) {
+                        Modifier
+                            .shadow(7.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(colors.buttonElevated, colors.okSurface),
+                                    center = Offset.Unspecified,
+                                ),
+                            )
+                            .border(
+                                1.25.dp,
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.96f),
+                                        colors.buttonBorder.copy(alpha = 0.85f),
+                                    ),
+                                ),
+                                CircleShape,
+                            )
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(themeAccent.copy(alpha = 0.24f))
+                            .border(1.2.dp, themeAccent.copy(alpha = 0.72f), CircleShape)
+                    },
+                )
+                .clickable {
+                    if (isEditMode) onSelectTile()
+                    else {
+                        performJaasHaptic(view, vibrationEnabled, JaasHapticType.CONFIRM, hapticIntensity)
+                        onCommand(RemoteCommand.OK, KeyAction.TAP)
+                    }
+                }
                 .testTag("dpad_center_ok"),
         ) {
+            if (isLightGlass) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.84f),
+                        startAngle = 210f,
+                        sweepAngle = 120f,
+                        useCenter = false,
+                        topLeft = Offset(size.width * 0.14f, size.height * 0.10f),
+                        size = Size(size.width * 0.72f, size.height * 0.42f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
             Text(
                 text = "OK",
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = okFontSp),
                 fontWeight = FontWeight.Bold,
-                color = themeText,
+                color = if (isLightGlass) colors.accent else themeText,
                 maxLines = 1,
             )
         }

@@ -34,8 +34,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.jaasremote.domain.model.HapticIntensity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** Tactile feedback vocabulary inspired by crisp Taptic Engine detents. */
+enum class JaasHapticType {
+    TAP,
+    DETENT_TICK,
+    SWITCH_ON,
+    SWITCH_OFF,
+    CONFIRM,
+    RIM_BUMP,
+    HOLD,
+}
 
 /**
  * Tactile low-latency remote button wrapper:
@@ -156,13 +168,75 @@ fun RemoteTouchSurface(
 }
 
 fun performSafeHaptic(view: View, enabled: Boolean, strong: Boolean) {
-    if (!enabled) return
-    val constant = when {
-        strong -> HapticFeedbackConstants.LONG_PRESS
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 -> HapticFeedbackConstants.KEYBOARD_TAP
-        else -> HapticFeedbackConstants.VIRTUAL_KEY
+    performJaasHaptic(
+        view = view,
+        vibrationEnabled = enabled,
+        type = if (strong) JaasHapticType.HOLD else JaasHapticType.TAP,
+        intensity = HapticIntensity.MEDIUM,
+    )
+}
+
+/**
+ * Triggers platform-native, crisp tactile feedback mapped to [type] and scaled conservatively
+ * by the user's [intensity] preference (`Light | Medium | Strong`). Always wrapped in `runCatching`.
+ */
+fun performJaasHaptic(
+    view: View,
+    vibrationEnabled: Boolean,
+    type: JaasHapticType,
+    intensity: HapticIntensity = HapticIntensity.MEDIUM,
+) {
+    if (!vibrationEnabled) return
+    val constant = resolveHapticConstant(type, intensity)
+    runCatching {
+        view.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)
     }
-    view.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)
+}
+
+private fun resolveHapticConstant(type: JaasHapticType, intensity: HapticIntensity): Int {
+    val sdk = Build.VERSION.SDK_INT
+    return when (type) {
+        JaasHapticType.TAP -> when {
+            intensity == HapticIntensity.LIGHT -> HapticFeedbackConstants.CLOCK_TICK
+            intensity == HapticIntensity.STRONG && sdk >= Build.VERSION_CODES.R -> HapticFeedbackConstants.CONFIRM
+            sdk >= Build.VERSION_CODES.O_MR1 -> HapticFeedbackConstants.KEYBOARD_TAP
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
+        }
+
+        JaasHapticType.DETENT_TICK -> when {
+            intensity == HapticIntensity.STRONG && sdk >= 34 -> HapticFeedbackConstants.SEGMENT_TICK
+            sdk >= 34 -> HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+            else -> HapticFeedbackConstants.CLOCK_TICK
+        }
+
+        JaasHapticType.SWITCH_ON -> when {
+            sdk >= 34 -> HapticFeedbackConstants.TOGGLE_ON
+            sdk >= Build.VERSION_CODES.O_MR1 -> HapticFeedbackConstants.KEYBOARD_TAP
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
+        }
+
+        JaasHapticType.SWITCH_OFF -> when {
+            sdk >= 34 -> HapticFeedbackConstants.TOGGLE_OFF
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
+        }
+
+        JaasHapticType.CONFIRM -> when {
+            intensity == HapticIntensity.LIGHT && sdk >= Build.VERSION_CODES.O_MR1 -> HapticFeedbackConstants.KEYBOARD_TAP
+            sdk >= Build.VERSION_CODES.R -> HapticFeedbackConstants.CONFIRM
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
+        }
+
+        JaasHapticType.RIM_BUMP -> when {
+            intensity == HapticIntensity.LIGHT && sdk >= Build.VERSION_CODES.R -> HapticFeedbackConstants.CONFIRM
+            sdk >= Build.VERSION_CODES.R -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+            else -> HapticFeedbackConstants.LONG_PRESS
+        }
+
+        JaasHapticType.HOLD -> when {
+            intensity == HapticIntensity.LIGHT && sdk >= Build.VERSION_CODES.R -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+            else -> HapticFeedbackConstants.LONG_PRESS
+        }
+    }
 }
 
 private const val TAP_DEBOUNCE_MS = 75L

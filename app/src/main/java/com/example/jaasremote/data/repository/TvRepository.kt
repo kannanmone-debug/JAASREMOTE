@@ -188,6 +188,8 @@ class TvRepository @Inject constructor(
     suspend fun setAutoConnect(enabled: Boolean) = preferencesStore.setAutoConnect(enabled)
     suspend fun setAutoReconnect(enabled: Boolean) = preferencesStore.setAutoReconnect(enabled)
     suspend fun setVibrationEnabled(enabled: Boolean) = preferencesStore.setVibrationEnabled(enabled)
+    suspend fun setHapticIntensity(intensity: com.example.jaasremote.domain.model.HapticIntensity) =
+        preferencesStore.setHapticIntensity(intensity)
     suspend fun setKeepScreenOn(enabled: Boolean) = preferencesStore.setKeepScreenOn(enabled)
     suspend fun setTouchpadSensitivity(sensitivity: Float) = preferencesStore.setTouchpadSensitivity(sensitivity)
     suspend fun setShowFavoriteAppsStrip(enabled: Boolean) = preferencesStore.setShowFavoriteAppsStrip(enabled)

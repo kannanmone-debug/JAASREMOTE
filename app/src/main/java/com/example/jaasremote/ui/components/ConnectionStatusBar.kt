@@ -47,10 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -59,10 +61,23 @@ import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.RemoteCanvasAppearance
+import com.example.jaasremote.domain.model.RemoteCustomizationConfig
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TransportBarSize
+import com.example.jaasremote.domain.model.UiStyle
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.MintAccentFillBottom
+import com.example.ui.theme.MintAccentFillTop
+import com.example.ui.theme.MintActiveInk
+import com.example.ui.theme.MintGlassFillBottom
+import com.example.ui.theme.MintGlassFillTop
+import com.example.ui.theme.MintRimBottom
+import com.example.ui.theme.MintRimTop
+import com.example.ui.theme.MintSecondaryInk
+import com.example.ui.theme.MintShadow
+import com.example.ui.theme.MintStatusDot
+import com.example.ui.theme.MintStatusText
 
 /**
  * Non-blocking connection status pill displayed cleanly below the remote top bar.
@@ -597,6 +612,141 @@ fun CompactRemoteStatusBar(
         return
     }
 
+    if (!colors.isDark && config.appearance != RemoteCanvasAppearance.OUTLINE && config.appearance != RemoteCanvasAppearance.MINIMAL) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = 38.dp)
+                .then(
+                    if (isEditMode && onEditTap != null) {
+                        Modifier
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) colors.accent else colors.accent.copy(alpha = 0.35f),
+                                shape = shape,
+                            )
+                            .clickable { onEditTap() }
+                    } else {
+                        Modifier
+                    },
+                )
+                .testTag("connection_status_bar"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.testTag("transport_selector_bar"),
+            ) {
+                listOf(
+                    RemoteTransport.BLUETOOTH to "BT",
+                    RemoteTransport.WIFI to "Wi-Fi",
+                ).forEach { (transport, labelText) ->
+                    val selected = transport == activeTransport
+                    val icon = if (transport == RemoteTransport.WIFI) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
+                            .shadow(
+                                elevation = if (selected) 5.dp else 4.dp,
+                                shape = CircleShape,
+                                ambientColor = colors.shadow,
+                                spotColor = colors.shadow,
+                            )
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) {
+                                    Brush.verticalGradient(listOf(colors.buttonElevated, colors.okSurface))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFEDF3F1).copy(alpha = 0.80f)))
+                                },
+                            )
+                            .border(
+                                width = 1.25.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(Color.White.copy(alpha = 0.96f), colors.buttonBorder),
+                                ),
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                if (isEditMode && onEditTap != null) {
+                                    onEditTap()
+                                } else if (!selected) {
+                                    performSafeHaptic(view, vibrationEnabled, strong = false)
+                                    onSelectTransport(transport)
+                                }
+                            }
+                            .testTag("transport_tab_${transport.name.lowercase()}"),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = labelText,
+                            tint = if (selected) colors.accent else colors.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            if (config.showLatencyBadge) {
+                val pillLive = if (isBluetooth) btLive else wifiLive
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 34.dp)
+                        .shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFEDF3F1).copy(alpha = 0.80f))))
+                        .border(
+                            1.25.dp,
+                            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.96f), colors.buttonBorder)),
+                            RoundedCornerShape(18.dp),
+                        )
+                        .clickable {
+                            if (isEditMode && onEditTap != null) onEditTap() else actionClick()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag(
+                            when {
+                                isBluetooth -> "status_bluetooth_action_button"
+                                !hasSavedDevice -> "status_setup_button"
+                                connectionState is ConnectionState.PairingRequired -> "status_enter_code_button"
+                                else -> "status_retry_button"
+                            },
+                        ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .alpha(if (pulsing) pulseAlpha else 1f)
+                            .clip(CircleShape)
+                            .background(if (pillLive) MintStatusDot else activeDotColor),
+                    )
+                    if (!isCompactDots) {
+                        Text(
+                            text = if (isBluetooth && btLive) "BT" else actionLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                pillLive -> MintStatusText
+                                connectionState is ConnectionState.PairingRequired -> colors.warning
+                                else -> colors.textSecondary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val barContainerMod = modifier
         .fillMaxWidth()
         .then(
@@ -788,6 +938,27 @@ fun CompactRemoteStatusBar(
                 modifier = barContainerMod.then(
                     if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier,
                 ),
+            ) {
+                BarBody()
+            }
+        }
+        RemoteCanvasAppearance.NEUMORPHIC,
+        RemoteCanvasAppearance.BRUSHED_METAL,
+        RemoteCanvasAppearance.NEON_CYBER,
+        RemoteCanvasAppearance.CERAMIC_GLOSS,
+        RemoteCanvasAppearance.CARBON_MATTE,
+        RemoteCanvasAppearance.RETRO_RUBBER -> {
+            Box(
+                modifier = barContainerMod
+                    .remoteAppearanceSurface(
+                        appearance = config.appearance,
+                        shape = shape,
+                        uiStyle = if (surfaceStyle.isGlass) UiStyle.LIQUID_GLASS else UiStyle.CLASSIC,
+                        customization = RemoteCustomizationConfig(),
+                        accentColor = colors.accent,
+                        isSelected = isEditMode && isSelected,
+                    )
+                    .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
             ) {
                 BarBody()
             }

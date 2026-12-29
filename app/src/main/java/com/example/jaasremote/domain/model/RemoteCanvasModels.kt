@@ -21,12 +21,51 @@ enum class RemoteCanvasShape(val label: String) {
     }
 }
 
-/** Visual style options for grid Remote controls. */
+/** Visual style options for grid Remote controls (4 classic + 6 rich tactile finishes). */
 enum class RemoteCanvasAppearance(val label: String) {
     SOLID("Solid"),
     LIQUID_GLASS("Glass"),
     OUTLINE("Outline"),
     MINIMAL("Minimal"),
+    NEUMORPHIC("Soft 3D"),
+    BRUSHED_METAL("Metal"),
+    NEON_CYBER("Neon Glow"),
+    CERAMIC_GLOSS("Glossy"),
+    CARBON_MATTE("Carbon"),
+    RETRO_RUBBER("Retro");
+
+    companion object {
+        fun fromStored(raw: String?): RemoteCanvasAppearance =
+            if (raw.isNullOrBlank()) SOLID
+            else runCatching { valueOf(raw) }.getOrDefault(SOLID)
+    }
+}
+
+/** Five interactive Volume / Channel control styles selectable in Edit Mode. */
+enum class VolumeControlStyle(val displayName: String) {
+    ROCKER("Rocker"),
+    SLIDER("Slider"),
+    GEAR_DIAL("Gear"),
+    RADIO_SWITCH("Switch"),
+    STEPPED_BARS("Steps");
+
+    companion object {
+        fun fromStored(raw: String?): VolumeControlStyle =
+            if (raw.isNullOrBlank()) ROCKER
+            else runCatching { valueOf(raw) }.getOrDefault(ROCKER)
+    }
+}
+
+/** Dual operating modes for the Virtual Joystick / Thumb Puck control. */
+enum class JoystickMode(val displayName: String) {
+    DPAD("D-Pad"),
+    CURSOR("Mouse");
+
+    companion object {
+        fun fromStored(raw: String?): JoystickMode =
+            if (raw.isNullOrBlank()) DPAD
+            else runCatching { valueOf(raw) }.getOrDefault(DPAD)
+    }
 }
 
 /** Label visibility options for grid Remote controls. */
@@ -104,14 +143,20 @@ enum class ThemeCategory(val label: String) {
     GRADIENT("Gradient"),
 }
 
-/** Six distinct built-in Remote Screen Models with live mini-preview cards. */
+/** Twelve distinct built-in Remote Screen Models with live mini-preview cards. */
 enum class RemoteScreenModel(val displayName: String, val subtitle: String) {
     CLASSIC_TV("Classic TV", "Balanced everyday remote"),
     REAL_TV_REMOTE("Real TV Remote", "Physical rocker layout"),
     APPLE_TV_TOUCH("Apple TV Touch", "Minimal swipe surface"),
     ONE_HAND_MINI("One-Hand Mini", "Thumb-zone controls"),
     TILE_DASHBOARD("Tile Dashboard", "Control-center grid"),
-    CINEMA_NIGHT("Cinema Night", "Playback & theater focus");
+    CINEMA_NIGHT("Cinema Night", "Playback & theater"),
+    SIRI_RING("Siri Ring", "Clickpad & slim bar"),
+    GAMING_PAD("Gaming Pad", "Joystick & quick keys"),
+    SENIOR_BIG("Senior Big", "Large clear buttons"),
+    GLASS_FLOAT("Glass Float", "Airy floating pills"),
+    MEDIA_HUB("Media Hub", "Playback & app dock"),
+    TRACKPAD_PRO("Trackpad Pro", "Wide cursor & tools");
 
     companion object {
         fun fromStored(raw: String?): RemoteScreenModel =
@@ -202,14 +247,17 @@ enum class RemoteSurfaceTheme(
         displayName = "Mint Breeze",
         shortName = "Mint",
         category = ThemeCategory.LIGHT,
-        bgHex = "#EEF7F4",
-        surfaceHex = "#FAFFFD",
+        bgHex = "#EAF3F0",
+        surfaceHex = "#F4FAF8",
         buttonHex = "#FFFFFF",
-        borderHex = "#C6E2D8",
-        textHex = "#0F2922",
-        mutedTextHex = "#426B5F",
-        accentHex = "#0F9D76",
+        borderHex = "#CFE0DC",
+        textHex = "#1F2D2A",
+        mutedTextHex = "#4D615C",
+        accentHex = "#146B54",
         isDark = false,
+        gradientStartHex = "#F4FAF8",
+        gradientMidHex = "#EAF3F0",
+        gradientEndHex = "#E3EEEC",
     ),
     LAVENDER_MIST(
         displayName = "Lavender Mist",
@@ -455,12 +503,18 @@ object CustomBackgroundCodec {
     }
 }
 
-/** Four selectable D-Pad geometries shown in Customize -> Style and Remote Model switcher. */
+/** Ten selectable D-Pad geometries shown in Customize -> Style and Remote Model switcher. */
 enum class DPadStyle(val displayName: String, val subtitle: String) {
     CLASSIC_CIRCLE("Classic Circle", "Circular ring with OK center"),
     QUAD_CORNER("Quad Corner", "Rounded frame + 4 corners"),
     SQUIRCLE_TRACKPAD("Squircle Pad", "Soft swipe & tap pad"),
-    CROSS_PLUS("Cross Plus", "Ergonomic + directional pad");
+    CROSS_PLUS("Cross Plus", "Ergonomic + directional pad"),
+    APPLE_TV_RING("Ring Clickpad", "Sleek outer ring + inner clickpad"),
+    OCTAGON_PRO("Octagon Pro", "Beveled 8-side gaming pad"),
+    FLOATING_ARROWS("Floating", "Frameless minimal arrow pills"),
+    SPLIT_PILLS("Split Diamond", "4 separate directional keys"),
+    JOYSTICK_PUCK("Thumb Puck", "Spring-back mini joystick"),
+    RETRO_DISC("Retro Disc", "Concave classic TV disc");
 
     companion object {
         fun fromStored(raw: String?): DPadStyle =
@@ -582,6 +636,10 @@ data class RemoteCanvasItem(
     val freeYdp: Float? = null,
     val freeWidthDp: Float? = null,
     val freeHeightDp: Float? = null,
+    /** Selected interactive style for volume / channel rocker items. */
+    val volumeStyle: VolumeControlStyle = VolumeControlStyle.ROCKER,
+    /** Selected operating mode for Virtual Joystick (`NAV:JOYSTICK`) items. */
+    val joystickMode: JoystickMode = JoystickMode.DPAD,
 )
 
 /**
@@ -624,6 +682,8 @@ object RemoteGridEngine {
     const val FREE_CANVAS_MAX_HEIGHT_DP = 2000f
     const val FREE_MIN_BUTTON_WIDTH_DP = 44f
     const val FREE_MIN_BUTTON_HEIGHT_DP = 40f
+    const val FREE_MIN_TOUCHPAD_WIDTH_DP = 120f
+    const val FREE_MIN_TOUCHPAD_HEIGHT_DP = 100f
     const val FREE_MIN_DPAD_SIZE_DP = 132f
     const val FREE_MAX_DPAD_SIZE_DP = 360f
     const val FREE_DEFAULT_CANVAS_WIDTH_DP = 360f
@@ -637,6 +697,7 @@ object RemoteGridEngine {
 
     const val NAV_DPAD = "NAV:DPAD"
     const val NAV_TRACKPAD = "NAV:TRACKPAD"
+    const val NAV_JOYSTICK = "NAV:JOYSTICK"
     const val NAV_VOL_ROCKER = "NAV:VOL_ROCKER"
     const val NAV_VOL_ROCKER_VERT = "NAV:VOL_ROCKER_VERT"
     const val NAV_CH_ROCKER = "NAV:CH_ROCKER"
@@ -678,7 +739,25 @@ object RemoteGridEngine {
     data class Cell(val row: Int, val col: Int)
 
     fun isDpadOrPad(item: RemoteCanvasItem): Boolean =
-        item.action == NAV_DPAD || item.action == NAV_TRACKPAD
+        item.action == NAV_DPAD || item.action == NAV_TRACKPAD || item.action == NAV_JOYSTICK
+
+    fun isJoystick(item: RemoteCanvasItem): Boolean = item.action == NAV_JOYSTICK
+
+    fun isTouchpad(item: RemoteCanvasItem): Boolean =
+        item.action == NAV_TRACKPAD || item.action == NAV_TOUCHPAD
+
+    fun isVolumeOrChannelControl(item: RemoteCanvasItem): Boolean =
+        item.action == NAV_VOL_ROCKER ||
+            item.action == NAV_VOL_ROCKER_VERT ||
+            item.action == NAV_CH_ROCKER ||
+            item.action == NAV_CH_ROCKER_VERT
+
+    /** Controls that strictly enforce a 1:1 square bounding box in Free Canvas seeding & resizing. */
+    fun isSquareLocked(item: RemoteCanvasItem): Boolean =
+        item.shape == RemoteCanvasShape.CIRCLE ||
+            isDpadOrPad(item) ||
+            isJoystick(item) ||
+            (isVolumeOrChannelControl(item) && item.volumeStyle == VolumeControlStyle.GEAR_DIAL)
 
     fun normalizeRotation(deg: Int): Int {
         val m = ((deg % 360) + 360) % 360
@@ -2192,6 +2271,7 @@ object RemoteGridEngine {
         AddableShortcut("numpad", "Numpad", NAV_NUMPAD, "numpad", 6, 1),
         AddableShortcut("dpad", "D-Pad", NAV_DPAD, "dpad", 12, 4, RemoteCanvasShape.CIRCLE),
         AddableShortcut("trackpad", "Trackpad", NAV_TRACKPAD, "dpad", 9, 3, RemoteCanvasShape.ROUNDED_SQUARE),
+        AddableShortcut("joystick", "Joystick", NAV_JOYSTICK, "gamepad", 6, 3, RemoteCanvasShape.CIRCLE),
         AddableShortcut("tv_settings", "TV Settings", "APP:com.android.tv.settings", "settings", 6, 1, defaultAccentHex = "#64748B"),
         AddableShortcut("input_source", "Input", "APP:com.android.tv.settings", "settings", 6, 1, defaultAccentHex = "#64748B"),
         AddableShortcut("youtube", "YouTube", "APP:com.google.android.youtube.tv", "play", 6, 1, defaultAccentHex = "#EF4444"),
@@ -2226,17 +2306,17 @@ object RemoteGridEngine {
 
         val raw = when (model) {
             RemoteScreenModel.CLASSIC_TV -> listOf(
-                RemoteCanvasItem("kb", "Keyboard", NAV_KEYBOARD, "keyboard", row = 0, col = 0, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
-                RemoteCanvasItem("apps", "TV Apps", NAV_APPS, "apps", row = 0, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL),
-                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 1, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#EF4444"),
-                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 1, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#E50914"),
-                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 12, rowSpan = 4, heightDp = 224f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
-                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 6, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
-                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 6, col = 3, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
-                RemoteCanvasItem("mic", "Mic", NAV_VOICE, "mic", row = 6, col = 9, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
-                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 7, col = 0, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
-                RemoteCanvasItem("pp", "Play", "CMD:PLAY_PAUSE", "play_pause", row = 7, col = 3, colSpan = 3, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
-                RemoteCanvasItem("vol", "Vol −/+", NAV_VOL_ROCKER, "vol_rocker", row = 7, col = 6, colSpan = 6, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("settings", "TV Settings", "APP:${QuickTvAppShortcut.TV_SETTINGS.packageName}", "settings", row = 0, col = 0, colSpan = 6, heightDp = 46f, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("apps", "TV Apps", NAV_APPS, "apps", row = 0, col = 6, colSpan = 6, heightDp = 46f, appearance = appearance, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 1, col = 0, colSpan = 6, heightDp = 46f, appearance = appearance, shape = RemoteCanvasShape.PILL, accentColorHex = "#E53935"),
+                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 1, col = 6, colSpan = 6, heightDp = 46f, appearance = appearance, shape = RemoteCanvasShape.PILL, accentColorHex = "#C62828"),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 12, rowSpan = 4, heightDp = 236f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 6, col = 0, colSpan = 3, heightDp = 52f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 6, col = 3, colSpan = 6, heightDp = 52f, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mic", "Mic", NAV_VOICE, "mic", row = 6, col = 9, colSpan = 3, heightDp = 52f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 7, col = 0, colSpan = 3, heightDp = 52f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play", "CMD:PLAY_PAUSE", "play_pause", row = 7, col = 3, colSpan = 3, heightDp = 52f, appearance = appearance, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol", "Vol −/+", NAV_VOL_ROCKER, "vol_rocker", row = 7, col = 6, colSpan = 6, heightDp = 52f, appearance = appearance, shape = RemoteCanvasShape.PILL, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
             )
 
             RemoteScreenModel.REAL_TV_REMOTE -> listOf(
@@ -2311,6 +2391,75 @@ object RemoteGridEngine {
                 RemoteCanvasItem("pv", "Prime Video", "APP:${QuickTvAppShortcut.PRIME_VIDEO.packageName}", "movie", row = 6, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#00A8E1"),
                 RemoteCanvasItem("hs", hotstarLabel, "APP:$hotstarPkg", "app", row = 7, col = 0, colSpan = 6, appearance = appearance, accentColorHex = "#2563EB"),
                 RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 7, col = 6, colSpan = 6, appearance = appearance, accentColorHex = "#EF4444"),
+            )
+
+            RemoteScreenModel.SIRI_RING -> listOf(
+                RemoteCanvasItem("pwr", "Power", "CMD:POWER", "power", row = 0, col = 0, colSpan = 3, appearance = RemoteCanvasAppearance.CERAMIC_GLOSS, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("mic", "Voice", NAV_VOICE, "mic", row = 0, col = 9, colSpan = 3, appearance = RemoteCanvasAppearance.CERAMIC_GLOSS, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 1, col = 0, colSpan = 12, rowSpan = 4, heightDp = 216f, appearance = RemoteCanvasAppearance.CERAMIC_GLOSS, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 5, col = 0, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("home", "TV Home", "CMD:HOME", "home", row = 5, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("pp", "Play/Pause", "CMD:PLAY_PAUSE", "play_pause", row = 6, col = 0, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("vol", "Volume", NAV_VOL_ROCKER, "vol_rocker", row = 6, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL, volumeStyle = VolumeControlStyle.SLIDER),
+            )
+
+            RemoteScreenModel.GAMING_PAD -> listOf(
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 0, col = 0, colSpan = 4, appearance = RemoteCanvasAppearance.CARBON_MATTE, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 0, col = 4, colSpan = 4, appearance = RemoteCanvasAppearance.CARBON_MATTE, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("menu", "Menu", "CMD:MENU", "menu", row = 0, col = 8, colSpan = 4, appearance = RemoteCanvasAppearance.CARBON_MATTE, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("joy", "Joystick", NAV_JOYSTICK, "gamepad", row = 1, col = 0, colSpan = 6, rowSpan = 3, heightDp = 176f, appearance = RemoteCanvasAppearance.NEON_CYBER, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("ok", "OK", "CMD:OK", "ok", row = 1, col = 6, colSpan = 6, rowSpan = 1, heightDp = 56f, appearance = RemoteCanvasAppearance.NEON_CYBER, shape = RemoteCanvasShape.PILL, accentColorHex = "#22D3EE"),
+                RemoteCanvasItem("pp", "Play", "CMD:PLAY_PAUSE", "play_pause", row = 2, col = 6, colSpan = 3, appearance = RemoteCanvasAppearance.CARBON_MATTE, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 2, col = 9, colSpan = 3, appearance = RemoteCanvasAppearance.CARBON_MATTE, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol", "Volume", NAV_VOL_ROCKER, "vol_rocker", row = 3, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.CARBON_MATTE, shape = RemoteCanvasShape.PILL, volumeStyle = VolumeControlStyle.STEPPED_BARS),
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 4, col = 0, colSpan = 6, appearance = RemoteCanvasAppearance.CARBON_MATTE, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("apps", "TV Apps", NAV_APPS, "apps", row = 4, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.CARBON_MATTE),
+            )
+
+            RemoteScreenModel.SENIOR_BIG -> listOf(
+                RemoteCanvasItem("pwr", "Power", "CMD:POWER", "power", row = 0, col = 0, colSpan = 6, heightDp = 64f, appearance = RemoteCanvasAppearance.SOLID, shape = RemoteCanvasShape.ROUNDED_SQUARE, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 0, col = 6, colSpan = 6, heightDp = 64f, appearance = RemoteCanvasAppearance.SOLID, shape = RemoteCanvasShape.ROUNDED_SQUARE),
+                RemoteCanvasItem("vol", "Volume", NAV_VOL_ROCKER, "vol_rocker", row = 1, col = 0, colSpan = 12, heightDp = 64f, appearance = RemoteCanvasAppearance.SOLID, shape = RemoteCanvasShape.PILL, volumeStyle = VolumeControlStyle.ROCKER),
+                RemoteCanvasItem("ch", "Channel", NAV_CH_ROCKER, "ch_rocker", row = 2, col = 0, colSpan = 12, heightDp = 64f, appearance = RemoteCanvasAppearance.SOLID, shape = RemoteCanvasShape.PILL, volumeStyle = VolumeControlStyle.ROCKER),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 3, col = 0, colSpan = 12, rowSpan = 4, heightDp = 228f, appearance = RemoteCanvasAppearance.SOLID, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 7, col = 0, colSpan = 6, heightDp = 64f, appearance = RemoteCanvasAppearance.SOLID, shape = RemoteCanvasShape.ROUNDED_SQUARE),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 7, col = 6, colSpan = 6, heightDp = 64f, appearance = RemoteCanvasAppearance.SOLID, shape = RemoteCanvasShape.ROUNDED_SQUARE),
+            )
+
+            RemoteScreenModel.GLASS_FLOAT -> listOf(
+                RemoteCanvasItem("mic", "Mic", NAV_VOICE, "mic", row = 0, col = 0, colSpan = 4, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("kb", "Keys", NAV_KEYBOARD, "keyboard", row = 0, col = 4, colSpan = 4, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("apps", "Apps", NAV_APPS, "apps", row = 0, col = 8, colSpan = 4, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 1, col = 0, colSpan = 12, rowSpan = 4, heightDp = 220f, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 5, col = 0, colSpan = 3, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 5, col = 3, colSpan = 6, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 5, col = 9, colSpan = 3, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play", "CMD:PLAY_PAUSE", "play_pause", row = 6, col = 0, colSpan = 4, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("vol", "Volume", NAV_VOL_ROCKER, "vol_rocker", row = 6, col = 4, colSpan = 8, appearance = RemoteCanvasAppearance.LIQUID_GLASS, shape = RemoteCanvasShape.PILL, volumeStyle = VolumeControlStyle.SLIDER),
+            )
+
+            RemoteScreenModel.MEDIA_HUB -> listOf(
+                RemoteCanvasItem("rew", "Rew", "CMD:MEDIA_REWIND", "rewind", row = 0, col = 0, colSpan = 3, appearance = RemoteCanvasAppearance.NEUMORPHIC, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("pp", "Play/Pause", "CMD:PLAY_PAUSE", "play_pause", row = 0, col = 3, colSpan = 6, appearance = RemoteCanvasAppearance.NEUMORPHIC, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("ff", "FF", "CMD:MEDIA_FAST_FORWARD", "ff", row = 0, col = 9, colSpan = 3, appearance = RemoteCanvasAppearance.NEUMORPHIC, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("vol", "Volume", NAV_VOL_ROCKER, "vol_rocker", row = 1, col = 0, colSpan = 9, appearance = RemoteCanvasAppearance.NEUMORPHIC, shape = RemoteCanvasShape.PILL, volumeStyle = VolumeControlStyle.STEPPED_BARS),
+                RemoteCanvasItem("mute", "Mute", "CMD:MUTE", "mute", row = 1, col = 9, colSpan = 3, appearance = RemoteCanvasAppearance.NEUMORPHIC, shape = RemoteCanvasShape.CIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("dpad", "D-Pad", NAV_DPAD, "dpad", row = 2, col = 0, colSpan = 12, rowSpan = 3, heightDp = 188f, appearance = RemoteCanvasAppearance.NEUMORPHIC, shape = RemoteCanvasShape.SQUIRCLE, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("yt", "YouTube", "APP:${QuickTvAppShortcut.YOUTUBE.packageName}", "play", row = 5, col = 0, colSpan = 6, appearance = RemoteCanvasAppearance.NEUMORPHIC, accentColorHex = "#EF4444"),
+                RemoteCanvasItem("nf", "Netflix", "APP:${QuickTvAppShortcut.NETFLIX.packageName}", "movie", row = 5, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.NEUMORPHIC, accentColorHex = "#E50914"),
+                RemoteCanvasItem("pv", "Prime Video", "APP:${QuickTvAppShortcut.PRIME_VIDEO.packageName}", "movie", row = 6, col = 0, colSpan = 6, appearance = RemoteCanvasAppearance.NEUMORPHIC, accentColorHex = "#00A8E1"),
+                RemoteCanvasItem("hs", hotstarLabel, "APP:$hotstarPkg", "app", row = 6, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.NEUMORPHIC, accentColorHex = "#2563EB"),
+            )
+
+            RemoteScreenModel.TRACKPAD_PRO -> listOf(
+                RemoteCanvasItem("pad", "Trackpad", NAV_TRACKPAD, "dpad", row = 0, col = 0, colSpan = 12, rowSpan = 4, heightDp = 216f, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.SQUIRCLE, cornerRadiusDp = 24f, labelMode = RemoteCanvasLabelMode.ICON_ONLY),
+                RemoteCanvasItem("back", "Back", "CMD:BACK", "back", row = 4, col = 0, colSpan = 4, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("home", "Home", "CMD:HOME", "home", row = 4, col = 4, colSpan = 4, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("kb", "Keyboard", NAV_KEYBOARD, "keyboard", row = 4, col = 8, colSpan = 4, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("vol", "Volume", NAV_VOL_ROCKER, "vol_rocker", row = 5, col = 0, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL, volumeStyle = VolumeControlStyle.SLIDER),
+                RemoteCanvasItem("touch", "Air Mouse", NAV_TOUCHPAD, "mouse", row = 5, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL, shape = RemoteCanvasShape.PILL),
+                RemoteCanvasItem("apps", "TV Apps", NAV_APPS, "apps", row = 6, col = 0, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL),
+                RemoteCanvasItem("settings", "TV Settings", "APP:com.android.tv.settings", "settings", row = 6, col = 6, colSpan = 6, appearance = RemoteCanvasAppearance.BRUSHED_METAL),
             )
         }
         return resolveNonOverlapping(raw)
@@ -2655,14 +2804,25 @@ object RemoteGridEngine {
                     (item.heightDp * item.overallScale * buttonSizeScale.coerceIn(0.80f, 1.30f))
                         .coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 1.30f)
                 }
-                val isCircleSquare = item.shape == RemoteCanvasShape.CIRCLE
-                val renderW = (if (isCircleSquare) minOf(slotW, desiredH) else slotW)
-                    .coerceIn(
-                        if (isDpadOrPad(item)) FREE_MIN_DPAD_SIZE_DP else FREE_MIN_BUTTON_WIDTH_DP,
-                        safeWidth,
-                    )
-                val renderH = (if (isCircleSquare) minOf(slotW, desiredH) else desiredH)
-                    .coerceIn(MIN_BUTTON_HEIGHT_DP, FREE_MAX_DPAD_SIZE_DP)
+                val isSquare = isSquareLocked(item)
+                val minW = when {
+                    isDpadOrPad(item) -> FREE_MIN_DPAD_SIZE_DP
+                    item.action == NAV_TOUCHPAD -> FREE_MIN_TOUCHPAD_WIDTH_DP
+                    else -> FREE_MIN_BUTTON_WIDTH_DP
+                }
+                val minH = when {
+                    isDpadOrPad(item) -> FREE_MIN_DPAD_SIZE_DP
+                    item.action == NAV_TOUCHPAD -> FREE_MIN_TOUCHPAD_HEIGHT_DP
+                    else -> MIN_BUTTON_HEIGHT_DP
+                }
+                val squareSide = minOf(slotW, desiredH)
+                val renderW = (if (isSquare) squareSide else slotW)
+                    .coerceIn(minW, safeWidth)
+                val renderH = if (isSquare) {
+                    renderW
+                } else {
+                    desiredH.coerceIn(minH, FREE_MAX_DPAD_SIZE_DP)
+                }
                 val centeredX = (slotX + (slotW - renderW) / 2f)
                     .coerceIn(0f, (safeWidth - renderW).coerceAtLeast(0f))
                 val safeSlotH = maxOf(slotH, renderH)
@@ -2727,14 +2887,40 @@ object RemoteGridEngine {
             if (item.id != itemId) item
             else {
                 val dpadLike = isDpadOrPad(item)
+                val squareLocked = isSquareLocked(item)
+                val touchpadLike = item.action == NAV_TOUCHPAD
                 val curX = (item.freeXdp ?: 0f).coerceIn(0f, safeCanvasW)
                 val curY = (item.freeYdp ?: 0f).coerceIn(0f, safeCanvasH)
-                val minW = if (dpadLike) FREE_MIN_DPAD_SIZE_DP else FREE_MIN_BUTTON_WIDTH_DP
+                val minW = when {
+                    dpadLike -> FREE_MIN_DPAD_SIZE_DP
+                    touchpadLike -> FREE_MIN_TOUCHPAD_WIDTH_DP
+                    else -> FREE_MIN_BUTTON_WIDTH_DP
+                }
                 val maxW = (safeCanvasW - curX).coerceAtLeast(minW).coerceAtMost(safeCanvasW)
-                val minH = if (dpadLike) FREE_MIN_DPAD_SIZE_DP else FREE_MIN_BUTTON_HEIGHT_DP
+                val minH = when {
+                    dpadLike -> FREE_MIN_DPAD_SIZE_DP
+                    touchpadLike -> FREE_MIN_TOUCHPAD_HEIGHT_DP
+                    else -> FREE_MIN_BUTTON_HEIGHT_DP
+                }
                 val maxH = if (dpadLike) FREE_MAX_DPAD_SIZE_DP else MAX_BUTTON_HEIGHT_DP * 2f
-                val targetW = (newWidthDp ?: item.freeWidthDp ?: minW).coerceIn(minW, maxW)
-                val targetH = (newHeightDp ?: item.freeHeightDp ?: item.heightDp).coerceIn(minH, maxH)
+                val targetW: Float
+                val targetH: Float
+                if (squareLocked) {
+                    val maxSide = minOf(maxW, maxH)
+                    val minSide = maxOf(minW, minH).coerceAtMost(maxSide)
+                    val requestedSide = when {
+                        newWidthDp != null && newHeightDp != null -> maxOf(newWidthDp, newHeightDp)
+                        newWidthDp != null -> newWidthDp
+                        newHeightDp != null -> newHeightDp
+                        else -> minOf(item.freeWidthDp ?: minSide, item.freeHeightDp ?: minSide)
+                    }
+                    val lockedSide = requestedSide.coerceIn(minSide, maxSide)
+                    targetW = lockedSide
+                    targetH = lockedSide
+                } else {
+                    targetW = (newWidthDp ?: item.freeWidthDp ?: minW).coerceIn(minW, maxW)
+                    targetH = (newHeightDp ?: item.freeHeightDp ?: item.heightDp).coerceIn(minH, maxH)
+                }
                 item.copy(
                     freeXdp = curX.coerceIn(0f, (safeCanvasW - targetW).coerceAtLeast(0f)),
                     freeYdp = curY.coerceIn(0f, (safeCanvasH - targetH).coerceAtLeast(0f)),
@@ -2953,6 +3139,8 @@ object RemoteCanvasCodec {
                     item.freeYdp?.let { put("fy", it.toDouble()) }
                     item.freeWidthDp?.let { put("fw", it.toDouble()) }
                     item.freeHeightDp?.let { put("fh", it.toDouble()) }
+                    put("volStyle", item.volumeStyle.name)
+                    put("joyMode", item.joystickMode.name)
                 },
             )
         }
@@ -2989,13 +3177,13 @@ object RemoteCanvasCodec {
                     val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
                     val action = obj.optString("action").takeIf { it.isNotBlank() } ?: continue
                     val shape = RemoteCanvasShape.fromStored(obj.optString("shape"))
-                    val appearance = runCatching {
-                        RemoteCanvasAppearance.valueOf(obj.optString("appearance", RemoteCanvasAppearance.SOLID.name))
-                    }.getOrDefault(RemoteCanvasAppearance.SOLID)
+                    val appearance = RemoteCanvasAppearance.fromStored(obj.optString("appearance"))
                     val labelMode = runCatching {
                         RemoteCanvasLabelMode.valueOf(obj.optString("labelMode", RemoteCanvasLabelMode.ICON_AND_TEXT.name))
                     }.getOrDefault(RemoteCanvasLabelMode.ICON_AND_TEXT)
                     val orientation = RemoteButtonOrientation.fromStored(obj.optString("orient"))
+                    val volumeStyle = VolumeControlStyle.fromStored(obj.optString("volStyle"))
+                    val joystickMode = JoystickMode.fromStored(obj.optString("joyMode"))
                     add(
                         RemoteCanvasItem(
                             id = id,
@@ -3025,6 +3213,8 @@ object RemoteCanvasCodec {
                             freeYdp = if (obj.has("fy") && !obj.isNull("fy")) obj.optDouble("fy").toFloat() else null,
                             freeWidthDp = if (obj.has("fw") && !obj.isNull("fw")) obj.optDouble("fw").toFloat() else null,
                             freeHeightDp = if (obj.has("fh") && !obj.isNull("fh")) obj.optDouble("fh").toFloat() else null,
+                            volumeStyle = volumeStyle,
+                            joystickMode = joystickMode,
                         ),
                     )
                 }

@@ -114,6 +114,7 @@ import com.example.jaasremote.domain.model.RemoteProfile
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.jaasremote.ui.components.iosLiquidGlassSurface
+import com.example.jaasremote.ui.components.remoteAppearanceSurface
 import com.example.jaasremote.ui.components.resolveCustomButtonIcon
 import com.example.ui.theme.JaasExtendedColors
 import com.example.ui.theme.JaasTheme
@@ -1226,22 +1227,16 @@ private fun PreviewMiniControl(
     content: @Composable () -> Unit,
 ) {
     val colors = JaasTheme.colors
-    val boxMod = if (isGlass) {
-        modifier.iosLiquidGlassSurface(
-            shape = shape,
-            transparency = cfg.buttonTransparency,
-            glassBlurDp = cfg.glassBlurDp,
-            glowIntensity = cfg.glowIntensity,
-            tintOverride = tint,
-            accentColor = accent,
-            borderWidth = 1.dp,
-        )
-    } else {
-        modifier
-            .clip(shape)
-            .background(tint ?: colors.buttonSurface.copy(alpha = (0.72f + 0.28f * cfg.buttonTransparency).coerceIn(0.65f, 1f)))
-            .border(1.dp, colors.buttonBorder, shape)
-    }
+    val boxMod = modifier.remoteAppearanceSurface(
+        appearance = if (isGlass) com.example.jaasremote.domain.model.RemoteCanvasAppearance.LIQUID_GLASS
+        else com.example.jaasremote.domain.model.RemoteCanvasAppearance.SOLID,
+        shape = shape,
+        uiStyle = if (isGlass) UiStyle.LIQUID_GLASS else UiStyle.CLASSIC,
+        customization = cfg,
+        accentColor = accent,
+        tintOverride = tint,
+        borderWidth = 1.dp,
+    )
     Box(contentAlignment = Alignment.Center, modifier = boxMod) {
         content()
     }
