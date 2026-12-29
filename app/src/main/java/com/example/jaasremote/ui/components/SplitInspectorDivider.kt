@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.computeEditPreviewFitScale
 import com.example.ui.theme.JaasTheme
@@ -129,52 +130,53 @@ fun SplitInspectorDivider(
                 .clip(shape)
                 .background(surfaceFill)
                 .border(1.dp, borderColor, shape)
+                .pointerInput(isVerticalSplit, inspectorOnStart, isCollapsed) {
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            performJaasHaptic(view, vibrationEnabled, JaasHapticType.TAP, hapticIntensity)
+                            onDragStart()
+                        },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            onDragDeltaPx(dragAmount)
+                        },
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragEnd,
+                    )
+                }
                 .testTag("split_inspector_divider"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Dedicated thin top drag strip — standalone pill with ZERO text or buttons overlapping it
+            // Slim dedicated top drag strip — standalone 28x3 pill with zero overlap
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(18.dp)
-                    .pointerInput(isVerticalSplit, inspectorOnStart, isCollapsed) {
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                performJaasHaptic(view, vibrationEnabled, JaasHapticType.TAP, hapticIntensity)
-                                onDragStart()
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                onDragDeltaPx(dragAmount)
-                            },
-                            onDragEnd = onDragEnd,
-                            onDragCancel = onDragEnd,
-                        )
-                    }
+                    .height(10.dp)
+                    .padding(top = 3.dp)
                     .semantics { contentDescription = "Drag to resize inspector" }
                     .testTag("edit_panel_drag_handle"),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 32.dp, height = 4.dp)
+                        .size(width = 28.dp, height = 3.dp)
                         .clip(CircleShape)
                         .background(colors.textSecondary.copy(alpha = 0.45f)),
                 )
             }
 
-            // Dedicated controls row cleanly below the drag strip with generous breathing room
+            // Tight single controls row (~32dp) directly below -> ~42dp total height
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .padding(start = 8.dp, end = 4.dp, bottom = 4.dp),
+                    .height(32.dp)
+                    .padding(start = 6.dp, end = 4.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Left: S | M | L split ratio chips (never clipped, crisp centered text)
+                // Left: compact S | M | L split ratio pills (26dp high, 11sp, zero clipping)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SPLIT_RATIO_PRESETS.forEach { preset ->
@@ -192,12 +194,13 @@ fun SplitInspectorDivider(
                     }
                 }
 
-                // Right: Swap Side, Orientation toggle, Collapse/Expand chevron
+                // Right: compact 32dp Swap Side, Orientation, and Collapse/Expand actions
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    IconButton(
+                    CompactDividerAction(
+                        contentDescription = if (inspectorOnStart) "Move inspector to bottom" else "Move inspector to top",
                         onClick = {
                             performJaasHaptic(view, vibrationEnabled, JaasHapticType.TAP, hapticIntensity)
                             onSwapSide()
@@ -206,13 +209,14 @@ fun SplitInspectorDivider(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SwapVert,
-                            contentDescription = if (inspectorOnStart) "Move inspector to bottom" else "Move inspector to top",
+                            contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
 
-                    IconButton(
+                    CompactDividerAction(
+                        contentDescription = "Switch to side-by-side split",
                         onClick = {
                             performJaasHaptic(view, vibrationEnabled, JaasHapticType.TAP, hapticIntensity)
                             onToggleOrientation()
@@ -221,13 +225,14 @@ fun SplitInspectorDivider(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ViewColumn,
-                            contentDescription = "Switch to side-by-side split",
+                            contentDescription = null,
                             tint = colors.textSecondary,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                     }
 
-                    IconButton(
+                    CompactDividerAction(
+                        contentDescription = if (isCollapsed) "Expand inspector" else "Collapse inspector",
                         onClick = {
                             performJaasHaptic(view, vibrationEnabled, JaasHapticType.TAP, hapticIntensity)
                             onToggleCollapsed()
@@ -236,10 +241,10 @@ fun SplitInspectorDivider(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand inspector" else "Collapse inspector",
+                            contentDescription = null,
                             tint = colors.textPrimary,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(20.dp)
                                 .graphicsLayer { rotationZ = chevronRotation },
                         )
                     }
@@ -368,6 +373,25 @@ fun SplitInspectorDivider(
 }
 
 @Composable
+private fun CompactDividerAction(
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun SplitRatioChip(
     label: String,
     selected: Boolean,
@@ -389,17 +413,17 @@ private fun SplitRatioChip(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .jaasSpringPress()
-            .height(34.dp)
-            .widthIn(min = 36.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(26.dp)
+            .widthIn(min = 32.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(1.dp, borderCol, RoundedCornerShape(10.dp))
+            .border(1.dp, borderCol, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 12.sp),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             color = fg,
             maxLines = 1,

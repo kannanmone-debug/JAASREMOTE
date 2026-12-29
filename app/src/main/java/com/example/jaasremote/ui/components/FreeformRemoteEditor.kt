@@ -1997,9 +1997,9 @@ fun FreeformRemoteCanvas(
                 .clip(RoundedCornerShape(20.dp))
                 .background(colors.surface.copy(alpha = if (colors.isDark) 0.90f else 0.95f))
                 .border(1.dp, themeAccent.copy(alpha = 0.36f), RoundedCornerShape(20.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("freeform_inspector_bar"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // Contextual header label + split ratio badge + quick Split/Regroup pill
             Row(
@@ -2079,11 +2079,11 @@ fun FreeformRemoteCanvas(
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .heightIn(min = 40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) themeAccent.copy(alpha = 0.20f) else Color.Transparent)
                                     .clickable { openInspectorTab(tab) }
-                                    .padding(horizontal = 2.dp, vertical = 4.dp)
+                                    .padding(horizontal = 2.dp, vertical = 2.dp)
                                     .testTag("edit_tab_${tab.name.lowercase()}"),
                             ) {
                                 Icon(
@@ -2106,8 +2106,8 @@ fun FreeformRemoteCanvas(
                                 horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .height(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) themeAccent.copy(alpha = 0.20f) else Color.Transparent)
                                     .clickable { openInspectorTab(tab) }
                                     .padding(horizontal = 4.dp)
@@ -2187,8 +2187,8 @@ fun FreeformRemoteCanvas(
                             if (activeTab == EditBottomTab.LOOK) Modifier
                             else Modifier.verticalScroll(rememberScrollState()),
                         )
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     when (activeTab ?: lastActiveTab) {
                             EditBottomTab.MOVE -> {
@@ -2252,8 +2252,8 @@ fun FreeformRemoteCanvas(
                                                 themeAccent.copy(alpha = if (colors.isDark) 0.28f else 0.18f),
                                                 RoundedCornerShape(14.dp),
                                             )
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Text(
                                             text = if (isFreeCanvas) "Free Canvas Active" else "Select a Control",
@@ -3041,7 +3041,7 @@ fun FreeformRemoteCanvas(
             canvasPane(Modifier.fillMaxSize())
         } else {
             val totalAxisPx = with(density) { (if (isVerticalSplit) maxHeight else maxWidth).toPx() }
-            val dividerReservePx = with(density) { (if (isVerticalSplit) 72.dp else 56.dp).toPx() }
+            val dividerReservePx = with(density) { (if (isVerticalSplit) 48.dp else 56.dp).toPx() }
             val usableAxisPx = (totalAxisPx - dividerReservePx).coerceAtLeast(1f)
             val latestInspectorOnStart by rememberUpdatedState(effectiveInspectorStart)
             val latestUsablePx by rememberUpdatedState(usableAxisPx)
