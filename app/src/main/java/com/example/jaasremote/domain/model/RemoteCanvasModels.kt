@@ -112,6 +112,8 @@ typealias RemoteCanvasMode = CanvasLayoutMode
 data class FreeAlignGuides(
     val verticalGuideXdp: Float? = null,
     val horizontalGuideYdp: Float? = null,
+    val matchedNeighborId: String? = null,
+    val sizeMatchLabel: String? = null,
 )
 
 /** Result of magnetic snap evaluation (`6.dp` threshold) while dragging in Free Canvas mode. */
@@ -656,8 +658,8 @@ object RemoteGridEngine {
     const val BASE_ROW_DP = 52f
     const val COMPACT_ROW_DP = 44f
     const val TALL_ROW_DP = 68f
-    const val MIN_BUTTON_HEIGHT_DP = 36f
-    const val MAX_BUTTON_HEIGHT_DP = 120f
+    const val MIN_BUTTON_HEIGHT_DP = 34f
+    const val MAX_BUTTON_HEIGHT_DP = 180f
     const val DEFAULT_DPAD_HEIGHT_DP = 208f
     const val MIN_DPAD_HEIGHT_DP = 160f
     const val MAX_DPAD_HEIGHT_DP = 300f
@@ -680,14 +682,17 @@ object RemoteGridEngine {
 
     const val FREE_CANVAS_MIN_HEIGHT_DP = 760f
     const val FREE_CANVAS_MAX_HEIGHT_DP = 2000f
-    const val FREE_MIN_BUTTON_WIDTH_DP = 44f
-    const val FREE_MIN_BUTTON_HEIGHT_DP = 40f
+    const val FREE_MIN_BUTTON_WIDTH_DP = 40f
+    const val FREE_MAX_BUTTON_WIDTH_DP = 320f
+    const val FREE_MIN_BUTTON_HEIGHT_DP = 34f
+    const val FREE_MAX_BUTTON_HEIGHT_DP = 180f
     const val FREE_MIN_TOUCHPAD_WIDTH_DP = 120f
     const val FREE_MIN_TOUCHPAD_HEIGHT_DP = 100f
     const val FREE_MIN_DPAD_SIZE_DP = 132f
     const val FREE_MAX_DPAD_SIZE_DP = 360f
     const val FREE_DEFAULT_CANVAS_WIDTH_DP = 360f
     const val FREE_SNAP_THRESHOLD_DP = 6f
+    const val NEIGHBOR_MATCH_CLOSE_RATIO = 0.35f
 
     const val ACTION_CMD_PREFIX = "CMD:"
     const val ACTION_NAV_PREFIX = "NAV:"
@@ -752,12 +757,26 @@ object RemoteGridEngine {
             item.action == NAV_CH_ROCKER ||
             item.action == NAV_CH_ROCKER_VERT
 
-    /** Controls that strictly enforce a 1:1 square bounding box in Free Canvas seeding & resizing. */
+    /**
+     * Controls that strictly enforce a 1:1 square bounding box in Free Canvas seeding & resizing.
+     * Split top-bar buttons and `CIRCLE` tiles are intentionally unlocked so they can stretch freely
+     * into horizontal/vertical ovals or capsules.
+     */
     fun isSquareLocked(item: RemoteCanvasItem): Boolean =
-        item.shape == RemoteCanvasShape.CIRCLE ||
+        if (isSplitBarAction(item.action)) {
+            false
+        } else {
             isDpadOrPad(item) ||
-            isJoystick(item) ||
-            (isVolumeOrChannelControl(item) && item.volumeStyle == VolumeControlStyle.GEAR_DIAL)
+                isJoystick(item) ||
+                (isVolumeOrChannelControl(item) && item.volumeStyle == VolumeControlStyle.GEAR_DIAL)
+        }
+
+    /** True if [item] participates in smart neighbor size/shape matching (excludes large special widgets). */
+    fun isEligibleForSizeMatch(item: RemoteCanvasItem): Boolean =
+        !isDpadOrPad(item) &&
+            !isJoystick(item) &&
+            item.action != NAV_TOUCHPAD &&
+            !(isVolumeOrChannelControl(item) && item.volumeStyle == VolumeControlStyle.GEAR_DIAL)
 
     fun normalizeRotation(deg: Int): Int {
         val m = ((deg % 360) + 360) % 360
@@ -2910,13 +2929,23 @@ object RemoteGridEngine {
                     touchpadLike -> FREE_MIN_TOUCHPAD_WIDTH_DP
                     else -> FREE_MIN_BUTTON_WIDTH_DP
                 }
-                val maxW = (safeCanvasW - curX).coerceAtLeast(minW).coerceAtMost(safeCanvasW)
+                val maxW = if (dpadLike || touchpadLike) {
+                    (safeCanvasW - curX).coerceAtLeast(minW).coerceAtMost(safeCanvasW)
+                } else {
+                    minOf(safeCanvasW - curX, FREE_MAX_BUTTON_WIDTH_DP)
+                        .coerceAtLeast(minW)
+                        .coerceAtMost(safeCanvasW)
+                }
                 val minH = when {
                     dpadLike -> FREE_MIN_DPAD_SIZE_DP
                     touchpadLike -> FREE_MIN_TOUCHPAD_HEIGHT_DP
                     else -> FREE_MIN_BUTTON_HEIGHT_DP
                 }
-                val maxH = if (dpadLike) FREE_MAX_DPAD_SIZE_DP else MAX_BUTTON_HEIGHT_DP * 2f
+                val maxH = when {
+                    dpadLike -> FREE_MAX_DPAD_SIZE_DP
+                    touchpadLike -> 300f
+                    else -> FREE_MAX_BUTTON_HEIGHT_DP
+                }
                 val targetW: Float
                 val targetH: Float
                 if (squareLocked) {
@@ -3017,6 +3046,7 @@ object RemoteGridEngine {
         heightDp: Float,
         canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
         thresholdDp: Float = FREE_SNAP_THRESHOLD_DP,
+        autoMatchSize: Boolean = true,
     ): FreeSnapResult {
         val maxX = (canvasWidthDp - widthDp).coerceAtLeast(0f)
         val clampedX = rawXdp.coerceIn(0f, maxX)
@@ -3078,10 +3108,44 @@ object RemoteGridEngine {
             }
         }
 
+        val movingItem = items.firstOrNull { it.id == movingId }
+        var matchedNeighborId: String? = null
+        var sizeMatchLabel: String? = null
+        if (autoMatchSize && movingItem != null && isEligibleForSizeMatch(movingItem)) {
+            val neighbor = findNearestRowNeighborFree(
+                items = items,
+                targetId = movingId,
+                xDp = snappedX,
+                yDp = snappedY,
+                widthDp = widthDp,
+                heightDp = heightDp,
+                rowToleranceDp = 24f,
+                maxHorizontalGapDp = 64f,
+            )
+            val nwRaw = neighbor?.freeWidthDp
+            if (neighbor != null && nwRaw != null) {
+                val nw = nwRaw.coerceIn(FREE_MIN_BUTTON_WIDTH_DP, FREE_MAX_BUTTON_WIDTH_DP)
+                val nh = (neighbor.freeHeightDp ?: neighbor.heightDp).coerceIn(FREE_MIN_BUTTON_HEIGHT_DP, FREE_MAX_BUTTON_HEIGHT_DP)
+                val wDiffRatio = kotlin.math.abs(widthDp - nw) / maxOf(widthDp, nw).coerceAtLeast(1f)
+                val matchW = wDiffRatio <= NEIGHBOR_MATCH_CLOSE_RATIO
+                matchedNeighborId = neighbor.id
+                sizeMatchLabel = if (matchW) {
+                    "Match ${nw.roundToInt()}×${nh.roundToInt()}dp · ${neighbor.shape.label}"
+                } else {
+                    "Match ${nh.roundToInt()}dp H"
+                }
+            }
+        }
+
         return FreeSnapResult(
             snappedXdp = snappedX,
             snappedYdp = snappedY,
-            guides = FreeAlignGuides(verticalGuideXdp = bestVGuide, horizontalGuideYdp = bestHGuide),
+            guides = FreeAlignGuides(
+                verticalGuideXdp = bestVGuide,
+                horizontalGuideYdp = bestHGuide,
+                matchedNeighborId = matchedNeighborId,
+                sizeMatchLabel = sizeMatchLabel,
+            ),
         )
     }
 
@@ -3105,6 +3169,202 @@ object RemoteGridEngine {
         canvasWidthDp = canvasWidthDp,
         thresholdDp = thresholdDp,
     ).guides
+
+    /**
+     * Finds the closest visible eligible neighbor on roughly the same horizontal band in Free Canvas mode.
+     * Excludes large special widgets (D-Pad, Trackpad, Joystick, Gear Dial).
+     */
+    fun findNearestRowNeighborFree(
+        items: List<RemoteCanvasItem>,
+        targetId: String,
+        xDp: Float,
+        yDp: Float,
+        widthDp: Float,
+        heightDp: Float,
+        rowToleranceDp: Float = 28f,
+        maxHorizontalGapDp: Float = 72f,
+    ): RemoteCanvasItem? {
+        val targetCy = yDp + heightDp / 2f
+        val targetLeft = xDp
+        val targetRight = xDp + widthDp
+        var best: RemoteCanvasItem? = null
+        var bestGap = Float.MAX_VALUE
+        items.forEach { other ->
+            if (other.isHidden || other.id == targetId || !isEligibleForSizeMatch(other)) return@forEach
+            val ox = other.freeXdp ?: return@forEach
+            val oy = other.freeYdp ?: return@forEach
+            val ow = other.freeWidthDp ?: return@forEach
+            val oh = other.freeHeightDp ?: other.heightDp
+            val otherCy = oy + oh / 2f
+            if (kotlin.math.abs(targetCy - otherCy) > rowToleranceDp) return@forEach
+            val hGap = when {
+                targetRight < ox -> ox - targetRight
+                ox + ow < targetLeft -> targetLeft - (ox + ow)
+                else -> 0f
+            }
+            if (hGap <= maxHorizontalGapDp && hGap < bestGap) {
+                bestGap = hGap
+                best = other
+            }
+        }
+        return best
+    }
+
+    /**
+     * Finds the closest visible eligible neighbor on the same row in Grid mode.
+     * Excludes large special widgets (D-Pad, Trackpad, Joystick, Gear Dial).
+     */
+    fun findNearestRowNeighborGrid(
+        items: List<RemoteCanvasItem>,
+        targetId: String,
+    ): RemoteCanvasItem? {
+        val target = items.firstOrNull { it.id == targetId && !it.isHidden } ?: return null
+        if (!isEligibleForSizeMatch(target)) return null
+        val targetStart = target.col
+        val targetEnd = target.col + target.colSpan
+        return items
+            .filter { other ->
+                !other.isHidden &&
+                    other.id != targetId &&
+                    isEligibleForSizeMatch(other) &&
+                    other.row == target.row
+            }
+            .minByOrNull { other ->
+                val oStart = other.col
+                val oEnd = other.col + other.colSpan
+                when {
+                    targetEnd <= oStart -> oStart - targetEnd
+                    oEnd <= targetStart -> targetStart - oEnd
+                    else -> 0
+                }
+            }
+    }
+
+    /**
+     * Softly matches [targetId]'s height (and optionally width & shape when within [closeRatio])
+     * to [neighborId] without mutating any neighbor. Large special widgets are always excluded.
+     */
+    fun applyNeighborSizeAndShapeMatch(
+        items: List<RemoteCanvasItem>,
+        targetId: String,
+        neighborId: String,
+        isFreeCanvas: Boolean,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+        closeRatio: Float = NEIGHBOR_MATCH_CLOSE_RATIO,
+    ): List<RemoteCanvasItem> {
+        val target = items.firstOrNull { it.id == targetId } ?: return items
+        val neighbor = items.firstOrNull { it.id == neighborId } ?: return items
+        if (!isEligibleForSizeMatch(target) || !isEligibleForSizeMatch(neighbor)) return items
+
+        return if (isFreeCanvas) {
+            val curW = (target.freeWidthDp ?: FREE_MIN_BUTTON_WIDTH_DP).coerceIn(FREE_MIN_BUTTON_WIDTH_DP, FREE_MAX_BUTTON_WIDTH_DP)
+            val nw = (neighbor.freeWidthDp ?: curW).coerceIn(FREE_MIN_BUTTON_WIDTH_DP, FREE_MAX_BUTTON_WIDTH_DP)
+            val nh = (neighbor.freeHeightDp ?: neighbor.heightDp).coerceIn(FREE_MIN_BUTTON_HEIGHT_DP, FREE_MAX_BUTTON_HEIGHT_DP)
+            val wDiffRatio = kotlin.math.abs(curW - nw) / maxOf(curW, nw).coerceAtLeast(1f)
+            val matchWidthAndShape = wDiffRatio <= closeRatio
+            val nextW = if (matchWidthAndShape) nw else curW
+            val resized = resizeFreeItem(
+                items = items,
+                itemId = targetId,
+                newWidthDp = nextW,
+                newHeightDp = nh,
+                canvasWidthDp = canvasWidthDp,
+            )
+            if (matchWidthAndShape) {
+                resized.map { item ->
+                    if (item.id == targetId) {
+                        item.copy(
+                            shape = neighbor.shape,
+                            cornerRadiusDp = neighbor.cornerRadiusDp,
+                            heightDp = nh.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP),
+                        )
+                    } else item
+                }
+            } else {
+                resized.map { item ->
+                    if (item.id == targetId) item.copy(heightDp = nh.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)) else item
+                }
+            }
+        } else {
+            val targetH = neighbor.heightDp.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+            val wDiffRatio = kotlin.math.abs(target.colSpan - neighbor.colSpan).toFloat() /
+                maxOf(target.colSpan, neighbor.colSpan).coerceAtLeast(1).toFloat()
+            val matchShape = wDiffRatio <= closeRatio
+            items.map { item ->
+                if (item.id == targetId) {
+                    clampItem(
+                        item.copy(
+                            heightDp = targetH,
+                            shape = if (matchShape) neighbor.shape else item.shape,
+                            cornerRadiusDp = if (matchShape) neighbor.cornerRadiusDp else item.cornerRadiusDp,
+                        ),
+                    )
+                } else {
+                    item
+                }
+            }
+        }
+    }
+
+    /**
+     * One-tap exact copy of [neighborId]'s width, height, and shape onto [targetId].
+     * Large special widgets (D-Pad, Trackpad, Joystick, Gear Dial) are always excluded.
+     */
+    fun copyNeighborSizeAndShape(
+        items: List<RemoteCanvasItem>,
+        targetId: String,
+        neighborId: String,
+        isFreeCanvas: Boolean,
+        canvasWidthDp: Float = FREE_DEFAULT_CANVAS_WIDTH_DP,
+    ): List<RemoteCanvasItem> {
+        val target = items.firstOrNull { it.id == targetId } ?: return items
+        val neighbor = items.firstOrNull { it.id == neighborId } ?: return items
+        if (!isEligibleForSizeMatch(target) || !isEligibleForSizeMatch(neighbor)) return items
+
+        return if (isFreeCanvas) {
+            val nw = (neighbor.freeWidthDp ?: target.freeWidthDp ?: FREE_MIN_BUTTON_WIDTH_DP)
+                .coerceIn(FREE_MIN_BUTTON_WIDTH_DP, FREE_MAX_BUTTON_WIDTH_DP)
+            val nh = (neighbor.freeHeightDp ?: neighbor.heightDp)
+                .coerceIn(FREE_MIN_BUTTON_HEIGHT_DP, FREE_MAX_BUTTON_HEIGHT_DP)
+            val resized = resizeFreeItem(
+                items = items,
+                itemId = targetId,
+                newWidthDp = nw,
+                newHeightDp = nh,
+                canvasWidthDp = canvasWidthDp,
+            )
+            resized.map { item ->
+                if (item.id == targetId) {
+                    clampItem(
+                        item.copy(
+                            shape = neighbor.shape,
+                            cornerRadiusDp = neighbor.cornerRadiusDp,
+                            heightDp = nh.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP),
+                        ),
+                    )
+                } else item
+            }
+        } else {
+            val targetH = neighbor.heightDp.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
+            val resized = resizeItemFromHandle(
+                items = items,
+                itemId = targetId,
+                newColSpan = neighbor.colSpan,
+                newHeightDp = targetH,
+            )
+            resized.map { item ->
+                if (item.id == targetId) {
+                    clampItem(
+                        item.copy(
+                            heightDp = targetH,
+                            shape = neighbor.shape,
+                            cornerRadiusDp = neighbor.cornerRadiusDp,
+                        ),
+                    )
+                } else item
+            }
+        }
+    }
 
     /** Clears all saved Free Canvas coordinates so items cleanly return to default Grid mode. */
     fun clearFreePositions(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> =

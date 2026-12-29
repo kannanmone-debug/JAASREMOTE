@@ -110,9 +110,13 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -402,7 +406,7 @@ private val SquircleTileShape: Shape = GenericShape { size, _ ->
     close()
 }
 
-private fun resolveTileShape(
+internal fun resolveTileShape(
     item: RemoteCanvasItem,
     customization: RemoteCustomizationConfig = RemoteCustomizationConfig(),
 ): Shape = when (item.shape) {
@@ -504,6 +508,7 @@ fun FreeformRemoteCanvas(
     onResizeStart: () -> Unit = {},
     onResizeEnd: () -> Unit = {},
     onResizeCancel: () -> Unit = {},
+    hiddenItemIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -513,8 +518,23 @@ fun FreeformRemoteCanvas(
     val safeItems = remember(baseSafeItems, dPadStyle, quadCornerButtons) {
         RemoteGridEngine.adjustBottomControlsForDPadStyle(baseSafeItems, dPadStyle, quadCornerButtons)
     }
-    val visibleItems = remember(safeItems, customization) {
+    val rawVisibleItems = remember(safeItems, customization) {
         RemoteGridEngine.applyCustomizationVisibility(safeItems, customization)
+    }
+    val visibleItems = remember(rawVisibleItems, hiddenItemIds, isEditMode, canvasLayoutMode) {
+        if (hiddenItemIds.isEmpty() || isEditMode || canvasLayoutMode != CanvasLayoutMode.GRID) {
+            rawVisibleItems
+        } else {
+            val remaining = rawVisibleItems.filterNot { it.id in hiddenItemIds }
+            val occupiedRows = remaining.filterNot { it.isHidden }
+                .flatMap { item -> item.row until (item.row + item.rowSpan.coerceAtLeast(1)) }
+                .toSortedSet()
+            val rowRemap = occupiedRows.withIndex().associate { (newIdx, oldRow) -> oldRow to newIdx }
+            remaining.map { item ->
+                val mappedRow = rowRemap[item.row] ?: item.row
+                if (mappedRow != item.row) item.copy(row = mappedRow) else item
+            }
+        }
     }
     val normalizedCorners = remember(quadCornerButtons) { QuadCornerCodec.normalize(quadCornerButtons) }
     var selectedId by remember(isEditMode) { mutableStateOf<String?>(null) }
@@ -543,6 +563,8 @@ fun FreeformRemoteCanvas(
     var pendingAutoFit by remember(isEditMode) { mutableStateOf<PendingAutoFit?>(null) }
     var focusedBarTarget by remember(isEditMode) { mutableStateOf<String?>(null) }
     var activeResizeLabel by remember { mutableStateOf<String?>(null) }
+    var autoMatchSizeEnabled by remember { mutableStateOf(true) }
+    var canvasLayoutCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var showInlineAddSheet by remember(isEditMode) { mutableStateOf(false) }
 
     val editEntryPop = remember { Animatable(1f) }
@@ -815,6 +837,7 @@ fun FreeformRemoteCanvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(canvasHeightDp)
+                    .onGloballyPositioned { canvasLayoutCoords = it }
                     .then(
                         if (isEditMode) {
                             Modifier.clickable(
@@ -868,12 +891,17 @@ fun FreeformRemoteCanvas(
                 }
                 var activeAlignGuides by remember { mutableStateOf(FreeAlignGuides()) }
 
-                // Dashed 1.dp magnetic alignment guides when dragging in Free Canvas mode
+                // Dashed 1.dp magnetic alignment & neighbor size-match guides when dragging in Free Canvas mode
                 if (isEditMode && isFreeCanvas && draggingId != null) {
                     val vGuideDp = activeAlignGuides.verticalGuideXdp
                     val hGuideDp = activeAlignGuides.horizontalGuideYdp
-                    if (vGuideDp != null || hGuideDp != null) {
+                    val matchedNeighborId = activeAlignGuides.matchedNeighborId
+                    val matchedLabel = activeAlignGuides.sizeMatchLabel
+                    if (vGuideDp != null || hGuideDp != null || matchedNeighborId != null) {
                         val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+                        val matchedNeighbor = if (matchedNeighborId != null) {
+                            freeSeededVisibleItems.firstOrNull { it.id == matchedNeighborId }
+                        } else null
                         Canvas(modifier = Modifier.fillMaxSize().zIndex(9f)) {
                             val guideColor = themeAccent.copy(alpha = 0.80f)
                             val strokePx = 1.dp.toPx()
@@ -895,6 +923,42 @@ fun FreeformRemoteCanvas(
                                     end = Offset(size.width, yPx),
                                     strokeWidth = strokePx,
                                     pathEffect = dashEffect,
+                                )
+                            }
+                            if (matchedNeighbor != null) {
+                                val nx = (matchedNeighbor.freeXdp ?: 0f).dp.toPx()
+                                val ny = (matchedNeighbor.freeYdp ?: 0f).dp.toPx()
+                                val nw = (matchedNeighbor.freeWidthDp ?: 0f).dp.toPx()
+                                val nh = (matchedNeighbor.freeHeightDp ?: matchedNeighbor.heightDp).dp.toPx()
+                                if (nw > 1f && nh > 1f) {
+                                    drawRoundRect(
+                                        color = themeAccent.copy(alpha = 0.90f),
+                                        topLeft = Offset(nx - 2.dp.toPx(), ny - 2.dp.toPx()),
+                                        size = Size(nw + 4.dp.toPx(), nh + 4.dp.toPx()),
+                                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                                        style = Stroke(width = 1.5.dp.toPx(), pathEffect = dashEffect),
+                                    )
+                                }
+                            }
+                        }
+                        if (matchedNeighbor != null && matchedLabel != null) {
+                            val nxDp = (matchedNeighbor.freeXdp ?: 0f)
+                            val nyDp = ((matchedNeighbor.freeYdp ?: 0f) - 22f).coerceAtLeast(0f)
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(15f)
+                                    .offset(x = nxDp.dp, y = nyDp.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surface.copy(alpha = 0.94f))
+                                    .border(1.dp, themeAccent.copy(alpha = 0.70f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = matchedLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = themeAccent,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -1142,6 +1206,8 @@ fun FreeformRemoteCanvas(
                 val latestOnResizeStart by rememberUpdatedState(onResizeStart)
                 val latestOnResizeEnd by rememberUpdatedState(onResizeEnd)
                 val latestOnResizeCancel by rememberUpdatedState(onResizeCancel)
+                val latestAutoMatchSize by rememberUpdatedState(autoMatchSizeEnabled)
+                val latestCanvasCoords by rememberUpdatedState(canvasLayoutCoords)
                 val latestFreeSeededAll by rememberUpdatedState(
                     if (isFreeCanvas) {
                         RemoteGridEngine.seedFreePositionsFromGrid(
@@ -1187,14 +1253,16 @@ fun FreeformRemoteCanvas(
                     val rawWPx = slotWPx.coerceAtLeast(with(density) { 28.dp.toPx() })
                     val finalHPx = desiredHPx.coerceAtLeast(with(density) { 36.dp.toPx() })
 
-                    val isCircleSquare = item.shape == RemoteCanvasShape.CIRCLE
+                    // Allow CIRCLE, PILL, and split top-bar buttons to stretch freely into ovals/capsules
+                    // horizontally and vertically instead of forcing a 1:1 square bounding box.
                     val isOvalNarrow = item.shape == RemoteCanvasShape.OVAL &&
+                        !RemoteGridEngine.isSplitBarAction(item.action) &&
                         abs(rawWPx - finalHPx) < with(density) { 10.dp.toPx() }
-                    val gridRenderWPx = if (isCircleSquare) minOf(rawWPx, finalHPx) else rawWPx
-                    val gridRenderHPx = when {
-                        isCircleSquare -> minOf(rawWPx, finalHPx)
-                        isOvalNarrow -> (finalHPx * 0.78f).coerceAtLeast(with(density) { 34.dp.toPx() })
-                        else -> finalHPx
+                    val gridRenderWPx = rawWPx
+                    val gridRenderHPx = if (isOvalNarrow) {
+                        (finalHPx * 0.78f).coerceAtLeast(with(density) { RemoteGridEngine.MIN_BUTTON_HEIGHT_DP.dp.toPx() })
+                    } else {
+                        finalHPx
                     }
 
                     val gridBaseXPx = (slotXPx + (slotWPx - gridRenderWPx) / 2f)
@@ -1203,23 +1271,33 @@ fun FreeformRemoteCanvas(
                     val gridBaseYPx = (slotYPx + (safeSlotHPx - gridRenderHPx) / 2f).coerceAtLeast(0f)
 
                     val squareLocked = RemoteGridEngine.isSquareLocked(item)
+                    val dpadOrPad = RemoteGridEngine.isDpadOrPad(item)
+                    val touchpadLike = item.action == RemoteGridEngine.NAV_TOUCHPAD
                     val freeMinW = when {
-                        RemoteGridEngine.isDpadOrPad(item) -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
-                        item.action == RemoteGridEngine.NAV_TOUCHPAD -> RemoteGridEngine.FREE_MIN_TOUCHPAD_WIDTH_DP
+                        dpadOrPad -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                        touchpadLike -> RemoteGridEngine.FREE_MIN_TOUCHPAD_WIDTH_DP
                         else -> RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
                     }
+                    val freeMaxW = if (dpadOrPad || touchpadLike) {
+                        totalWidthDp
+                    } else {
+                        minOf(totalWidthDp, RemoteGridEngine.FREE_MAX_BUTTON_WIDTH_DP).coerceAtLeast(freeMinW)
+                    }
                     val freeMinH = when {
-                        RemoteGridEngine.isDpadOrPad(item) -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
-                        item.action == RemoteGridEngine.NAV_TOUCHPAD -> RemoteGridEngine.FREE_MIN_TOUCHPAD_HEIGHT_DP
+                        dpadOrPad -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                        touchpadLike -> RemoteGridEngine.FREE_MIN_TOUCHPAD_HEIGHT_DP
                         else -> RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
                     }
-                    val freeMaxH = if (RemoteGridEngine.isDpadOrPad(item)) RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP
-                    else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP * 2f
+                    val freeMaxH = when {
+                        dpadOrPad -> RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP
+                        touchpadLike -> 300f
+                        else -> RemoteGridEngine.FREE_MAX_BUTTON_HEIGHT_DP
+                    }
                     val rawFreeW = (item.freeWidthDp ?: with(density) { gridRenderWPx.toDp().value })
-                        .coerceIn(freeMinW, totalWidthDp)
+                        .coerceIn(freeMinW, freeMaxW)
                     val rawFreeH = (item.freeHeightDp ?: with(density) { gridRenderHPx.toDp().value })
                         .coerceIn(freeMinH, freeMaxH)
-                    val freeWDp = if (squareLocked) minOf(rawFreeW, rawFreeH).coerceIn(freeMinW, totalWidthDp) else rawFreeW
+                    val freeWDp = if (squareLocked) minOf(rawFreeW, rawFreeH).coerceIn(freeMinW, freeMaxW) else rawFreeW
                     val freeHDp = if (squareLocked) freeWDp else rawFreeH
                     val freeXDp = (item.freeXdp ?: with(density) { gridBaseXPx.toDp().value })
                         .coerceIn(0f, (totalWidthDp - freeWDp).coerceAtLeast(0f))
@@ -1323,6 +1401,7 @@ fun FreeformRemoteCanvas(
                             var rawLiveDy = 0f
                             var snappedXDp = freeXDp
                             var snappedYDp = freeYDp
+                            var lastMatchedNeighborId: String? = null
                             detectDragGestures(
                                 onDragStart = {
                                     activeTab = null
@@ -1337,6 +1416,7 @@ fun FreeformRemoteCanvas(
                                     rawLiveDy = 0f
                                     snappedXDp = freeXDp
                                     snappedYDp = freeYDp
+                                    lastMatchedNeighborId = null
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
@@ -1354,9 +1434,11 @@ fun FreeformRemoteCanvas(
                                         widthDp = freeWDp,
                                         heightDp = freeHDp,
                                         canvasWidthDp = totalWidthDp,
+                                        autoMatchSize = latestAutoMatchSize,
                                     )
                                     snappedXDp = snap.snappedXdp
                                     snappedYDp = snap.snappedYdp.coerceIn(0f, maxYDp)
+                                    lastMatchedNeighborId = snap.guides.matchedNeighborId
                                     liveDx = with(density) { snappedXDp.dp.toPx() } - baseXPx
                                     liveDy = with(density) { snappedYDp.dp.toPx() } - baseYPx
                                     activeAlignGuides = snap.guides
@@ -1364,21 +1446,33 @@ fun FreeformRemoteCanvas(
                                 onDragEnd = {
                                     val finalXDp = snappedXDp
                                     val finalYDp = snappedYDp
+                                    val matchId = lastMatchedNeighborId
                                     draggingId = null
                                     activeAlignGuides = FreeAlignGuides()
                                     liveDx = 0f
                                     liveDy = 0f
                                     rawLiveDx = 0f
                                     rawLiveDy = 0f
-                                    latestOnItemsChange(
-                                        RemoteGridEngine.moveFreeItem(
-                                            items = latestFreeSeededAll,
-                                            itemId = item.id,
-                                            newXdp = finalXDp,
-                                            newYdp = finalYDp,
-                                            canvasWidthDp = totalWidthDp,
-                                        ),
+                                    lastMatchedNeighborId = null
+                                    val moved = RemoteGridEngine.moveFreeItem(
+                                        items = latestFreeSeededAll,
+                                        itemId = item.id,
+                                        newXdp = finalXDp,
+                                        newYdp = finalYDp,
+                                        canvasWidthDp = totalWidthDp,
                                     )
+                                    val finalItems = if (latestAutoMatchSize && matchId != null) {
+                                        RemoteGridEngine.applyNeighborSizeAndShapeMatch(
+                                            items = moved,
+                                            targetId = item.id,
+                                            neighborId = matchId,
+                                            isFreeCanvas = true,
+                                            canvasWidthDp = totalWidthDp,
+                                        )
+                                    } else {
+                                        moved
+                                    }
+                                    latestOnItemsChange(finalItems)
                                 },
                                 onDragCancel = {
                                     draggingId = null
@@ -1387,6 +1481,7 @@ fun FreeformRemoteCanvas(
                                     liveDy = 0f
                                     rawLiveDx = 0f
                                     rawLiveDy = 0f
+                                    lastMatchedNeighborId = null
                                 },
                             )
                         }
@@ -1477,18 +1572,39 @@ fun FreeformRemoteCanvas(
                                         )
                                     } else if (finalPlan is RemoteGridEngine.DragDropPlan.SideBySide) {
                                         pendingAutoFit = null
-                                        onItemsChange(finalPlan.resolvedItems)
+                                        val nextList = if (latestAutoMatchSize) {
+                                            val neighbor = RemoteGridEngine.findNearestRowNeighborGrid(finalPlan.resolvedItems, item.id)
+                                            if (neighbor != null) {
+                                                RemoteGridEngine.applyNeighborSizeAndShapeMatch(
+                                                    items = finalPlan.resolvedItems,
+                                                    targetId = item.id,
+                                                    neighborId = neighbor.id,
+                                                    isFreeCanvas = false,
+                                                )
+                                            } else finalPlan.resolvedItems
+                                        } else finalPlan.resolvedItems
+                                        onItemsChange(nextList)
                                     } else if (tRow >= 0 && tCol >= 0) {
                                         pendingAutoFit = null
-                                        onItemsChange(
-                                            RemoteGridEngine.moveOrInsert(
-                                                items = safeItems,
-                                                itemId = item.id,
-                                                targetRow = tRow,
-                                                targetCol = tCol,
-                                                pointerCenterCol = tCenterCol,
-                                            ),
+                                        val movedList = RemoteGridEngine.moveOrInsert(
+                                            items = safeItems,
+                                            itemId = item.id,
+                                            targetRow = tRow,
+                                            targetCol = tCol,
+                                            pointerCenterCol = tCenterCol,
                                         )
+                                        val nextList = if (latestAutoMatchSize) {
+                                            val neighbor = RemoteGridEngine.findNearestRowNeighborGrid(movedList, item.id)
+                                            if (neighbor != null) {
+                                                RemoteGridEngine.applyNeighborSizeAndShapeMatch(
+                                                    items = movedList,
+                                                    targetId = item.id,
+                                                    neighborId = neighbor.id,
+                                                    isFreeCanvas = false,
+                                                )
+                                            } else movedList
+                                        } else movedList
+                                        onItemsChange(nextList)
                                     }
                                 },
                                 onDragCancel = {
@@ -1739,6 +1855,9 @@ fun FreeformRemoteCanvas(
                                 }
 
                                 // Single bottom-right corner arc resize handle (↘)
+                                // Measures pointer delta in unscaled canvas space so resizing the parent box
+                                // or running inside ScaledRemotePreview never causes runaway feedback drift.
+                                var handleLayoutCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -1746,24 +1865,36 @@ fun FreeformRemoteCanvas(
                                         .offset(x = 12.dp - cornerInsetDp, y = 12.dp - cornerInsetDp)
                                         .zIndex(13f)
                                         .size(32.dp)
+                                        .onGloballyPositioned { handleLayoutCoords = it }
                                         .pointerInput(item.id, subColUnitPx, density, isFreeCanvas, totalWidthDp, squareLocked) {
                                             var startWidthPx = 0f
                                             var startWidthDp = freeWDp
                                             var startHDp = if (isFreeCanvas) freeHDp else item.heightDp
-                                            var accumDx = 0f
-                                            var accumDy = 0f
+                                            var startCanvasPos: Offset? = null
+                                            var fallbackAccumDx = 0f
+                                            var fallbackAccumDy = 0f
+                                            var startItemsSnapshot: List<RemoteCanvasItem> = emptyList()
                                             detectDragGestures(
-                                                onDragStart = {
-                                                    accumDx = 0f
-                                                    accumDy = 0f
+                                                onDragStart = { startOffset ->
+                                                    fallbackAccumDx = 0f
+                                                    fallbackAccumDy = 0f
+                                                    val cCoords = latestCanvasCoords
+                                                    val hCoords = handleLayoutCoords
+                                                    startCanvasPos = if (cCoords != null && hCoords != null && cCoords.isAttached && hCoords.isAttached) {
+                                                        cCoords.localPositionOf(hCoords, startOffset)
+                                                    } else {
+                                                        null
+                                                    }
                                                     latestOnResizeStart()
                                                     if (isFreeCanvas) {
-                                                        val cur = latestFreeSeededAll.firstOrNull { it.id == item.id } ?: item
+                                                        startItemsSnapshot = latestFreeSeededAll
+                                                        val cur = startItemsSnapshot.firstOrNull { it.id == item.id } ?: item
                                                         startWidthDp = cur.freeWidthDp ?: freeWDp
                                                         startHDp = cur.freeHeightDp ?: freeHDp
                                                         activeResizeLabel = "${startWidthDp.roundToInt()} × ${startHDp.roundToInt()} dp"
                                                     } else {
-                                                        val cur = latestSafeItems.firstOrNull { it.id == item.id } ?: item
+                                                        startItemsSnapshot = latestSafeItems
+                                                        val cur = startItemsSnapshot.firstOrNull { it.id == item.id } ?: item
                                                         startWidthPx = cur.colSpan * subColUnitPx - gapPx
                                                         startHDp = cur.heightDp
                                                         activeResizeLabel = "${cur.colSpan}/12 · ${startHDp.roundToInt()}dp"
@@ -1771,11 +1902,27 @@ fun FreeformRemoteCanvas(
                                                 },
                                                 onDrag = { change, drag ->
                                                     change.consume()
-                                                    accumDx += drag.x
-                                                    accumDy += drag.y
-                                                    val deltaDp = with(density) { accumDy.toDp().value }
+                                                    val cCoords = latestCanvasCoords
+                                                    val hCoords = handleLayoutCoords
+                                                    val anchor = startCanvasPos
+                                                    val totalDx: Float
+                                                    val totalDy: Float
+                                                    if (anchor != null && cCoords != null && hCoords != null && cCoords.isAttached && hCoords.isAttached) {
+                                                        val curCanvasPos = cCoords.localPositionOf(hCoords, change.position)
+                                                        totalDx = curCanvasPos.x - anchor.x
+                                                        totalDy = curCanvasPos.y - anchor.y
+                                                    } else {
+                                                        fallbackAccumDx += drag.x
+                                                        fallbackAccumDy += drag.y
+                                                        totalDx = fallbackAccumDx
+                                                        totalDy = fallbackAccumDy
+                                                    }
+                                                    val deltaDp = totalDy / density.density
+                                                    val baseList = startItemsSnapshot.ifEmpty {
+                                                        if (isFreeCanvas) latestFreeSeededAll else latestSafeItems
+                                                    }
                                                     if (isFreeCanvas) {
-                                                        val deltaWDp = with(density) { accumDx.toDp().value }
+                                                        val deltaWDp = totalDx / density.density
                                                         val targetW = if (squareLocked) {
                                                             maxOf(startWidthDp + deltaWDp, startHDp + deltaDp)
                                                         } else {
@@ -1783,7 +1930,7 @@ fun FreeformRemoteCanvas(
                                                         }
                                                         val targetH = if (squareLocked) targetW else startHDp + deltaDp
                                                         val updated = RemoteGridEngine.resizeFreeItem(
-                                                            items = latestFreeSeededAll,
+                                                            items = baseList,
                                                             itemId = item.id,
                                                             newWidthDp = targetW,
                                                             newHeightDp = targetH,
@@ -1796,20 +1943,19 @@ fun FreeformRemoteCanvas(
                                                         latestOnLiveItemsChange(updated)
                                                     } else {
                                                         val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
-                                                        val nextColSpan = ((startWidthPx + accumDx + gapPx) / subColUnitPx)
+                                                        val nextColSpan = ((startWidthPx + totalDx + gapPx) / subColUnitPx)
                                                             .roundToInt()
                                                             .coerceIn(minCol, RemoteGridEngine.GRID_COLUMNS)
                                                         val clampedH = if (squareLocked) {
                                                             val approxW = (nextColSpan * subColUnitPx - gapPx) / density.density
-                                                            (((approxW) / 2f).roundToInt() * 2f).coerceIn(minHDp, maxHDp)
+                                                            approxW.roundToInt().toFloat().coerceIn(minHDp, maxHDp)
                                                         } else {
-                                                            (((startHDp + deltaDp) / 2f).roundToInt() * 2f).coerceIn(minHDp, maxHDp)
+                                                            (startHDp + deltaDp).roundToInt().toFloat().coerceIn(minHDp, maxHDp)
                                                         }
-                                                        val curList = latestSafeItems
                                                         activeResizeLabel = "$nextColSpan/12 · ${clampedH.roundToInt()}dp"
                                                         latestOnLiveItemsChange(
                                                             RemoteGridEngine.resizeItemFromHandle(
-                                                                items = curList,
+                                                                items = baseList,
                                                                 itemId = item.id,
                                                                 newColSpan = nextColSpan,
                                                                 newHeightDp = clampedH,
@@ -1818,10 +1964,14 @@ fun FreeformRemoteCanvas(
                                                     }
                                                 },
                                                 onDragEnd = {
+                                                    startCanvasPos = null
+                                                    startItemsSnapshot = emptyList()
                                                     activeResizeLabel = null
                                                     latestOnResizeEnd()
                                                 },
                                                 onDragCancel = {
+                                                    startCanvasPos = null
+                                                    startItemsSnapshot = emptyList()
                                                     activeResizeLabel = null
                                                     latestOnResizeCancel()
                                                 },
@@ -2241,6 +2391,70 @@ fun FreeformRemoteCanvas(
                                     )
                                 }
 
+                                // Auto-match size toggle + one-tap Match Nearby neighbor copier
+                                val moveSeededAll = if (isFreeCanvas) {
+                                    RemoteGridEngine.seedFreePositionsFromGrid(
+                                        items = safeItems,
+                                        canvasWidthDp = lastCanvasWidthDp,
+                                        gapDp = gapVal,
+                                        buttonSizeScale = customization.buttonSizeScale,
+                                        dpadScale = customization.dpadScale,
+                                        rowOffsetsDpOverride = rowOffsetsDp,
+                                        rowHeightsDpOverride = rowHeightsDp,
+                                    )
+                                } else safeItems
+                                val moveMatchNeighbor = if (selectedItem != null && RemoteGridEngine.isEligibleForSizeMatch(selectedItem)) {
+                                    if (isFreeCanvas) {
+                                        val sFree = moveSeededAll.firstOrNull { it.id == selectedItem.id }
+                                        if (sFree != null) {
+                                            RemoteGridEngine.findNearestRowNeighborFree(
+                                                items = moveSeededAll,
+                                                targetId = sFree.id,
+                                                xDp = sFree.freeXdp ?: 0f,
+                                                yDp = sFree.freeYdp ?: 0f,
+                                                widthDp = sFree.freeWidthDp ?: RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
+                                                heightDp = sFree.freeHeightDp ?: sFree.heightDp,
+                                            )
+                                        } else null
+                                    } else {
+                                        RemoteGridEngine.findNearestRowNeighborGrid(safeItems, selectedItem.id)
+                                    }
+                                } else null
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CompactOptionChip(
+                                        label = "Auto-match size",
+                                        selected = autoMatchSizeEnabled,
+                                        accent = themeAccent,
+                                        onClick = { autoMatchSizeEnabled = !autoMatchSizeEnabled },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("auto_match_size_toggle"),
+                                    )
+                                    if (selectedItem != null && moveMatchNeighbor != null) {
+                                        CompactOptionChip(
+                                            label = "Match Nearby",
+                                            selected = false,
+                                            accent = themeAccent,
+                                            onClick = {
+                                                onItemsChange(
+                                                    RemoteGridEngine.copyNeighborSizeAndShape(
+                                                        items = moveSeededAll,
+                                                        targetId = selectedItem.id,
+                                                        neighborId = moveMatchNeighbor.id,
+                                                        isFreeCanvas = isFreeCanvas,
+                                                        canvasWidthDp = lastCanvasWidthDp,
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("match_nearby_button"),
+                                        )
+                                    }
+                                }
+
                                 if (selectedItem == null) {
                                     Column(
                                         modifier = Modifier
@@ -2482,21 +2696,73 @@ fun FreeformRemoteCanvas(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textSecondary,
                                     )
-                                    if (selectedItem != null && selectedItem.rowSpan == 1 && !RemoteGridEngine.isDpadOrPad(selectedItem)) {
-                                        CompactOptionChip(
-                                            label = "Auto-Fit Row",
-                                            selected = false,
-                                            accent = themeAccent,
-                                            onClick = {
-                                                onItemsChange(
-                                                    RemoteGridEngine.autoFitRow(
-                                                        items = safeItems,
-                                                        targetRow = selectedItem.row,
-                                                    ),
-                                                )
-                                            },
-                                            modifier = Modifier.testTag("autofit_row_button"),
-                                        )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val sizeSeededAll = if (isFreeCanvas) {
+                                            RemoteGridEngine.seedFreePositionsFromGrid(
+                                                items = safeItems,
+                                                canvasWidthDp = lastCanvasWidthDp,
+                                                gapDp = gapVal,
+                                                buttonSizeScale = customization.buttonSizeScale,
+                                                dpadScale = customization.dpadScale,
+                                                rowOffsetsDpOverride = rowOffsetsDp,
+                                                rowHeightsDpOverride = rowHeightsDp,
+                                            )
+                                        } else safeItems
+                                        val sizeNeighbor = if (selectedItem != null && RemoteGridEngine.isEligibleForSizeMatch(selectedItem)) {
+                                            if (isFreeCanvas) {
+                                                val sf = sizeSeededAll.firstOrNull { it.id == selectedItem.id }
+                                                if (sf != null) {
+                                                    RemoteGridEngine.findNearestRowNeighborFree(
+                                                        items = sizeSeededAll,
+                                                        targetId = sf.id,
+                                                        xDp = sf.freeXdp ?: 0f,
+                                                        yDp = sf.freeYdp ?: 0f,
+                                                        widthDp = sf.freeWidthDp ?: RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
+                                                        heightDp = sf.freeHeightDp ?: sf.heightDp,
+                                                    )
+                                                } else null
+                                            } else {
+                                                RemoteGridEngine.findNearestRowNeighborGrid(safeItems, selectedItem.id)
+                                            }
+                                        } else null
+                                        if (selectedItem != null && sizeNeighbor != null) {
+                                            CompactOptionChip(
+                                                label = "Match Nearby",
+                                                selected = false,
+                                                accent = themeAccent,
+                                                onClick = {
+                                                    onItemsChange(
+                                                        RemoteGridEngine.copyNeighborSizeAndShape(
+                                                            items = sizeSeededAll,
+                                                            targetId = selectedItem.id,
+                                                            neighborId = sizeNeighbor.id,
+                                                            isFreeCanvas = isFreeCanvas,
+                                                            canvasWidthDp = lastCanvasWidthDp,
+                                                        ),
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("size_match_nearby_button"),
+                                            )
+                                        }
+                                        if (selectedItem != null && selectedItem.rowSpan == 1 && !RemoteGridEngine.isDpadOrPad(selectedItem)) {
+                                            CompactOptionChip(
+                                                label = "Auto-Fit Row",
+                                                selected = false,
+                                                accent = themeAccent,
+                                                onClick = {
+                                                    onItemsChange(
+                                                        RemoteGridEngine.autoFitRow(
+                                                            items = safeItems,
+                                                            targetRow = selectedItem.row,
+                                                        ),
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("autofit_row_button"),
+                                            )
+                                        }
                                     }
                                 }
                                 Row(
@@ -2557,78 +2823,174 @@ fun FreeformRemoteCanvas(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        DimensionStepperSlider(
-                                            label = "Width",
-                                            valueLabel = formatColSpanLabel(selectedItem.colSpan),
-                                            value = selectedItem.colSpan.toFloat(),
-                                            valueRange = minCol.toFloat()..RemoteGridEngine.GRID_COLUMNS.toFloat(),
-                                            step = 1f,
-                                            accent = themeAccent,
-                                            onValueChange = { next ->
-                                                val nextCols = next.roundToInt().coerceIn(
-                                                    minCol,
-                                                    RemoteGridEngine.GRID_COLUMNS,
-                                                )
-                                                if (nextCols != selectedItem.colSpan) {
+                                        if (isFreeCanvas) {
+                                            val seededForSize = RemoteGridEngine.seedFreePositionsFromGrid(
+                                                items = safeItems,
+                                                canvasWidthDp = lastCanvasWidthDp,
+                                                gapDp = gapVal,
+                                                buttonSizeScale = customization.buttonSizeScale,
+                                                dpadScale = customization.dpadScale,
+                                                rowOffsetsDpOverride = rowOffsetsDp,
+                                                rowHeightsDpOverride = rowHeightsDp,
+                                            )
+                                            val freeItem = seededForSize.firstOrNull { it.id == selectedItem.id } ?: selectedItem
+                                            val touchpadLike = selectedItem.action == RemoteGridEngine.NAV_TOUCHPAD
+                                            val wMin = when {
+                                                isDpad -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                                                touchpadLike -> RemoteGridEngine.FREE_MIN_TOUCHPAD_WIDTH_DP
+                                                else -> RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
+                                            }
+                                            val wMax = if (isDpad || touchpadLike) {
+                                                lastCanvasWidthDp.coerceAtLeast(wMin)
+                                            } else {
+                                                minOf(lastCanvasWidthDp, RemoteGridEngine.FREE_MAX_BUTTON_WIDTH_DP).coerceAtLeast(wMin)
+                                            }
+                                            val hMin = when {
+                                                isDpad -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
+                                                touchpadLike -> RemoteGridEngine.FREE_MIN_TOUCHPAD_HEIGHT_DP
+                                                else -> RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
+                                            }
+                                            val hMax = when {
+                                                isDpad -> RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP
+                                                touchpadLike -> 300f
+                                                else -> RemoteGridEngine.FREE_MAX_BUTTON_HEIGHT_DP
+                                            }
+                                            val curW = (freeItem.freeWidthDp ?: wMin).coerceIn(wMin, wMax)
+                                            val curH = (freeItem.freeHeightDp ?: freeItem.heightDp).coerceIn(hMin, hMax)
+                                            DimensionStepperSlider(
+                                                label = "Width",
+                                                valueLabel = "${curW.roundToInt()}dp",
+                                                value = curW,
+                                                valueRange = wMin..wMax,
+                                                step = 1f,
+                                                accent = themeAccent,
+                                                onValueChange = { next ->
                                                     onItemsChange(
-                                                        RemoteGridEngine.resizeItem(
-                                                            items = safeItems,
+                                                        RemoteGridEngine.resizeFreeItem(
+                                                            items = seededForSize,
                                                             itemId = selectedItem.id,
-                                                            newColSpan = nextCols,
-                                                            newRowSpan = selectedItem.rowSpan,
+                                                            newWidthDp = next.roundToInt().toFloat(),
+                                                            canvasWidthDp = lastCanvasWidthDp,
                                                         ),
                                                     )
-                                                }
-                                            },
-                                            onLiveValueChange = { next ->
-                                                val nextCols = next.roundToInt().coerceIn(
-                                                    minCol,
-                                                    RemoteGridEngine.GRID_COLUMNS,
-                                                )
-                                                if (nextCols != selectedItem.colSpan) {
+                                                },
+                                                onLiveValueChange = { next ->
                                                     onLiveItemsChange(
-                                                        RemoteGridEngine.resizeItem(
-                                                            items = safeItems,
+                                                        RemoteGridEngine.resizeFreeItem(
+                                                            items = seededForSize,
                                                             itemId = selectedItem.id,
-                                                            newColSpan = nextCols,
-                                                            newRowSpan = selectedItem.rowSpan,
+                                                            newWidthDp = next.roundToInt().toFloat(),
+                                                            canvasWidthDp = lastCanvasWidthDp,
                                                         ),
                                                     )
-                                                }
-                                            },
-                                            onSliderDragStart = onResizeStart,
-                                            onSliderDragEnd = onResizeEnd,
-                                        )
-                                        val hMin = if (isDpad) RemoteGridEngine.MIN_DPAD_HEIGHT_DP else RemoteGridEngine.MIN_BUTTON_HEIGHT_DP
-                                        val hMax = if (isDpad) RemoteGridEngine.MAX_DPAD_HEIGHT_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP
-                                        DimensionStepperSlider(
-                                            label = "Height",
-                                            valueLabel = "${selectedItem.heightDp.roundToInt()}dp",
-                                            value = selectedItem.heightDp.coerceIn(hMin, hMax),
-                                            valueRange = hMin..hMax,
-                                            step = 4f,
-                                            accent = themeAccent,
-                                            onValueChange = { next ->
-                                                onItemsChange(
-                                                    RemoteGridEngine.updateItemDimensions(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        heightDp = next,
-                                                    ),
-                                                )
-                                            },
-                                            onLiveValueChange = { next ->
-                                                onLiveItemsChange(
-                                                    RemoteGridEngine.updateItemDimensions(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        heightDp = next,
-                                                    ),
-                                                )
-                                            },
-                                            onSliderDragStart = onResizeStart,
-                                            onSliderDragEnd = onResizeEnd,
-                                        )
+                                                },
+                                                onSliderDragStart = onResizeStart,
+                                                onSliderDragEnd = onResizeEnd,
+                                            )
+                                            DimensionStepperSlider(
+                                                label = "Height",
+                                                valueLabel = "${curH.roundToInt()}dp",
+                                                value = curH,
+                                                valueRange = hMin..hMax,
+                                                step = 1f,
+                                                accent = themeAccent,
+                                                onValueChange = { next ->
+                                                    onItemsChange(
+                                                        RemoteGridEngine.resizeFreeItem(
+                                                            items = seededForSize,
+                                                            itemId = selectedItem.id,
+                                                            newHeightDp = next.roundToInt().toFloat(),
+                                                            canvasWidthDp = lastCanvasWidthDp,
+                                                        ),
+                                                    )
+                                                },
+                                                onLiveValueChange = { next ->
+                                                    onLiveItemsChange(
+                                                        RemoteGridEngine.resizeFreeItem(
+                                                            items = seededForSize,
+                                                            itemId = selectedItem.id,
+                                                            newHeightDp = next.roundToInt().toFloat(),
+                                                            canvasWidthDp = lastCanvasWidthDp,
+                                                        ),
+                                                    )
+                                                },
+                                                onSliderDragStart = onResizeStart,
+                                                onSliderDragEnd = onResizeEnd,
+                                            )
+                                        } else {
+                                            DimensionStepperSlider(
+                                                label = "Width",
+                                                valueLabel = formatColSpanLabel(selectedItem.colSpan),
+                                                value = selectedItem.colSpan.toFloat(),
+                                                valueRange = minCol.toFloat()..RemoteGridEngine.GRID_COLUMNS.toFloat(),
+                                                step = 1f,
+                                                accent = themeAccent,
+                                                onValueChange = { next ->
+                                                    val nextCols = next.roundToInt().coerceIn(
+                                                        minCol,
+                                                        RemoteGridEngine.GRID_COLUMNS,
+                                                    )
+                                                    if (nextCols != selectedItem.colSpan) {
+                                                        onItemsChange(
+                                                            RemoteGridEngine.resizeItem(
+                                                                items = safeItems,
+                                                                itemId = selectedItem.id,
+                                                                newColSpan = nextCols,
+                                                                newRowSpan = selectedItem.rowSpan,
+                                                            ),
+                                                        )
+                                                    }
+                                                },
+                                                onLiveValueChange = { next ->
+                                                    val nextCols = next.roundToInt().coerceIn(
+                                                        minCol,
+                                                        RemoteGridEngine.GRID_COLUMNS,
+                                                    )
+                                                    if (nextCols != selectedItem.colSpan) {
+                                                        onLiveItemsChange(
+                                                            RemoteGridEngine.resizeItem(
+                                                                items = safeItems,
+                                                                itemId = selectedItem.id,
+                                                                newColSpan = nextCols,
+                                                                newRowSpan = selectedItem.rowSpan,
+                                                            ),
+                                                        )
+                                                    }
+                                                },
+                                                onSliderDragStart = onResizeStart,
+                                                onSliderDragEnd = onResizeEnd,
+                                            )
+                                            val hMin = if (isDpad) RemoteGridEngine.MIN_DPAD_HEIGHT_DP else RemoteGridEngine.MIN_BUTTON_HEIGHT_DP
+                                            val hMax = if (isDpad) RemoteGridEngine.MAX_DPAD_HEIGHT_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP
+                                            DimensionStepperSlider(
+                                                label = "Height",
+                                                valueLabel = "${selectedItem.heightDp.roundToInt()}dp",
+                                                value = selectedItem.heightDp.coerceIn(hMin, hMax),
+                                                valueRange = hMin..hMax,
+                                                step = 1f,
+                                                accent = themeAccent,
+                                                onValueChange = { next ->
+                                                    onItemsChange(
+                                                        RemoteGridEngine.updateItemDimensions(
+                                                            items = safeItems,
+                                                            itemId = selectedItem.id,
+                                                            heightDp = next.roundToInt().toFloat(),
+                                                        ),
+                                                    )
+                                                },
+                                                onLiveValueChange = { next ->
+                                                    onLiveItemsChange(
+                                                        RemoteGridEngine.updateItemDimensions(
+                                                            items = safeItems,
+                                                            itemId = selectedItem.id,
+                                                            heightDp = next.roundToInt().toFloat(),
+                                                        ),
+                                                    )
+                                                },
+                                                onSliderDragStart = onResizeStart,
+                                                onSliderDragEnd = onResizeEnd,
+                                            )
+                                        }
                                         DimensionStepperSlider(
                                             label = "Overall Scale",
                                             valueLabel = "${(selectedItem.overallScale * 100f).roundToInt()}%",
@@ -3473,17 +3835,26 @@ private fun GridControlTile(
     val isPowerTile = item.action == "CMD:POWER" || item.iconKey == "power"
     val isBrandAppTile = item.action.startsWith("APP:")
     val themeAccent = item.accentColorHex?.let { parseAccentColor(it) } ?: colors.accent
+    val highContrastActiveFg = remember(themeAccent, colors.isDark) {
+        when {
+            colors.isDark && themeAccent.luminance() < 0.28f -> lerp(themeAccent, Color.White, 0.45f)
+            !colors.isDark && themeAccent.luminance() > 0.35f -> lerp(themeAccent, Color(0xFF0F172A), 0.58f)
+            !colors.isDark && themeAccent.luminance() > 0.18f -> lerp(themeAccent, Color(0xFF0F172A), 0.32f)
+            else -> themeAccent
+        }
+    }
     val iconColor = when {
         item.iconColorHex != null -> parseAccentColor(item.iconColorHex)
         isPowerTile -> if (colors.isDark) Color(0xFFFF6B6B) else Color(0xFFDC2626)
         isBrandAppTile && item.accentColorHex != null -> parseAccentColor(item.accentColorHex)
-        isSplitActive || item.accentColorHex != null -> themeAccent
+        isSplitActive -> highContrastActiveFg
+        item.accentColorHex != null -> themeAccent
         else -> themeText
     }
     val textColor = when {
         item.textColorHex != null -> parseAccentColor(item.textColorHex)
         isBrandAppTile -> themeText
-        isSplitActive -> themeAccent
+        isSplitActive -> highContrastActiveFg
         else -> themeText
     }
     val shape = resolveTileShape(item, customization)
@@ -3800,7 +4171,7 @@ private fun GridControlTile(
                 val isNarrow = widthDp < 88f
                 val stackVertical = (item.orientation == RemoteButtonOrientation.VERTICAL) ||
                     (isNarrow && heightDp >= 56f && effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT)
-                val horizPad = if (isNarrow) 4.dp else 8.dp
+                val horizPad = if (isNarrow) 6.dp else 10.dp
                 val iconDp = (RemoteGridEngine.computeProportionalIconDp(widthDp, heightDp, item.overallScale) *
                     customization.iconSizeScale).coerceIn(14f, 44f).dp
                 val baseFontSp = RemoteGridEngine.computeProportionalFontSp(widthDp, heightDp, item.overallScale)
@@ -3809,7 +4180,7 @@ private fun GridControlTile(
                 } else {
                     baseFontSp.sp
                 }
-                val iconSpacing = if (isNarrow) 3.dp else 6.dp
+                val iconSpacing = if (isNarrow) 4.dp else 6.dp
 
                 if (stackVertical) {
                     Column(
@@ -3827,7 +4198,7 @@ private fun GridControlTile(
                                     .clip(CircleShape)
                                     .background(dotColor),
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(4.dp))
                         }
                         if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY && !isSplitStatusTile) {
                             Icon(
@@ -3869,7 +4240,7 @@ private fun GridControlTile(
                                     .clip(CircleShape)
                                     .background(dotColor),
                             )
-                            Spacer(Modifier.width(if (isNarrow) 3.dp else 5.dp))
+                            Spacer(Modifier.width(if (isNarrow) 5.dp else 6.dp))
                         }
                         if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY && !isSplitStatusTile) {
                             Icon(

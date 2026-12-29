@@ -276,7 +276,7 @@ class RemoteCanvasLayoutTest {
             items = grid,
             itemId = "tall",
             widthScale = 2.0f,
-            heightDp = 140f,
+            heightDp = 220f,
             overallScale = 2.0f,
         ).first { it.id == "tall" }
         assertEquals(RemoteGridEngine.MAX_WIDTH_SCALE, clamped.widthScale, 0.001f)
@@ -1413,10 +1413,10 @@ class RemoteCanvasLayoutTest {
         assertNull(noSnap.guides.verticalGuideXdp)
         assertNull(noSnap.guides.horizontalGuideYdp)
 
-        // 3. Resize clamps to minWidthDp=44f, minHeightDp=40f, and freeXdp + freeWidthDp <= canvasWidthDp
+        // 3. Resize clamps to minWidthDp=40f, minHeightDp=34f, and freeXdp + freeWidthDp <= canvasWidthDp
         val shrunk = RemoteGridEngine.resizeFreeItem(items, "vol", newWidthDp = 10f, newHeightDp = 10f, canvasWidthDp = canvasW)
-        assertEquals(44f, shrunk.first { it.id == "vol" }.freeWidthDp ?: -1f, 0.001f)
-        assertEquals(40f, shrunk.first { it.id == "vol" }.freeHeightDp ?: -1f, 0.001f)
+        assertEquals(40f, shrunk.first { it.id == "vol" }.freeWidthDp ?: -1f, 0.001f)
+        assertEquals(34f, shrunk.first { it.id == "vol" }.freeHeightDp ?: -1f, 0.001f)
         assertEquals(dpad, shrunk.first { it.id == "dpad" })
 
         val movedNearRight = RemoteGridEngine.moveFreeItem(items, "vol", newXdp = 260f, newYdp = 120f, canvasWidthDp = canvasW)

@@ -112,6 +112,9 @@ import com.example.jaasremote.ui.components.ModeSelectorBar
 import com.example.jaasremote.ui.components.RemoteBackgroundPhotoLayer
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.jaasremote.ui.components.SplitModeTabsStrip
+import com.example.jaasremote.ui.components.extractSplitModeItemsForDisplay
+import com.example.jaasremote.ui.components.findTopHoistableSplitModeItems
 import com.example.jaasremote.ui.components.jaasSpringPress
 import com.example.jaasremote.ui.screens.modes.CustomButtonGesture
 import com.example.jaasremote.ui.screens.modes.KeyboardStudioPanel
@@ -678,6 +681,29 @@ fun LiquidGlassRemoteScreen(
             ) {
                 val compactHeight = maxHeight < 700.dp
 
+                val hoistedSplitModeItems = remember(activeGridItems, modeTabBarConfig, canvasLayoutMode, isFreeformEditMode) {
+                    findTopHoistableSplitModeItems(
+                        items = activeGridItems,
+                        modeTabBarConfig = modeTabBarConfig,
+                        canvasLayoutMode = canvasLayoutMode,
+                        isEditMode = isFreeformEditMode,
+                    )
+                }
+                val nonRemoteSplitModeItems = remember(
+                    activeGridItems,
+                    modeTabBarConfig,
+                    uiState.settings.showMediaTab,
+                    uiState.settings.showNumpadTab,
+                ) {
+                    extractSplitModeItemsForDisplay(
+                        items = activeGridItems,
+                        modeTabBarConfig = modeTabBarConfig,
+                        showMediaTab = uiState.settings.showMediaTab,
+                        showNumpadTab = uiState.settings.showNumpadTab,
+                        isGlassStyle = true,
+                    )
+                }
+
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -871,14 +897,18 @@ fun LiquidGlassRemoteScreen(
                             }
                         }
 
+                        val showSplitModeStrip = modeTabBarConfig.isSplit && !isFreeformEditMode &&
+                            (hoistedSplitModeItems.isNotEmpty() || uiState.activeMode != RemoteMode.REMOTE) &&
+                            nonRemoteSplitModeItems.isNotEmpty()
                         val showTopTransport = !transportBarConfig.isSplit &&
                             transportBarConfig.placement == BarPlacement.TOP &&
                             (transportBarConfig.visible || isFreeformEditMode)
-                        val showTopMode = (!modeTabBarConfig.isSplit &&
-                            modeTabBarConfig.placement == BarPlacement.TOP &&
-                            (modeTabBarConfig.visible || isFreeformEditMode)) ||
+                        val showTopMode = !modeTabBarConfig.isSplit && (
+                            (modeTabBarConfig.placement == BarPlacement.TOP &&
+                                (modeTabBarConfig.visible || isFreeformEditMode)) ||
                             (uiState.activeMode != RemoteMode.REMOTE &&
-                                (modeTabBarConfig.placement == BarPlacement.MIDDLE || modeTabBarConfig.isSplit))
+                                modeTabBarConfig.placement == BarPlacement.MIDDLE)
+                        )
 
                         val moveTopBarsIntoCanvas = uiState.activeMode == RemoteMode.REMOTE && isFreeformEditMode
 
@@ -896,7 +926,20 @@ fun LiquidGlassRemoteScreen(
                                 )
                             }
 
-                            if (showTopMode) {
+                            if (showSplitModeStrip) {
+                                Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                                SplitModeTabsStrip(
+                                    items = if (hoistedSplitModeItems.isNotEmpty()) hoistedSplitModeItems else nonRemoteSplitModeItems,
+                                    activeMode = uiState.activeMode,
+                                    customization = cfg,
+                                    uiStyle = UiStyle.LIQUID_GLASS,
+                                    gridSpacing = gridSpacing,
+                                    vibrationEnabled = vibration,
+                                    hapticIntensity = uiState.settings.hapticIntensity,
+                                    onSelectMode = onSelectMode,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else if (showTopMode) {
                                 Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
                                 renderModeBar(
                                     isFreeformEditMode && selectedBarTarget == "MODE",
@@ -1047,6 +1090,11 @@ fun LiquidGlassRemoteScreen(
                                     onResizeStart = onFreeformResizeStart,
                                     onResizeEnd = onFreeformResizeEnd,
                                     onResizeCancel = onFreeformResizeCancel,
+                                    hiddenItemIds = if (animModel == selectedModel && !isFreeformEditMode) {
+                                        hoistedSplitModeItems.mapTo(mutableSetOf()) { it.id }
+                                    } else {
+                                        emptySet()
+                                    },
                                 )
                             }
 
@@ -1108,7 +1156,7 @@ fun LiquidGlassRemoteScreen(
                             Spacer(Modifier.height(6.dp))
                             renderTransportBar(false, {}, Modifier.fillMaxWidth())
                         }
-                        if (modeTabBarConfig.placement == BarPlacement.BOTTOM && modeTabBarConfig.visible) {
+                        if (!modeTabBarConfig.isSplit && modeTabBarConfig.placement == BarPlacement.BOTTOM && modeTabBarConfig.visible) {
                             Spacer(Modifier.height(6.dp))
                             renderModeBar(false, {}, Modifier.fillMaxWidth())
                         }

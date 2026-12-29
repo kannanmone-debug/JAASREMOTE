@@ -45,6 +45,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -200,29 +202,36 @@ fun ModeSelectorBar(
                     .background(
                         if (colors.isDark) {
                             Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.84f)),
+                                listOf(Color.White.copy(alpha = 0.94f), Color.White.copy(alpha = 0.86f)),
                             )
                         } else {
                             Brush.verticalGradient(
                                 listOf(
-                                    colors.buttonElevated.copy(alpha = 0.86f),
-                                    colors.okSurface.copy(alpha = 0.72f),
+                                    Color.White.copy(alpha = 0.97f),
+                                    colors.okSurface.copy(alpha = 0.93f),
                                 ),
                             )
                         },
                     )
                     .border(
-                        1.dp,
-                        Brush.linearGradient(
+                        width = if (colors.isDark) 1.dp else 1.25.dp,
+                        brush = Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.90f),
-                                colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.30f),
-                                Color.White.copy(alpha = 0.65f),
+                                Color.White.copy(alpha = 0.96f),
+                                colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.52f),
+                                Color.White.copy(alpha = 0.80f),
                             ),
                         ),
-                        innerTabShape,
+                        shape = innerTabShape,
                     ),
             )
+
+            // Guarantee crisp high-contrast active text/icon even on bright themes or photo backgrounds
+            val lightActiveFg = when {
+                colors.accent.luminance() > 0.35f -> lerp(colors.accent, Color(0xFF0F172A), 0.58f)
+                colors.accent.luminance() > 0.18f -> lerp(colors.accent, Color(0xFF0F172A), 0.32f)
+                else -> colors.accent
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -234,7 +243,7 @@ fun ModeSelectorBar(
                     val fgColor by animateColorAsState(
                         targetValue = when {
                             tabSelected && colors.isDark -> Color(0xFF0F172A)
-                            tabSelected -> colors.accent
+                            tabSelected -> lightActiveFg
                             else -> colors.textSecondary
                         },
                         label = "mode_pill_fg_${mode.name}",

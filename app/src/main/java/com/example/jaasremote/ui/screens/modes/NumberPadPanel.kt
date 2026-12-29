@@ -20,11 +20,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -247,6 +251,11 @@ fun NumberPadPanel(
                     accentHighlight = colors.accent,
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    val enterFg = remember(colors.accent, colors.isDark) {
+                        if (!colors.isDark && colors.accent.luminance() > 0.35f) {
+                            lerp(colors.accent, Color(0xFF0F172A), 0.50f)
+                        } else colors.accent
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -254,13 +263,13 @@ fun NumberPadPanel(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
                             contentDescription = null,
-                            tint = colors.accent,
+                            tint = enterFg,
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
                             text = stringResource(R.string.p2_numpad_enter),
                             style = MaterialTheme.typography.titleSmall,
-                            color = colors.accent,
+                            color = enterFg,
                         )
                     }
                 }

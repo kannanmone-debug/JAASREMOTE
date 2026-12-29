@@ -57,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +73,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +96,7 @@ import com.example.jaasremote.domain.model.MouseModeType
 import com.example.jaasremote.ui.components.AdaptiveSurfaceBox
 import com.example.jaasremote.ui.components.RemoteSurfaceStyle
 import com.example.jaasremote.ui.components.RemoteTouchSurface
+import com.example.jaasremote.ui.components.iosLiquidGlassSurface
 import com.example.ui.theme.JaasTheme
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -236,30 +240,87 @@ fun MouseStudioPanel(
     val leftLabel = if (cfg.leftHandedMode) "Right" else "Left"
     val rightLabel = if (cfg.leftHandedMode) "Left" else "Right"
 
+    val activePillBg = colors.accent
+    val activePillFg = remember(activePillBg) {
+        if (activePillBg.luminance() > 0.42f) Color(0xFF0F172A) else Color.White
+    }
+    val warningPillFg = remember(colors.warning, colors.isDark) {
+        if (!colors.isDark && colors.warning.luminance() > 0.35f) {
+            lerp(colors.warning, Color(0xFF0F172A), 0.55f)
+        } else {
+            colors.warning
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header: compact Air-Mouse toggle + customize button (transport status already in top header)
+        // Balanced single-line toolbar: compact active mode pill on left, frosted Air + Tune pills on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .height(34.dp)
+                    .iosLiquidGlassSurface(
+                        shape = RoundedCornerShape(50),
+                        transparency = if (colors.isDark) 0.52f else 0.72f,
+                        tintOverride = if (airMouseActive && bluetoothState.isConnected) {
+                            colors.accent.copy(alpha = 0.22f)
+                        } else null,
+                    )
+                    .padding(horizontal = 12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.TouchApp,
+                    contentDescription = null,
+                    tint = if (!colors.isDark && colors.accent.luminance() > 0.35f) {
+                        lerp(colors.accent, Color(0xFF0F172A), 0.50f)
+                    } else colors.accent,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = if (airMouseActive && bluetoothState.isConnected) {
+                        "Air · ${"%.1f".format(airSensitivity)}×"
+                    } else {
+                        "${activeMode.shortLabel} Pad"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (gyroAvailable) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (airMouseActive) colors.accent else colors.surfaceElevated)
-                            .border(
-                                1.dp,
-                                if (airMouseActive) colors.accent else colors.buttonBorder,
-                                RoundedCornerShape(14.dp),
+                            .minimumInteractiveComponentSize()
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .then(
+                                if (airMouseActive) {
+                                    Modifier
+                                        .background(activePillBg, RoundedCornerShape(50))
+                                        .border(1.dp, activePillBg, RoundedCornerShape(50))
+                                } else {
+                                    Modifier.iosLiquidGlassSurface(
+                                        shape = RoundedCornerShape(50),
+                                        transparency = if (colors.isDark) 0.54f else 0.74f,
+                                    )
+                                },
                             )
                             .clickable {
                                 if (!bluetoothState.isConnected) {
@@ -272,89 +333,115 @@ fun MouseStudioPanel(
                             .padding(horizontal = 12.dp)
                             .testTag("mouse_air_mouse_toggle"),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.ScreenRotation,
                                 contentDescription = "Toggle Gyro Air-Mouse",
-                                tint = if (airMouseActive) colors.onAccent else colors.textPrimary,
-                                modifier = Modifier.size(16.dp),
+                                tint = if (airMouseActive) activePillFg else colors.textPrimary,
+                                modifier = Modifier.size(15.dp),
                             )
                             Text(
                                 text = "Air",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (airMouseActive) colors.onAccent else colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (airMouseActive) activePillFg else colors.textPrimary,
                                 maxLines = 1,
                             )
                         }
                     }
                 }
-                IconButton(
-                    onClick = onOpenStudioSettings,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(48.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .iosLiquidGlassSurface(
+                            shape = CircleShape,
+                            transparency = if (colors.isDark) 0.54f else 0.74f,
+                        )
+                        .clickable(onClick = onOpenStudioSettings)
                         .testTag("mouse_open_studio_settings"),
                 ) {
-                    Icon(Icons.Rounded.Tune, contentDescription = "Customize mouse", tint = colors.accent)
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Customize mouse",
+                        tint = if (!colors.isDark && colors.accent.luminance() > 0.35f) {
+                            lerp(colors.accent, Color(0xFF0F172A), 0.50f)
+                        } else colors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
 
-        // Concise Bluetooth connection guard banner with 1-tap Connect BT action
+        // Crisp single-line frosted Bluetooth connection pill (zero 2-line wrapping)
         if (!bluetoothState.isConnected) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.warning.copy(alpha = 0.14f))
-                    .border(1.dp, colors.warning.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .iosLiquidGlassSurface(
+                        shape = RoundedCornerShape(50),
+                        transparency = if (colors.isDark) 0.58f else 0.78f,
+                        tintOverride = colors.warning.copy(alpha = if (colors.isDark) 0.18f else 0.14f),
+                        borderOverride = colors.warning.copy(alpha = 0.48f),
+                    )
+                    .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
                     .testTag("mouse_bt_required_banner"),
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.BluetoothConnected,
+                    contentDescription = null,
+                    tint = warningPillFg,
+                    modifier = Modifier.size(16.dp),
+                )
                 Text(
-                    text = "Connect Bluetooth for mouse",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Connect Bluetooth",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
                     color = colors.textPrimary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.warning.copy(alpha = 0.22f))
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.warning.copy(alpha = if (colors.isDark) 0.24f else 0.22f))
+                        .border(1.dp, colors.warning.copy(alpha = 0.50f), RoundedCornerShape(50))
                         .clickable(onClick = onConnectBluetooth)
                         .padding(horizontal = 12.dp)
                         .testTag("mouse_connect_bt_button"),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.BluetoothConnected,
-                            contentDescription = null,
-                            tint = colors.warning,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Connect BT",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.warning,
-                            maxLines = 1,
-                        )
-                    }
+                    Text(
+                        text = "Connect",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = warningPillFg,
+                        maxLines = 1,
+                    )
                 }
-                IconButton(
-                    onClick = onOpenBluetoothSettings,
-                    modifier = Modifier.size(48.dp).testTag("mouse_bt_settings_button"),
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenBluetoothSettings)
+                        .testTag("mouse_bt_settings_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = "Bluetooth settings",
                         tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(17.dp),
                     )
                 }
             }
@@ -367,24 +454,29 @@ fun MouseStudioPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.accent.copy(alpha = 0.14f))
-                    .border(1.dp, colors.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .iosLiquidGlassSurface(
+                        shape = RoundedCornerShape(50),
+                        transparency = if (colors.isDark) 0.56f else 0.76f,
+                        tintOverride = colors.accent.copy(alpha = 0.16f),
+                        borderOverride = colors.accent.copy(alpha = 0.42f),
+                    )
+                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
                     .testTag("mouse_air_active_bar"),
             ) {
                 Text(
-                    text = "Air Mouse ON · ${"%.1f".format(airSensitivity)}×",
+                    text = "Air Mouse · ${"%.1f".format(airSensitivity)}×",
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.accent,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
                     maxLines = 1,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .clip(CircleShape)
                             .clickable { airSensitivity = (airSensitivity - 0.2f).coerceIn(0.5f, 3.0f) }
                             .testTag("mouse_air_sens_down"),
                     ) {
@@ -393,8 +485,9 @@ fun MouseStudioPanel(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .clip(CircleShape)
                             .clickable { airSensitivity = (airSensitivity + 0.2f).coerceIn(0.5f, 3.0f) }
                             .testTag("mouse_air_sens_up"),
                     ) {
@@ -404,35 +497,46 @@ fun MouseStudioPanel(
             }
         }
 
-        // Instant 6-mode selector strip
+        // Instant 6-mode frosted selector strip (matches Keys tab chip rhythm)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 2.dp)
                 .testTag("mouse_mode_selector"),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             MouseModeType.entries.forEach { mode ->
                 val selected = mode == activeMode
+                val chipShape = RoundedCornerShape(14.dp)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) colors.accent else colors.surfaceElevated)
-                        .border(
-                            1.dp,
-                            if (selected) colors.accent else colors.buttonBorder,
-                            RoundedCornerShape(14.dp),
+                        .minimumInteractiveComponentSize()
+                        .height(38.dp)
+                        .then(
+                            if (selected) {
+                                Modifier
+                                    .clip(chipShape)
+                                    .background(activePillBg, chipShape)
+                                    .border(1.dp, activePillBg, chipShape)
+                            } else {
+                                Modifier.iosLiquidGlassSurface(
+                                    shape = chipShape,
+                                    transparency = if (colors.isDark) 0.50f else 0.72f,
+                                )
+                            },
                         )
                         .clickable { onSelectMode(mode) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 13.dp)
                         .testTag("mouse_mode_chip_${mode.name.lowercase()}"),
                 ) {
                     Text(
                         text = mode.shortLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) colors.onAccent else colors.textPrimary,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) activePillFg else colors.textPrimary,
                         maxLines = 1,
                     )
                 }

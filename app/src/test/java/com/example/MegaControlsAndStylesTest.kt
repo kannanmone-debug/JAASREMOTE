@@ -252,8 +252,14 @@ class MegaControlsAndStylesTest {
         assertEquals(RemoteCanvasShape.CIRCLE, movedBtn.shape)
         assertEquals(18f, movedBtn.cornerRadiusDp)
 
-        // Square lock on CIRCLE, D-Pad, Joystick, GEAR_DIAL
-        listOf("circle_btn", "dpad", "joy", "gear_vol").forEach { id ->
+        // CIRCLE tiles now unlock free horizontal/vertical oval stretching
+        val stretchedCircle = RemoteGridEngine.resizeFreeItem(initial, "circle_btn", newWidthDp = 190f, newHeightDp = 100f, canvasWidthDp = 360f)
+            .first { it.id == "circle_btn" }
+        assertEquals(190f, stretchedCircle.freeWidthDp)
+        assertEquals(100f, stretchedCircle.freeHeightDp)
+
+        // Square lock strictly preserved on D-Pad, Joystick, GEAR_DIAL
+        listOf("dpad", "joy", "gear_vol").forEach { id ->
             val resized = RemoteGridEngine.resizeFreeItem(initial, id, newWidthDp = 190f, newHeightDp = 140f, canvasWidthDp = 360f)
             val target = resized.first { it.id == id }
             assertEquals("Expected 1:1 square lock for $id", target.freeWidthDp, target.freeHeightDp)

@@ -23,10 +23,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -205,6 +208,11 @@ private fun MediaRoundButton(
     onLongPressEnd: (() -> Unit)? = null,
 ) {
     val colors = JaasTheme.colors
+    val accentFg = remember(colors.accent, colors.isDark) {
+        if (!colors.isDark && colors.accent.luminance() > 0.35f) {
+            lerp(colors.accent, Color(0xFF0F172A), 0.50f)
+        } else colors.accent
+    }
     RemoteTouchSurface(
         contentDescription = label,
         vibrationEnabled = vibrationEnabled,
@@ -227,7 +235,7 @@ private fun MediaRoundButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (pressed || accentHighlight != null) colors.accent else colors.textPrimary,
+                tint = if (pressed || accentHighlight != null) accentFg else colors.textPrimary,
                 modifier = Modifier.size(iconSizeDp.dp),
             )
         }

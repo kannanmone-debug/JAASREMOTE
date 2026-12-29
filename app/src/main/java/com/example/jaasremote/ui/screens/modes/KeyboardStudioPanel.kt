@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +62,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -193,58 +197,124 @@ fun KeyboardStudioPanel(
         )
     }
 
+    val activePillBg = colors.accent
+    val activePillFg = remember(activePillBg) {
+        if (activePillBg.luminance() > 0.42f) Color(0xFF0F172A) else Color.White
+    }
+    val highContrastAccentIcon = remember(colors.accent, colors.isDark) {
+        if (!colors.isDark && colors.accent.luminance() > 0.35f) {
+            lerp(colors.accent, Color(0xFF0F172A), 0.50f)
+        } else colors.accent
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header: active TV Search cue (if focused) + Mini D-Pad / Fullscreen / Customize
+        // Balanced single-line toolbar: TV Search / Keyboard label pill on left, 3 frosted icon pills on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (imeState.isActive) Arrangement.SpaceBetween else Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             if (imeState.isActive) {
                 StatusDotPill(
                     label = "TV Search",
                     active = connectionState.isConnected,
                 )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .iosLiquidGlassSurface(
+                            shape = RoundedCornerShape(50),
+                            transparency = if (colors.isDark) 0.52f else 0.72f,
+                        )
+                        .padding(horizontal = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Keyboard,
+                        contentDescription = null,
+                        tint = highContrastAccentIcon,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "TV Keyboard",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { showMiniDpad = !showMiniDpad },
-                    modifier = Modifier.size(48.dp).testTag("keyboard_toggle_mini_dpad"),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .iosLiquidGlassSurface(
+                            shape = CircleShape,
+                            transparency = if (colors.isDark) 0.54f else 0.74f,
+                            tintOverride = if (showMiniDpad) colors.accent.copy(alpha = 0.22f) else null,
+                            borderOverride = if (showMiniDpad) colors.accent.copy(alpha = 0.55f) else null,
+                        )
+                        .clickable { showMiniDpad = !showMiniDpad }
+                        .testTag("keyboard_toggle_mini_dpad"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Gamepad,
                         contentDescription = "Toggle mini D-Pad",
-                        tint = if (showMiniDpad) colors.accent else colors.textSecondary,
-                        modifier = Modifier.size(20.dp),
+                        tint = if (showMiniDpad) highContrastAccentIcon else colors.textPrimary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(
-                    onClick = { isFullscreen = !isFullscreen },
-                    modifier = Modifier.size(48.dp).testTag("keyboard_toggle_fullscreen"),
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .iosLiquidGlassSurface(
+                            shape = CircleShape,
+                            transparency = if (colors.isDark) 0.54f else 0.74f,
+                            tintOverride = if (isFullscreen) colors.accent.copy(alpha = 0.22f) else null,
+                            borderOverride = if (isFullscreen) colors.accent.copy(alpha = 0.55f) else null,
+                        )
+                        .clickable { isFullscreen = !isFullscreen }
+                        .testTag("keyboard_toggle_fullscreen"),
                 ) {
                     Icon(
                         imageVector = if (isFullscreen) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
                         contentDescription = if (isFullscreen) "Split view" else "Fullscreen keyboard",
-                        tint = if (isFullscreen) colors.accent else colors.textSecondary,
-                        modifier = Modifier.size(20.dp),
+                        tint = if (isFullscreen) highContrastAccentIcon else colors.textPrimary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(
-                    onClick = onOpenStudioSettings,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(48.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
+                        .iosLiquidGlassSurface(
+                            shape = CircleShape,
+                            transparency = if (colors.isDark) 0.54f else 0.74f,
+                        )
+                        .clickable(onClick = onOpenStudioSettings)
                         .testTag("keyboard_open_studio_settings"),
                 ) {
                     Icon(
-                        Icons.Rounded.Tune,
+                        imageVector = Icons.Rounded.Tune,
                         contentDescription = "Customize keyboard",
-                        tint = colors.accent,
-                        modifier = Modifier.size(20.dp),
+                        tint = highContrastAccentIcon,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -264,7 +334,7 @@ fun KeyboardStudioPanel(
         if (showManualSend || !imeState.isActive) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
@@ -284,6 +354,8 @@ fun KeyboardStudioPanel(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = colors.accent,
                         unfocusedBorderColor = colors.buttonBorder,
+                        focusedContainerColor = colors.buttonSurface.copy(alpha = if (colors.isDark) 0.72f else 0.88f),
+                        unfocusedContainerColor = colors.buttonSurface.copy(alpha = if (colors.isDark) 0.56f else 0.76f),
                         focusedTextColor = colors.textPrimary,
                         unfocusedTextColor = colors.textPrimary,
                     ),
@@ -298,48 +370,57 @@ fun KeyboardStudioPanel(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.onAccent,
+                        containerColor = activePillBg,
+                        contentColor = activePillFg,
                     ),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(48.dp).testTag("keyboard_manual_send"),
+                    modifier = Modifier.height(52.dp).testTag("keyboard_manual_send"),
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", modifier = Modifier.size(18.dp))
                 }
             }
         }
 
-        // TV-Only Layout Selector Strip (QWERTY · 123 · #+= · മലയാളം · Large)
+        // TV-Only Frosted Layout Selector Strip (matches Touch tab chip rhythm)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 2.dp)
                 .testTag("keyboard_layout_selector"),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             tvLayouts.forEach { layout ->
                 val selected = layout == activeLayout
+                val chipShape = RoundedCornerShape(14.dp)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (selected) colors.accent else colors.surfaceElevated,
-                        )
-                        .border(
-                            1.dp,
-                            if (selected) colors.accent else colors.buttonBorder,
-                            RoundedCornerShape(14.dp),
+                        .minimumInteractiveComponentSize()
+                        .height(38.dp)
+                        .then(
+                            if (selected) {
+                                Modifier
+                                    .clip(chipShape)
+                                    .background(activePillBg, chipShape)
+                                    .border(1.dp, activePillBg, chipShape)
+                            } else {
+                                Modifier.iosLiquidGlassSurface(
+                                    shape = chipShape,
+                                    transparency = if (colors.isDark) 0.50f else 0.72f,
+                                )
+                            },
                         )
                         .clickable { onSelectLayout(layout) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 13.dp)
                         .testTag("kb_layout_chip_${layout.name.lowercase()}"),
                 ) {
                     Text(
                         text = if (layout == KeyboardLayoutType.FULL_QWERTY) "QWERTY" else layout.shortLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) colors.onAccent else colors.textPrimary,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) activePillFg else colors.textPrimary,
                         maxLines = 1,
                     )
                 }
