@@ -394,6 +394,7 @@ fun FreeformRemoteCanvas(
     hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
     onMouseMove: (Int, Int) -> Unit = { _, _ -> },
     onEnterEditMode: () -> Unit = {},
+    onOpenThemes: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -2775,7 +2776,7 @@ fun FreeformRemoteCanvas(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(264.dp)
+                                        .heightIn(max = 280.dp)
                                         .verticalScroll(rememberScrollState()),
                                 ) {
                                     RemoteModelsAndThemesPicker(
@@ -2801,6 +2802,8 @@ fun FreeformRemoteCanvas(
                                         onSplitModeChange = applyModeSplit,
                                         focusedBarTarget = focusedBarTarget,
                                         maxCanvasRows = totalRows,
+                                        showThemesAndBackground = false,
+                                        onOpenThemes = onOpenThemes,
                                     )
                                 }
                             }
@@ -3957,29 +3960,52 @@ private fun CircularDPadCore(
                 .then(
                     if (isLightGlass) {
                         Modifier
-                            .shadow(7.dp, CircleShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                            .shadow(9.dp, CircleShape, ambientColor = colors.accent.copy(alpha = 0.24f), spotColor = colors.shadow)
+                            .shadow(3.dp, CircleShape, ambientColor = Color(0x2A102620), spotColor = Color(0x2A102620))
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    colors = listOf(colors.buttonElevated, colors.okSurface),
+                                    colors = listOf(
+                                        colors.buttonElevated.copy(alpha = 0.74f),
+                                        colors.okSurface.copy(alpha = 0.54f),
+                                    ),
                                     center = Offset.Unspecified,
                                 ),
                             )
                             .border(
-                                1.25.dp,
+                                1.35.dp,
                                 Brush.linearGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.96f),
-                                        colors.buttonBorder.copy(alpha = 0.85f),
+                                        Color.White.copy(alpha = 0.98f),
+                                        colors.accent.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.76f),
                                     ),
                                 ),
                                 CircleShape,
                             )
                     } else {
                         Modifier
+                            .shadow(8.dp, CircleShape, ambientColor = themeAccent.copy(alpha = 0.30f), spotColor = Color(0x99000000))
                             .clip(CircleShape)
-                            .background(themeAccent.copy(alpha = 0.24f))
-                            .border(1.2.dp, themeAccent.copy(alpha = 0.72f), CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        themeAccent.copy(alpha = 0.32f),
+                                        themeAccent.copy(alpha = 0.16f),
+                                    ),
+                                ),
+                            )
+                            .border(
+                                1.25.dp,
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.72f),
+                                        themeAccent.copy(alpha = 0.55f),
+                                        Color.White.copy(alpha = 0.35f),
+                                    ),
+                                ),
+                                CircleShape,
+                            )
                     },
                 )
                 .clickable {

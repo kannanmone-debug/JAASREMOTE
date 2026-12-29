@@ -53,6 +53,10 @@ fun RemoteHostScreen(
     onOpenInputStudio: () -> Unit = {},
     openKeyboardRequested: Boolean = false,
     onOpenKeyboardConsumed: () -> Unit = {},
+    openEditModeRequested: Boolean = false,
+    onOpenEditModeConsumed: () -> Unit = {},
+    onOpenBluetoothSettings: () -> Unit = onOpenSettings,
+    onOpenThemes: () -> Unit = onOpenSettings,
     viewModel: RemoteViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -70,6 +74,21 @@ fun RemoteHostScreen(
             isFreeformEditMode = false
             viewModel.setMode(RemoteMode.KEYBOARD)
             onOpenKeyboardConsumed()
+        }
+    }
+
+    LaunchedEffect(openEditModeRequested) {
+        if (openEditModeRequested) {
+            viewModel.setMode(RemoteMode.REMOTE)
+            draftCanvasItems = uiState.canvasItems.ifEmpty {
+                RemoteGridEngine.itemsForModel(
+                    model = uiState.settings.remoteScreenModel,
+                    installedApps = uiState.allInstalledApps,
+                    isGlassStyle = uiState.settings.uiStyle == UiStyle.LIQUID_GLASS,
+                )
+            }
+            isFreeformEditMode = true
+            onOpenEditModeConsumed()
         }
     }
 
@@ -252,7 +271,9 @@ fun RemoteHostScreen(
                                 onOpenInputStudio = onOpenInputStudio,
                                 onOpenSwitcher = { showSwitcher = true },
                                 onOpenSettings = onOpenSettings,
+                                onOpenBluetoothSettings = onOpenBluetoothSettings,
                                 onOpenSetup = onOpenSetup,
+                                onOpenThemes = onOpenThemes,
                                 onRetry = viewModel::retryConnection,
                                 onConnectBluetooth = viewModel::connectBluetoothForMouse,
                                 onOpenPairing = { showPairingDialog = true },
@@ -325,7 +346,9 @@ fun RemoteHostScreen(
                                 onOpenInputStudio = onOpenInputStudio,
                                 onOpenSwitcher = { showSwitcher = true },
                                 onOpenSettings = onOpenSettings,
+                                onOpenBluetoothSettings = onOpenBluetoothSettings,
                                 onOpenSetup = onOpenSetup,
+                                onOpenThemes = onOpenThemes,
                                 onRetry = viewModel::retryConnection,
                                 onConnectBluetooth = viewModel::connectBluetoothForMouse,
                                 onOpenPairing = { showPairingDialog = true },

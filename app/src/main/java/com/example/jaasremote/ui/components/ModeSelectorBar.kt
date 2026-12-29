@@ -193,12 +193,25 @@ fun ModeSelectorBar(
                     .then(
                         if (tabSelected && isLightMode) {
                             Modifier
-                                .shadow(4.dp, innerTabShape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                                .shadow(6.dp, innerTabShape, ambientColor = colors.accent.copy(alpha = 0.22f), spotColor = colors.shadow)
                                 .clip(innerTabShape)
-                                .background(Brush.verticalGradient(listOf(colors.buttonElevated, colors.okSurface)))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            colors.buttonElevated.copy(alpha = 0.72f),
+                                            colors.okSurface.copy(alpha = 0.56f),
+                                        ),
+                                    ),
+                                )
                                 .border(
-                                    1.1.dp,
-                                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.96f), colors.buttonBorder)),
+                                    1.25.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.96f),
+                                            colors.accent.copy(alpha = 0.34f),
+                                            Color.White.copy(alpha = 0.74f),
+                                        ),
+                                    ),
                                     innerTabShape,
                                 )
                         } else {
@@ -322,10 +335,27 @@ fun ModeSelectorBar(
             if (!colors.isDark) {
                 Box(
                     modifier = outerMod
-                        .shadow(2.dp, shape, ambientColor = colors.shadow, spotColor = colors.shadow)
+                        .shadow(5.dp, shape, ambientColor = colors.accent.copy(alpha = 0.14f), spotColor = colors.shadow)
                         .clip(shape)
-                        .background(colors.divider.copy(alpha = 0.72f))
-                        .border(1.dp, Color.White.copy(alpha = 0.80f), shape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.42f),
+                                    colors.divider.copy(alpha = 0.36f),
+                                ),
+                            ),
+                        )
+                        .border(
+                            1.25.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.92f),
+                                    colors.accent.copy(alpha = 0.18f),
+                                    Color.White.copy(alpha = 0.68f),
+                                ),
+                            ),
+                            shape,
+                        )
                         .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
                 ) {
                     TabsRow()

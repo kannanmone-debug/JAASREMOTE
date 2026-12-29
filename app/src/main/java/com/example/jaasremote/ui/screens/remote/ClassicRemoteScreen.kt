@@ -149,9 +149,11 @@ fun ClassicRemoteScreen(
     onOpenInputStudio: () -> Unit = {},
     onOpenSwitcher: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit = onOpenSettings,
+    onOpenThemes: () -> Unit = onOpenSettings,
     onOpenSetup: () -> Unit,
     onRetry: () -> Unit,
-    onConnectBluetooth: () -> Unit = onOpenSettings,
+    onConnectBluetooth: () -> Unit = onOpenBluetoothSettings,
     onOpenPairing: () -> Unit,
     isFreeformEditMode: Boolean = false,
     freeformSnapEnabled: Boolean = false,
@@ -296,7 +298,7 @@ fun ClassicRemoteScreen(
             onRetry = onRetry,
             onOpenSetup = onOpenSetup,
             onOpenPairing = onOpenPairing,
-            onOpenBluetoothSettings = onOpenSettings,
+            onOpenBluetoothSettings = onOpenBluetoothSettings,
             config = transportBarConfig,
             isEditMode = isFreeformEditMode,
             isSelected = selected,
@@ -374,9 +376,9 @@ fun ClassicRemoteScreen(
                         bt.supportsHidApi &&
                         (!bt.lastHostAddress.isNullOrBlank() || bt.pairedHosts.isNotEmpty())
                     when {
-                        bt.isConnected -> onOpenSettings()
+                        bt.isConnected -> onOpenBluetoothSettings()
                         canConnect -> onRetry()
-                        else -> onOpenSettings()
+                        else -> onOpenBluetoothSettings()
                     }
                 } else {
                     when {
@@ -503,6 +505,7 @@ fun ClassicRemoteScreen(
                             val showLightShadow = !colors.isDark && colors.buttonSurface.alpha >= 0.85f
                             Text(
                                 text = "JAAS",
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (!colors.isDark) Color(0xFF1A2623) else colors.textPrimary,
@@ -757,6 +760,7 @@ fun ClassicRemoteScreen(
                                 canvasLayoutMode = canvasLayoutMode,
                                 onCanvasLayoutModeChange = onCanvasLayoutModeChange,
                                 onEnterEditMode = onEnterFreeformEdit,
+                                onOpenThemes = onOpenThemes,
                             )
                         }
 
@@ -792,7 +796,7 @@ fun ClassicRemoteScreen(
                             onMouseScroll = onMouseScroll,
                             onExecuteCustomButton = onExecuteInputCustomButton,
                             onReleaseAll = onReleaseAllInputs,
-                            onOpenBluetoothSettings = onOpenSettings,
+                            onOpenBluetoothSettings = onOpenBluetoothSettings,
                             onConnectBluetooth = onConnectBluetooth,
                             onOpenStudioSettings = onOpenInputStudio,
                             onClose = { onSelectMode(RemoteMode.REMOTE) },

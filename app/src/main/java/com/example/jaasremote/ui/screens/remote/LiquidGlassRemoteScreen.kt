@@ -163,9 +163,11 @@ fun LiquidGlassRemoteScreen(
     onOpenInputStudio: () -> Unit = {},
     onOpenSwitcher: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit = onOpenSettings,
+    onOpenThemes: () -> Unit = onOpenSettings,
     onOpenSetup: () -> Unit,
     onRetry: () -> Unit,
-    onConnectBluetooth: () -> Unit = onOpenSettings,
+    onConnectBluetooth: () -> Unit = onOpenBluetoothSettings,
     onOpenPairing: () -> Unit,
     isFreeformEditMode: Boolean = false,
     freeformSnapEnabled: Boolean = false,
@@ -317,7 +319,7 @@ fun LiquidGlassRemoteScreen(
             onRetry = onRetry,
             onOpenSetup = onOpenSetup,
             onOpenPairing = onOpenPairing,
-            onOpenBluetoothSettings = onOpenSettings,
+            onOpenBluetoothSettings = onOpenBluetoothSettings,
             config = transportBarConfig,
             isEditMode = isFreeformEditMode,
             isSelected = selected,
@@ -395,9 +397,9 @@ fun LiquidGlassRemoteScreen(
                         bt.supportsHidApi &&
                         (!bt.lastHostAddress.isNullOrBlank() || bt.pairedHosts.isNotEmpty())
                     when {
-                        bt.isConnected -> onOpenSettings()
+                        bt.isConnected -> onOpenBluetoothSettings()
                         canConnect -> onRetry()
-                        else -> onOpenSettings()
+                        else -> onOpenBluetoothSettings()
                     }
                 } else {
                     when {
@@ -536,53 +538,115 @@ fun LiquidGlassRemoteScreen(
                         .background(palette.overlayScrimColor),
                 )
             }
-            if (photoFile == null && isDark) {
-            // Soft drifting radial gradient aurora orbs to give dark frosted lenses real depth
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val orbOneCenter = Offset(
-                    x = size.width * (0.20f + 0.35f * drift),
-                    y = size.height * (0.22f + 0.16f * drift),
+            if (photoFile == null) {
+                // Organic layered radial-gradient orbs derived dynamically from the active theme accent
+                // so translucent Liquid Glass 26 buttons visibly refract soft color behind them.
+                val lightPrimaryOrb = Color(
+                    red = (resolvedAccent.red * 0.55f + 0.45f).coerceIn(0f, 1f),
+                    green = (resolvedAccent.green * 0.55f + 0.45f).coerceIn(0f, 1f),
+                    blue = (resolvedAccent.blue * 0.55f + 0.45f).coerceIn(0f, 1f),
+                    alpha = 1f,
                 )
-                val orbTwoCenter = Offset(
-                    x = size.width * (0.85f - 0.30f * drift),
-                    y = size.height * (0.62f - 0.12f * drift),
+                val lightSecondaryOrb = Color(
+                    red = (resolvedAccent.blue * 0.48f + 0.52f).coerceIn(0f, 1f),
+                    green = (resolvedAccent.red * 0.36f + 0.62f).coerceIn(0f, 1f),
+                    blue = (resolvedAccent.green * 0.44f + 0.56f).coerceIn(0f, 1f),
+                    alpha = 1f,
                 )
-                val orbThreeCenter = Offset(
-                    x = size.width * (0.45f + 0.18f * (1f - drift)),
-                    y = size.height * 0.85f,
+                val lightWarmOrb = Color(
+                    red = (resolvedAccent.green * 0.42f + 0.58f).coerceIn(0f, 1f),
+                    green = (resolvedAccent.blue * 0.46f + 0.54f).coerceIn(0f, 1f),
+                    blue = (resolvedAccent.red * 0.40f + 0.60f).coerceIn(0f, 1f),
+                    alpha = 1f,
                 )
-                val glowFactor = (0.55f + 0.45f * resolvedGlow).coerceIn(0.45f, 1.15f)
-                val glowAlphaA = (0.28f * glowFactor).coerceIn(0f, 0.45f)
-                val glowAlphaB = (0.26f * glowFactor).coerceIn(0f, 0.45f)
-                val glowAlphaC = (0.20f * glowFactor).coerceIn(0f, 0.40f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glass.ambientC.copy(alpha = glowAlphaA), Color.Transparent),
-                        center = orbOneCenter,
-                        radius = size.minDimension * 0.72f,
-                    ),
-                    center = orbOneCenter,
-                    radius = size.minDimension * 0.72f,
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glass.ambientB.copy(alpha = glowAlphaB), Color.Transparent),
-                        center = orbTwoCenter,
-                        radius = size.minDimension * 0.80f,
-                    ),
-                    center = orbTwoCenter,
-                    radius = size.minDimension * 0.80f,
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glass.ambientA.copy(alpha = glowAlphaC), Color.Transparent),
-                        center = orbThreeCenter,
-                        radius = size.minDimension * 0.65f,
-                    ),
-                    center = orbThreeCenter,
-                    radius = size.minDimension * 0.65f,
-                )
-            }
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val orbOneCenter = Offset(
+                        x = size.width * (0.18f + 0.28f * drift),
+                        y = size.height * (0.20f + 0.14f * drift),
+                    )
+                    val orbTwoCenter = Offset(
+                        x = size.width * (0.86f - 0.24f * drift),
+                        y = size.height * (0.58f - 0.10f * drift),
+                    )
+                    val orbThreeCenter = Offset(
+                        x = size.width * (0.42f + 0.20f * (1f - drift)),
+                        y = size.height * 0.84f,
+                    )
+                    val orbFourCenter = Offset(
+                        x = size.width * (0.76f - 0.14f * drift),
+                        y = size.height * 0.18f,
+                    )
+                    val glowFactor = (0.55f + 0.45f * resolvedGlow).coerceIn(0.45f, 1.15f)
+                    if (isDark) {
+                        val glowAlphaA = (0.30f * glowFactor).coerceIn(0f, 0.48f)
+                        val glowAlphaB = (0.28f * glowFactor).coerceIn(0f, 0.46f)
+                        val glowAlphaC = (0.24f * glowFactor).coerceIn(0f, 0.42f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(resolvedAccent.copy(alpha = glowAlphaA), Color.Transparent),
+                                center = orbOneCenter,
+                                radius = size.minDimension * 0.78f,
+                            ),
+                            center = orbOneCenter,
+                            radius = size.minDimension * 0.78f,
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(glass.ambientB.copy(alpha = glowAlphaB), Color.Transparent),
+                                center = orbTwoCenter,
+                                radius = size.minDimension * 0.84f,
+                            ),
+                            center = orbTwoCenter,
+                            radius = size.minDimension * 0.84f,
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(glass.ambientC.copy(alpha = glowAlphaC), Color.Transparent),
+                                center = orbThreeCenter,
+                                radius = size.minDimension * 0.70f,
+                            ),
+                            center = orbThreeCenter,
+                            radius = size.minDimension * 0.70f,
+                        )
+                    } else {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(lightPrimaryOrb.copy(alpha = 0.56f), Color.Transparent),
+                                center = orbOneCenter,
+                                radius = size.minDimension * 0.78f,
+                            ),
+                            center = orbOneCenter,
+                            radius = size.minDimension * 0.78f,
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(lightSecondaryOrb.copy(alpha = 0.48f), Color.Transparent),
+                                center = orbTwoCenter,
+                                radius = size.minDimension * 0.84f,
+                            ),
+                            center = orbTwoCenter,
+                            radius = size.minDimension * 0.84f,
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(lightPrimaryOrb.copy(alpha = 0.44f), Color.Transparent),
+                                center = orbThreeCenter,
+                                radius = size.minDimension * 0.72f,
+                            ),
+                            center = orbThreeCenter,
+                            radius = size.minDimension * 0.72f,
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(lightWarmOrb.copy(alpha = 0.36f), Color.Transparent),
+                                center = orbFourCenter,
+                                radius = size.minDimension * 0.58f,
+                            ),
+                            center = orbFourCenter,
+                            radius = size.minDimension * 0.58f,
+                        )
+                    }
+                }
             }
         }
 
@@ -641,6 +705,7 @@ fun LiquidGlassRemoteScreen(
                             ) {
                                 Text(
                                     text = "JAAS",
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (!isDark) MintHeaderInk else colors.textPrimary,
@@ -897,6 +962,7 @@ fun LiquidGlassRemoteScreen(
                                     canvasLayoutMode = canvasLayoutMode,
                                     onCanvasLayoutModeChange = onCanvasLayoutModeChange,
                                     onEnterEditMode = onEnterFreeformEdit,
+                                    onOpenThemes = onOpenThemes,
                                 )
                             }
 
@@ -932,7 +998,7 @@ fun LiquidGlassRemoteScreen(
                                 onMouseScroll = onMouseScroll,
                                 onExecuteCustomButton = onExecuteInputCustomButton,
                                 onReleaseAll = onReleaseAllInputs,
-                                onOpenBluetoothSettings = onOpenSettings,
+                                onOpenBluetoothSettings = onOpenBluetoothSettings,
                                 onConnectBluetooth = onConnectBluetooth,
                                 onOpenStudioSettings = onOpenInputStudio,
                                 onClose = { onSelectMode(RemoteMode.REMOTE) },

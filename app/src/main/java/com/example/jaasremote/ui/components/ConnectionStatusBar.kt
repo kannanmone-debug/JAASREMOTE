@@ -511,9 +511,10 @@ fun CompactRemoteStatusBar(
         label = "compact_status_dot",
     )
 
+    val hasBtTarget = !bluetoothState.lastHostAddress.isNullOrBlank() || bluetoothState.pairedHosts.isNotEmpty()
     val pulsing = if (isBluetooth) {
-        bluetoothState.status == BluetoothHidStatus.REGISTERING ||
-            bluetoothState.status == BluetoothHidStatus.CONNECTING
+        bluetoothState.status == BluetoothHidStatus.CONNECTING ||
+            (bluetoothState.status == BluetoothHidStatus.REGISTERING && hasBtTarget)
     } else {
         connectionState is ConnectionState.Connecting ||
             connectionState is ConnectionState.Reconnecting ||
@@ -534,7 +535,7 @@ fun CompactRemoteStatusBar(
         when {
             btLive -> "Connected"
             bluetoothState.status == BluetoothHidStatus.CONNECTING ||
-                bluetoothState.status == BluetoothHidStatus.REGISTERING -> "Connecting…"
+                (bluetoothState.status == BluetoothHidStatus.REGISTERING && hasBtTarget) -> "Connecting…"
             !bluetoothState.lastHostAddress.isNullOrBlank() &&
                 bluetoothState.hasPermissions &&
                 bluetoothState.isBluetoothEnabled &&
@@ -651,23 +652,37 @@ fun CompactRemoteStatusBar(
                             .minimumInteractiveComponentSize()
                             .size(36.dp)
                             .shadow(
-                                elevation = if (selected) 5.dp else 4.dp,
+                                elevation = if (selected) 7.dp else 5.dp,
                                 shape = CircleShape,
-                                ambientColor = colors.shadow,
+                                ambientColor = colors.accent.copy(alpha = if (selected) 0.24f else 0.14f),
                                 spotColor = colors.shadow,
                             )
                             .clip(CircleShape)
                             .background(
                                 if (selected) {
-                                    Brush.verticalGradient(listOf(colors.buttonElevated, colors.okSurface))
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            colors.buttonElevated.copy(alpha = 0.72f),
+                                            colors.okSurface.copy(alpha = 0.56f),
+                                        ),
+                                    )
                                 } else {
-                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFEDF3F1).copy(alpha = 0.80f)))
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.58f),
+                                            Color.White.copy(alpha = 0.38f),
+                                        ),
+                                    )
                                 },
                             )
                             .border(
-                                width = 1.25.dp,
+                                width = 1.3.dp,
                                 brush = Brush.linearGradient(
-                                    colors = listOf(Color.White.copy(alpha = 0.96f), colors.buttonBorder),
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.96f),
+                                        colors.accent.copy(alpha = if (selected) 0.36f else 0.18f),
+                                        Color.White.copy(alpha = 0.76f),
+                                    ),
                                 ),
                                 shape = CircleShape,
                             )
@@ -699,12 +714,18 @@ fun CompactRemoteStatusBar(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .heightIn(min = 34.dp)
-                        .shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = colors.shadow, spotColor = colors.shadow)
+                        .shadow(5.dp, RoundedCornerShape(18.dp), ambientColor = colors.accent.copy(alpha = 0.14f), spotColor = colors.shadow)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color(0xFFEDF3F1).copy(alpha = 0.80f))))
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.58f), Color.White.copy(alpha = 0.38f))))
                         .border(
-                            1.25.dp,
-                            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.96f), colors.buttonBorder)),
+                            1.3.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.96f),
+                                    colors.accent.copy(alpha = 0.18f),
+                                    Color.White.copy(alpha = 0.76f),
+                                ),
+                            ),
                             RoundedCornerShape(18.dp),
                         )
                         .clickable {
@@ -725,7 +746,7 @@ fun CompactRemoteStatusBar(
                             .size(7.dp)
                             .alpha(if (pulsing) pulseAlpha else 1f)
                             .clip(CircleShape)
-                            .background(if (pillLive) MintStatusDot else activeDotColor),
+                            .background(if (pillLive) colors.success else activeDotColor),
                     )
                     if (!isCompactDots) {
                         Text(
@@ -733,7 +754,7 @@ fun CompactRemoteStatusBar(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = when {
-                                pillLive -> MintStatusText
+                                pillLive -> colors.success
                                 connectionState is ConnectionState.PairingRequired -> colors.warning
                                 else -> colors.textSecondary
                             },

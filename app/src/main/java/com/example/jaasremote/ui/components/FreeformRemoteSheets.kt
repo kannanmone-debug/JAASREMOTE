@@ -159,36 +159,15 @@ fun canvasIconForKey(iconKey: String): ImageVector = when (iconKey) {
 }
 
 /**
- * Reusable Look / Theme / Custom Background / D-Pad / 2-column Remote Screen Model picker.
+ * Single-home Theme & Custom Background picker used by `Themes & Background` in Settings.
  */
 @Composable
-fun RemoteModelsAndThemesPicker(
-    selectedModel: RemoteScreenModel,
+fun ThemeAndBackgroundPicker(
     selectedTheme: RemoteSurfaceTheme,
-    onSelectModel: (RemoteScreenModel) -> Unit,
     onSelectTheme: (RemoteSurfaceTheme) -> Unit,
-    selectedDPadStyle: DPadStyle = DPadStyle.CLASSIC_CIRCLE,
-    onSelectDPadStyle: (DPadStyle) -> Unit = {},
     customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
     onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
     onClearCustomBackground: () -> Unit = {},
-    transportBarConfig: TransportBarConfig = TransportBarConfig(),
-    modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
-    showMediaTab: Boolean = false,
-    showNumpadTab: Boolean = false,
-    onTransportBarConfigChange: (TransportBarConfig) -> Unit = {},
-    onModeTabBarConfigChange: (ModeTabBarConfig) -> Unit = {},
-    onToggleMediaTab: (Boolean) -> Unit = {},
-    onToggleNumpadTab: (Boolean) -> Unit = {},
-    onResetBars: () -> Unit = {},
-    onSplitTransportChange: (Boolean) -> Unit = { split ->
-        onTransportBarConfigChange(transportBarConfig.copy(isSplit = split))
-    },
-    onSplitModeChange: (Boolean) -> Unit = { split ->
-        onModeTabBarConfigChange(modeTabBarConfig.copy(isSplit = split))
-    },
-    focusedBarTarget: String? = null,
-    maxCanvasRows: Int = 8,
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -676,6 +655,90 @@ fun RemoteModelsAndThemesPicker(
 
             RemoteBackgroundMode.THEME_DEFAULT -> Unit
         }
+    }
+}
+
+/**
+ * Reusable Look / D-Pad / 2-column Remote Screen Model / Bar Customizer picker.
+ * Pass `showThemesAndBackground = false` inside Edit Mode dock to keep Themes in ONE home
+ * while showing a compact `"Themes"` shortcut chip.
+ */
+@Composable
+fun RemoteModelsAndThemesPicker(
+    selectedModel: RemoteScreenModel,
+    selectedTheme: RemoteSurfaceTheme,
+    onSelectModel: (RemoteScreenModel) -> Unit,
+    onSelectTheme: (RemoteSurfaceTheme) -> Unit,
+    selectedDPadStyle: DPadStyle = DPadStyle.CLASSIC_CIRCLE,
+    onSelectDPadStyle: (DPadStyle) -> Unit = {},
+    customBackground: CustomBackgroundConfig = CustomBackgroundConfig(),
+    onCustomBackgroundChange: (CustomBackgroundConfig) -> Unit = {},
+    onClearCustomBackground: () -> Unit = {},
+    transportBarConfig: TransportBarConfig = TransportBarConfig(),
+    modeTabBarConfig: ModeTabBarConfig = ModeTabBarConfig(),
+    showMediaTab: Boolean = false,
+    showNumpadTab: Boolean = false,
+    onTransportBarConfigChange: (TransportBarConfig) -> Unit = {},
+    onModeTabBarConfigChange: (ModeTabBarConfig) -> Unit = {},
+    onToggleMediaTab: (Boolean) -> Unit = {},
+    onToggleNumpadTab: (Boolean) -> Unit = {},
+    onResetBars: () -> Unit = {},
+    onSplitTransportChange: (Boolean) -> Unit = { split ->
+        onTransportBarConfigChange(transportBarConfig.copy(isSplit = split))
+    },
+    onSplitModeChange: (Boolean) -> Unit = { split ->
+        onModeTabBarConfigChange(modeTabBarConfig.copy(isSplit = split))
+    },
+    focusedBarTarget: String? = null,
+    maxCanvasRows: Int = 8,
+    showThemesAndBackground: Boolean = true,
+    onOpenThemes: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (showThemesAndBackground) {
+            ThemeAndBackgroundPicker(
+                selectedTheme = selectedTheme,
+                onSelectTheme = onSelectTheme,
+                customBackground = customBackground,
+                onCustomBackgroundChange = onCustomBackgroundChange,
+                onClearCustomBackground = onClearCustomBackground,
+            )
+        } else if (onOpenThemes != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Color & Background",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary,
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.accent.copy(alpha = 0.16f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenThemes)
+                        .padding(horizontal = 14.dp)
+                        .testTag("edit_open_themes_shortcut"),
+                ) {
+                    Text(
+                        text = "Themes",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.accent,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
 
         Text(
             text = "D-Pad Shape",
@@ -834,13 +897,17 @@ private fun BarCustomizerSection(
             }
         }
 
+        // Compact live preview strip reacting immediately to every chip tap
+        BarLivePreviewStrip(
+            editingBar = editingBar,
+            transportConfig = transportBarConfig,
+            modeConfig = modeTabBarConfig,
+            showMediaTab = showMediaTab,
+            showNumpadTab = showNumpadTab,
+        )
+
         if (editingBar == "TRANSPORT") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            LabeledChipRow(label = "Layout") {
                 BarOptionPill(
                     label = "Grouped",
                     selected = !transportBarConfig.isSplit,
@@ -848,19 +915,22 @@ private fun BarCustomizerSection(
                     testTag = "transport_bar_grouped_pill",
                 )
                 BarOptionPill(
-                    label = "Separate Buttons",
+                    label = "Separate",
                     selected = transportBarConfig.isSplit,
                     onClick = { if (!transportBarConfig.isSplit) onSplitTransportChange(true) },
                     testTag = "transport_bar_split_pill",
                 )
                 BarOptionPill(
-                    label = if (transportBarConfig.visible) "Bar: Shown" else "Bar: Hidden",
+                    label = if (transportBarConfig.visible) "Shown" else "Hidden",
                     selected = transportBarConfig.visible,
                     onClick = { onTransportBarConfigChange(transportBarConfig.copy(visible = !transportBarConfig.visible)) },
                     testTag = "transport_bar_visible_toggle",
                 )
+            }
+
+            LabeledChipRow(label = "Labels") {
                 BarOptionPill(
-                    label = if (transportBarConfig.showLatencyBadge) "Latency/Action: ON" else "Latency/Action: OFF",
+                    label = if (transportBarConfig.showLatencyBadge) "Status Pill: ON" else "Status Pill: OFF",
                     selected = transportBarConfig.showLatencyBadge,
                     onClick = {
                         onTransportBarConfigChange(
@@ -871,12 +941,7 @@ private fun BarCustomizerSection(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            LabeledChipRow(label = "Size") {
                 TransportBarSize.entries.forEach { sz ->
                     BarOptionPill(
                         label = sz.label,
@@ -887,12 +952,7 @@ private fun BarCustomizerSection(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            LabeledChipRow(label = "Shape") {
                 BarShapeOption.entries.forEach { sh ->
                     BarOptionPill(
                         label = sh.label,
@@ -901,6 +961,9 @@ private fun BarCustomizerSection(
                         testTag = "transport_bar_shape_${sh.name.lowercase()}",
                     )
                 }
+            }
+
+            LabeledChipRow(label = "Style") {
                 RemoteCanvasAppearance.entries.forEach { app ->
                     BarOptionPill(
                         label = app.label,
@@ -911,13 +974,7 @@ private fun BarCustomizerSection(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            LabeledChipRow(label = "Position") {
                 BarPlacement.entries.forEach { pos ->
                     BarOptionPill(
                         label = pos.label,
@@ -959,12 +1016,7 @@ private fun BarCustomizerSection(
                 }
             }
         } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            LabeledChipRow(label = "Layout") {
                 BarOptionPill(
                     label = "Grouped",
                     selected = !modeTabBarConfig.isSplit,
@@ -972,39 +1024,44 @@ private fun BarCustomizerSection(
                     testTag = "mode_bar_grouped_pill",
                 )
                 BarOptionPill(
-                    label = "Separate Buttons",
+                    label = "Separate",
                     selected = modeTabBarConfig.isSplit,
                     onClick = { if (!modeTabBarConfig.isSplit) onSplitModeChange(true) },
                     testTag = "mode_bar_split_pill",
                 )
                 BarOptionPill(
-                    label = if (modeTabBarConfig.visible) "Bar: Shown" else "Bar: Hidden",
+                    label = if (modeTabBarConfig.visible) "Shown" else "Hidden",
                     selected = modeTabBarConfig.visible,
                     onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(visible = !modeTabBarConfig.visible)) },
                     testTag = "mode_bar_visible_toggle",
                 )
+            }
+
+            LabeledChipRow(label = "Labels") {
+                ModeTabDisplayStyle.entries.forEach { ds ->
+                    BarOptionPill(
+                        label = ds.label,
+                        selected = modeTabBarConfig.displayStyle == ds,
+                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(displayStyle = ds)) },
+                        testTag = "mode_bar_display_${ds.name.lowercase()}",
+                    )
+                }
                 BarOptionPill(
                     label = "Remote",
                     selected = modeTabBarConfig.showRemoteTab,
-                    onClick = {
-                        onModeTabBarConfigChange(modeTabBarConfig.copy(showRemoteTab = !modeTabBarConfig.showRemoteTab))
-                    },
+                    onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(showRemoteTab = !modeTabBarConfig.showRemoteTab)) },
                     testTag = "mode_tab_toggle_remote",
                 )
                 BarOptionPill(
                     label = "Keys",
                     selected = modeTabBarConfig.showKeysTab,
-                    onClick = {
-                        onModeTabBarConfigChange(modeTabBarConfig.copy(showKeysTab = !modeTabBarConfig.showKeysTab))
-                    },
+                    onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(showKeysTab = !modeTabBarConfig.showKeysTab)) },
                     testTag = "mode_tab_toggle_keys",
                 )
                 BarOptionPill(
                     label = "Touch",
                     selected = modeTabBarConfig.showTouchTab,
-                    onClick = {
-                        onModeTabBarConfigChange(modeTabBarConfig.copy(showTouchTab = !modeTabBarConfig.showTouchTab))
-                    },
+                    onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(showTouchTab = !modeTabBarConfig.showTouchTab)) },
                     testTag = "mode_tab_toggle_touch",
                 )
                 BarOptionPill(
@@ -1021,20 +1078,7 @@ private fun BarCustomizerSection(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ModeTabDisplayStyle.entries.forEach { ds ->
-                    BarOptionPill(
-                        label = ds.label,
-                        selected = modeTabBarConfig.displayStyle == ds,
-                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(displayStyle = ds)) },
-                        testTag = "mode_bar_display_${ds.name.lowercase()}",
-                    )
-                }
+            LabeledChipRow(label = "Size") {
                 ModeBarSize.entries.forEach { sz ->
                     BarOptionPill(
                         label = "${sz.label} ${sz.heightDp}",
@@ -1045,12 +1089,7 @@ private fun BarCustomizerSection(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            LabeledChipRow(label = "Shape") {
                 BarShapeOption.entries.forEach { sh ->
                     BarOptionPill(
                         label = sh.label,
@@ -1059,6 +1098,9 @@ private fun BarCustomizerSection(
                         testTag = "mode_bar_shape_${sh.name.lowercase()}",
                     )
                 }
+            }
+
+            LabeledChipRow(label = "Style") {
                 RemoteCanvasAppearance.entries.forEach { app ->
                     BarOptionPill(
                         label = app.label,
@@ -1069,13 +1111,7 @@ private fun BarCustomizerSection(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            LabeledChipRow(label = "Position") {
                 BarPlacement.entries.forEach { pos ->
                     BarOptionPill(
                         label = pos.label,
@@ -1114,6 +1150,207 @@ private fun BarCustomizerSection(
                             )
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledChipRow(
+    label: String,
+    content: @Composable () -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary,
+            maxLines = 1,
+            modifier = Modifier.width(52.dp),
+        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun BarLivePreviewStrip(
+    editingBar: String,
+    transportConfig: TransportBarConfig,
+    modeConfig: ModeTabBarConfig,
+    showMediaTab: Boolean,
+    showNumpadTab: Boolean,
+) {
+    val colors = JaasTheme.colors
+    val shapeOpt = if (editingBar == "TRANSPORT") transportConfig.shape else modeConfig.shape
+    val previewShape = when (shapeOpt) {
+        BarShapeOption.PILL -> RoundedCornerShape(22.dp)
+        BarShapeOption.ROUNDED -> RoundedCornerShape(12.dp)
+        BarShapeOption.SQUARE -> RoundedCornerShape(4.dp)
+    }
+    val placement = if (editingBar == "TRANSPORT") transportConfig.placement else modeConfig.placement
+    val isGlass = if (editingBar == "TRANSPORT") {
+        transportConfig.appearance == RemoteCanvasAppearance.LIQUID_GLASS
+    } else {
+        modeConfig.appearance == RemoteCanvasAppearance.LIQUID_GLASS
+    }
+    val isSplit = if (editingBar == "TRANSPORT") transportConfig.isSplit else modeConfig.isSplit
+    val previewVisible = if (editingBar == "TRANSPORT") transportConfig.visible else modeConfig.visible
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.background.copy(alpha = if (colors.isDark) 0.55f else 0.75f))
+            .border(1.dp, colors.divider, RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("bar_live_preview_strip"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Live Preview", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Text(
+                text = if (!previewVisible) "Hidden" else "${placement.label} · ${if (isSplit) "Separate" else "Grouped"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.accent,
+            )
+        }
+        val bg = if (isGlass) Color.White.copy(alpha = if (colors.isDark) 0.16f else 0.54f) else colors.surfaceElevated
+        val borderCol = if (isGlass) Color.White.copy(alpha = if (colors.isDark) 0.45f else 0.90f) else colors.buttonBorder
+        val stripHeight = if (editingBar == "TRANSPORT") {
+            if (transportConfig.size == TransportBarSize.SLIM || transportConfig.size == TransportBarSize.COMPACT_DOTS) 28.dp else 36.dp
+        } else {
+            if (modeConfig.size == ModeBarSize.SLIM) 28.dp else 36.dp
+        }
+
+        if (!previewVisible) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth().height(stripHeight),
+            ) {
+                Text("Bar hidden on remote", style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
+            }
+        } else if (editingBar == "TRANSPORT") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (isSplit) 8.dp else 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isSplit) {
+                    listOf("BT", "Wi-Fi").forEachIndexed { idx, lbl ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(stripHeight)
+                                .clip(previewShape)
+                                .background(if (idx == 0) colors.accent.copy(alpha = 0.22f) else bg)
+                                .border(1.dp, if (idx == 0) colors.accent else borderCol, previewShape),
+                        ) {
+                            Text(
+                                text = if (transportConfig.size == TransportBarSize.COMPACT_DOTS) "●" else lbl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (idx == 0) colors.accent else colors.textPrimary,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(stripHeight)
+                            .clip(previewShape)
+                            .background(bg)
+                            .border(1.dp, borderCol, previewShape)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (transportConfig.size == TransportBarSize.COMPACT_DOTS) "●  ●" else "BT  ·  Wi-Fi",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.accent,
+                        )
+                        if (transportConfig.showLatencyBadge) {
+                            Text(
+                                text = if (transportConfig.size == TransportBarSize.COMPACT_DOTS) "●" else "● Ready",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.success,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            val labels = buildList {
+                if (modeConfig.showRemoteTab) add("Remote")
+                if (modeConfig.showKeysTab) add("Keys")
+                if (modeConfig.showTouchTab) add("Touch")
+                if (showMediaTab) add("Media")
+                if (showNumpadTab) add("123")
+            }.ifEmpty { listOf("Remote") }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(stripHeight)
+                    .then(
+                        if (!isSplit) {
+                            Modifier.clip(previewShape).background(bg).border(1.dp, borderCol, previewShape).padding(3.dp)
+                        } else Modifier,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (isSplit) 6.dp else 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                labels.forEachIndexed { idx, lbl ->
+                    val display = when (modeConfig.displayStyle) {
+                        ModeTabDisplayStyle.ICON_ONLY -> "•"
+                        ModeTabDisplayStyle.TEXT_ONLY -> lbl
+                        ModeTabDisplayStyle.ICON_AND_TEXT -> "• $lbl"
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(stripHeight - if (isSplit) 0.dp else 6.dp)
+                            .clip(previewShape)
+                            .background(
+                                when {
+                                    idx == 0 -> colors.accent.copy(alpha = 0.22f)
+                                    isSplit -> bg
+                                    else -> Color.Transparent
+                                },
+                            )
+                            .border(
+                                if (isSplit || idx == 0) 1.dp else 0.dp,
+                                if (idx == 0) colors.accent else if (isSplit) borderCol else Color.Transparent,
+                                previewShape,
+                            ),
+                    ) {
+                        Text(
+                            text = display,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (idx == 0) colors.accent else colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

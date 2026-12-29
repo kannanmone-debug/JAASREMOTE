@@ -198,19 +198,15 @@ fun KeyboardStudioPanel(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header: dual status + Mini D-Pad toggle + Split/Fullscreen toggle + Customize
+        // Header: active TV Search cue (if focused) + Mini D-Pad / Fullscreen / Customize
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = if (imeState.isActive) Arrangement.SpaceBetween else Arrangement.End,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                StatusDotPill(label = "BT", active = bluetoothState.isConnected)
+            if (imeState.isActive) {
                 StatusDotPill(
-                    label = if (imeState.isActive) "TV Search" else "Manual",
+                    label = "TV Search",
                     active = connectionState.isConnected,
                 )
             }

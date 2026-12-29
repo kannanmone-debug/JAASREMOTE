@@ -123,80 +123,93 @@ fun Modifier.iosLiquidGlassSurface(
     val baseFillColor = tintOverride ?: glass.fill
     val fillBrush = if (!isDark && tintOverride == null) {
         val bottomTint = Color(
-            red = 0xED / 255f * 0.96f + accentColor.red * 0.04f,
-            green = 0xF3 / 255f * 0.96f + accentColor.green * 0.04f,
-            blue = 0xF1 / 255f * 0.96f + accentColor.blue * 0.04f,
-            alpha = if (pressed) 0.88f else 0.80f,
+            red = 1f * 0.90f + accentColor.red * 0.10f,
+            green = 1f * 0.90f + accentColor.green * 0.10f,
+            blue = 1f * 0.90f + accentColor.blue * 0.10f,
+            alpha = if (pressed) 0.54f else 0.38f,
         )
+        val topAlpha = if (pressed) 0.72f else 0.56f
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = if (pressed) 0.97f else 0.92f),
+                Color.White.copy(alpha = topAlpha),
+                Color.White.copy(alpha = (topAlpha + bottomTint.alpha) * 0.5f),
                 bottomTint,
             ),
         )
-    } else {
+    } else if (!isDark && tintOverride != null) {
         Brush.verticalGradient(
             colors = listOf(
-                baseFillColor.copy(alpha = optic.fillTopAlpha),
-                baseFillColor.copy(alpha = (optic.fillTopAlpha + optic.fillBottomAlpha) * 0.5f),
-                (if (isDark) glass.backdropBase else Color(0xFFEDF3F1)).copy(alpha = optic.fillBottomAlpha),
+                tintOverride.copy(alpha = if (pressed) 0.52f else 0.38f),
+                Color.White.copy(alpha = if (pressed) 0.44f else 0.30f),
+                tintOverride.copy(alpha = if (pressed) 0.40f else 0.26f),
+            ),
+        )
+    } else {
+        val darkTop = (if (pressed) 0.36f else optic.fillTopAlpha.coerceIn(0.18f, 0.28f))
+        val darkBot = (if (pressed) 0.22f else optic.fillBottomAlpha.coerceIn(0.14f, 0.22f))
+        Brush.verticalGradient(
+            colors = listOf(
+                baseFillColor.copy(alpha = darkTop),
+                baseFillColor.copy(alpha = (darkTop + darkBot) * 0.5f),
+                glass.backdropBase.copy(alpha = darkBot),
             ),
         )
     }
 
-    val effectiveBorderWidth = if (!isDark && borderOverride == null) 1.25.dp else borderWidth
+    val effectiveBorderWidth = if (borderOverride == null) {
+        if (!isDark) 1.35.dp else 1.25.dp
+    } else {
+        borderWidth
+    }
     val rimBrush = if (borderOverride != null) {
         Brush.linearGradient(
             colors = listOf(
-                borderOverride.copy(alpha = optic.rimTopAlpha.coerceAtLeast(0.8f)),
-                borderOverride.copy(alpha = optic.rimMidAlpha),
-                borderOverride.copy(alpha = optic.rimBottomAlpha),
+                borderOverride.copy(alpha = optic.rimTopAlpha.coerceAtLeast(0.82f)),
+                borderOverride.copy(alpha = optic.rimMidAlpha.coerceAtLeast(0.45f)),
+                borderOverride.copy(alpha = optic.rimBottomAlpha.coerceAtLeast(0.65f)),
             ),
             start = Offset(0f, 0f),
             end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
         )
     } else if (!isDark) {
-        val rimBottomRight = Color(
-            red = 0xA8 / 255f * 0.78f + accentColor.red * 0.22f,
-            green = 0xC1 / 255f * 0.78f + accentColor.green * 0.22f,
-            blue = 0xBA / 255f * 0.78f + accentColor.blue * 0.22f,
-            alpha = 0.90f,
+        val midRim = Color(
+            red = 1f * 0.68f + accentColor.red * 0.32f,
+            green = 1f * 0.68f + accentColor.green * 0.32f,
+            blue = 1f * 0.68f + accentColor.blue * 0.32f,
+            alpha = 0.52f,
         )
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.98f),
-                rimBottomRight,
+                Color.White.copy(alpha = 0.96f),
+                midRim,
+                Color.White.copy(alpha = 0.78f),
             ),
             start = Offset(0f, 0f),
             end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
         )
     } else {
-        val rimHighlight = Color.White
-        val rimMid = Color.White
-        val rimBottom = if (optic.ambientGlowAlpha > 0.14f) {
-            accentColor.copy(alpha = optic.rimBottomAlpha)
-        } else {
-            glass.borderBottom.copy(alpha = optic.rimBottomAlpha)
-        }
+        val midRim = accentColor.copy(alpha = (0.28f + 0.16f * optic.ambientGlowAlpha).coerceIn(0.22f, 0.50f))
         Brush.linearGradient(
             colors = listOf(
-                rimHighlight.copy(alpha = optic.rimTopAlpha),
-                rimMid.copy(alpha = optic.rimMidAlpha),
-                rimBottom,
+                Color.White.copy(alpha = (optic.rimTopAlpha + 0.12f).coerceIn(0.62f, 0.92f)),
+                midRim,
+                Color.White.copy(alpha = (optic.rimBottomAlpha + 0.10f).coerceIn(0.32f, 0.58f)),
             ),
             start = Offset(0f, 0f),
             end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
         )
     }
 
-    val shadowElevation = if (pressed) 3.dp else if (isDark) 8.dp else 7.dp
+    val ambientElevation = if (pressed) 4.dp else if (isDark) 11.dp else 9.dp
+    val contactElevation = if (pressed) 1.5.dp else 3.dp
     val ambientShadowColor = if (!isDark) {
-        Color(0x28132F28)
-    } else if (optic.ambientGlowAlpha > 0.15f) {
-        accentColor.copy(alpha = optic.ambientGlowAlpha.coerceIn(0.15f, 0.55f))
+        accentColor.copy(alpha = 0.18f)
+    } else if (optic.ambientGlowAlpha > 0.12f) {
+        accentColor.copy(alpha = optic.ambientGlowAlpha.coerceIn(0.18f, 0.52f))
     } else {
         glass.shadowColor
     }
+    val contactShadowColor = if (isDark) Color(0x99000000) else Color(0x2A102620)
 
     return this
         .then(
@@ -209,71 +222,87 @@ fun Modifier.iosLiquidGlassSurface(
                 Modifier
             },
         )
+        // Wide diffused ambient shadow for 3D floating projection
         .shadow(
-            elevation = shadowElevation,
+            elevation = ambientElevation,
             shape = shape,
             ambientColor = ambientShadowColor,
-            spotColor = if (isDark) colors.shadow else Color(0x28132F28),
+            spotColor = ambientShadowColor,
+        )
+        // Tighter contact shadow matching the exact shape
+        .shadow(
+            elevation = contactElevation,
+            shape = shape,
+            ambientColor = contactShadowColor,
+            spotColor = contactShadowColor,
         )
         .clip(shape)
         .background(fillBrush)
         .drawWithContent {
-            // Subtle inner accent edge glow under content (zero hardware blur)
+            // Subtle bottom internal refraction glow tinted by active accent (zero hardware blur)
             if (isDark && optic.ambientGlowAlpha > 0.04f) {
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = optic.ambientGlowAlpha * 0.28f),
+                            accentColor.copy(alpha = optic.ambientGlowAlpha * 0.30f),
                             Color.Transparent,
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.88f),
+                        center = Offset(size.width * 0.5f, size.height * 0.90f),
                         radius = size.maxDimension * 0.9f,
                     ),
                 )
             }
             if (!isDark) {
-                // Soft upper glaze + crisp 0.8dp white top inner specular gloss line
-                val glazeH = (size.height * 0.36f).coerceAtLeast(1f)
+                // Curved convex top specular sheen + crisp inner catch-light
+                val glazeH = (size.height * 0.42f).coerceAtLeast(1f)
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.48f),
+                            Color.White.copy(alpha = 0.54f),
+                            Color.White.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
                         startY = 0f,
                         endY = glazeH,
                     ),
                 )
-                val lineY = 1.dp.toPx()
+                val lineY = 1.2.dp.toPx()
                 drawLine(
-                    color = Color.White.copy(alpha = 0.96f),
-                    start = Offset(size.width * 0.14f, lineY),
-                    end = Offset(size.width * 0.86f, lineY),
-                    strokeWidth = 0.8.dp.toPx(),
+                    color = Color.White.copy(alpha = 0.94f),
+                    start = Offset(size.width * 0.16f, lineY),
+                    end = Offset(size.width * 0.84f, lineY),
+                    strokeWidth = 1.dp.toPx(),
                 )
-                // Soft bottom inner rim bevel for tactile 3D lift
-                val botY = size.height - 1.dp.toPx()
+                // Soft bottom inner bevel for convex 3D glass thickness
+                val botY = size.height - 1.2.dp.toPx()
                 if (botY > lineY) {
                     drawLine(
-                        color = Color(0x22132F28),
+                        color = Color(0x1E132F28),
                         start = Offset(size.width * 0.18f, botY),
                         end = Offset(size.width * 0.82f, botY),
-                        strokeWidth = 0.7.dp.toPx(),
+                        strokeWidth = 0.9.dp.toPx(),
                     )
                 }
             } else {
-                // Upper-35% crystal white specular sheen
-                val sheenHeight = size.height * optic.upperSheenFraction
+                // Upper-38% crystal white specular sheen + subtle top rim catch-light
+                val sheenHeight = (size.height * optic.upperSheenFraction.coerceAtLeast(0.36f)).coerceAtLeast(1f)
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = optic.upperSheenAlpha),
-                            Color.White.copy(alpha = optic.upperSheenAlpha * 0.35f),
+                            Color.White.copy(alpha = (optic.upperSheenAlpha + 0.06f).coerceIn(0.18f, 0.42f)),
+                            Color.White.copy(alpha = optic.upperSheenAlpha * 0.28f),
                             Color.Transparent,
                         ),
                         startY = 0f,
-                        endY = sheenHeight.coerceAtLeast(1f),
+                        endY = sheenHeight,
                     ),
+                )
+                val botY = size.height - 1.dp.toPx()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.14f),
+                    start = Offset(size.width * 0.18f, botY),
+                    end = Offset(size.width * 0.82f, botY),
+                    strokeWidth = 0.8.dp.toPx(),
                 )
             }
             drawContent()

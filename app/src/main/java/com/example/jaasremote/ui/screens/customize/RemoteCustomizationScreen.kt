@@ -305,16 +305,18 @@ fun RemoteCustomizationScreen(
                                         )
                                         if (p.isDefault) {
                                             Box(
+                                                contentAlignment = Alignment.Center,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f))
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp),
                                             ) {
                                                 Text(
                                                     text = "Default",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = accent,
                                                     maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                             }
                                         }

@@ -3,6 +3,8 @@ package com.example.jaasremote.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -11,7 +13,12 @@ import com.example.jaasremote.ui.screens.apps.AppLibraryScreen
 import com.example.jaasremote.ui.screens.customize.RemoteCustomizationScreen
 import com.example.jaasremote.ui.screens.customize.RemoteLayoutEditorScreen
 import com.example.jaasremote.ui.screens.remote.RemoteHostScreen
+import com.example.jaasremote.ui.screens.settings.BluetoothRemoteSettingsScreen
+import com.example.jaasremote.ui.screens.settings.ControlsAndHapticsSettingsScreen
+import com.example.jaasremote.ui.screens.settings.SettingsDestination
 import com.example.jaasremote.ui.screens.settings.SettingsScreen
+import com.example.jaasremote.ui.screens.settings.ThemesAndBackgroundSettingsScreen
+import com.example.jaasremote.ui.screens.settings.TvConnectionSettingsScreen
 import com.example.jaasremote.ui.screens.setup.TvSetupScreen
 import com.example.jaasremote.ui.screens.studio.InputStudioSettingsScreen
 
@@ -19,10 +26,16 @@ object JaasRoutes {
     const val ROUTE_REMOTE = "remote"
     const val ROUTE_SETUP = "setup"
     const val ROUTE_SETTINGS = "settings"
+    const val ROUTE_SETTINGS_TV = "settings/tv_connection"
+    const val ROUTE_SETTINGS_BT = "settings/bluetooth_remote"
+    const val ROUTE_SETTINGS_THEMES = "settings/themes_background"
+    const val ROUTE_SETTINGS_CONTROLS = "settings/controls_haptics"
     const val ROUTE_APPS = "apps"
     const val ROUTE_CUSTOMIZE = "customize"
     const val ROUTE_LAYOUT_EDITOR = "layout_editor"
     const val ROUTE_INPUT_STUDIO = "input_studio"
+
+    const val KEY_OPEN_EDIT_MODE = "open_edit_mode"
 }
 
 @Composable
@@ -52,18 +65,30 @@ fun JaasNavGraph(
         }
     }
 
-    // Always launch directly into the Remote screen so UI renders instantaneously
-    // before any network/reconnect operation runs.
     NavHost(
         navController = navController,
         startDestination = JaasRoutes.ROUTE_REMOTE,
     ) {
-        composable(JaasRoutes.ROUTE_REMOTE) {
+        composable(JaasRoutes.ROUTE_REMOTE) { entry ->
+            val openEditRequested by entry.savedStateHandle
+                .getStateFlow(JaasRoutes.KEY_OPEN_EDIT_MODE, false)
+                .collectAsStateWithLifecycle()
+
             RemoteHostScreen(
                 openKeyboardRequested = openTarget == "keyboard",
                 onOpenKeyboardConsumed = onOpenTargetConsumed,
+                openEditModeRequested = openEditRequested,
+                onOpenEditModeConsumed = {
+                    entry.savedStateHandle[JaasRoutes.KEY_OPEN_EDIT_MODE] = false
+                },
                 onOpenSetup = { navController.navigate(JaasRoutes.ROUTE_SETUP) },
                 onOpenSettings = { navController.navigate(JaasRoutes.ROUTE_SETTINGS) },
+                onOpenBluetoothSettings = {
+                    navController.navigate(SettingsDestination.BLUETOOTH_REMOTE.route) { launchSingleTop = true }
+                },
+                onOpenThemes = {
+                    navController.navigate(SettingsDestination.THEMES_BACKGROUND.route) { launchSingleTop = true }
+                },
                 onOpenApps = { navController.navigate(JaasRoutes.ROUTE_APPS) },
                 onOpenLayoutEditor = { navController.navigate(JaasRoutes.ROUTE_LAYOUT_EDITOR) },
                 onOpenCustomize = { navController.navigate(JaasRoutes.ROUTE_CUSTOMIZE) },
@@ -81,9 +106,37 @@ fun JaasNavGraph(
         composable(JaasRoutes.ROUTE_SETTINGS) {
             SettingsScreen(
                 onBack = { navController.popBackStack() },
-                onOpenSetup = { navController.navigate(JaasRoutes.ROUTE_SETUP) },
-                onOpenCustomize = { navController.navigate(JaasRoutes.ROUTE_CUSTOMIZE) },
+                onOpenTvConnection = { navController.navigate(SettingsDestination.TV_CONNECTION.route) },
+                onOpenBluetoothRemote = { navController.navigate(SettingsDestination.BLUETOOTH_REMOTE.route) },
+                onOpenThemesBackground = { navController.navigate(SettingsDestination.THEMES_BACKGROUND.route) },
+                onOpenControlsHaptics = { navController.navigate(SettingsDestination.CONTROLS_HAPTICS.route) },
+                onOpenEditRemoteLayout = {
+                    navController.getBackStackEntry(JaasRoutes.ROUTE_REMOTE)
+                        .savedStateHandle[JaasRoutes.KEY_OPEN_EDIT_MODE] = true
+                    navController.popBackStack(JaasRoutes.ROUTE_REMOTE, inclusive = false)
+                },
                 onOpenInputStudio = { navController.navigate(JaasRoutes.ROUTE_INPUT_STUDIO) },
+            )
+        }
+        composable(JaasRoutes.ROUTE_SETTINGS_TV) {
+            TvConnectionSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSetup = { navController.navigate(JaasRoutes.ROUTE_SETUP) },
+            )
+        }
+        composable(JaasRoutes.ROUTE_SETTINGS_BT) {
+            BluetoothRemoteSettingsScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(JaasRoutes.ROUTE_SETTINGS_THEMES) {
+            ThemesAndBackgroundSettingsScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(JaasRoutes.ROUTE_SETTINGS_CONTROLS) {
+            ControlsAndHapticsSettingsScreen(
+                onBack = { navController.popBackStack() },
             )
         }
         composable(JaasRoutes.ROUTE_APPS) {

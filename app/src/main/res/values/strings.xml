@@ -179,7 +179,7 @@
     <string name="p3_setup_instructions">1. Install JAAS Remote TV Companion APK on your Xiaomi Mi Box 4K.\n2. Open it on the TV and press Start Service.\n3. Ensure phone and TV share the same private Wi-Fi.\n4. Tap Pair Companion here and enter the 6-digit code shown on TV.\n\nNo ADB, Wireless Debugging, or cloud account required.</string>
 
     <!-- P4 Remote Customization, Widgets & Quick Settings Tile -->
-    <string name="p4_customize_title">Remote Customization</string>
+    <string name="p4_customize_title">Customize</string>
     <string name="p4_tile_instructions">1. Swipe down twice from the top of your Samsung phone to open Quick Panel.\n2. Tap the Pencil (Edit) icon → Edit buttons.\n3. Find \"JAAS Remote\" under Available buttons and drag it to your active Quick Panel.\n4. Tap Done.\n\nTapping the tile opens JAAS Remote directly into your active profile and reconnects to your paired TV automatically. Android Quick Settings tiles are compact launchers, not full embedded D-Pads.</string>
     <string name="widget_mini_remote_label">JAAS Mini Remote</string>
     <string name="widget_media_remote_label">JAAS Media Remote</string>

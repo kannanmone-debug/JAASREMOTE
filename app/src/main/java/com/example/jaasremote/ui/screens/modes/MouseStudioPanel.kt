@@ -242,19 +242,12 @@ fun MouseStudioPanel(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Header: dual status + Air-Mouse toggle + customize button
+        // Header: compact Air-Mouse toggle + customize button (transport status already in top header)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                MouseStatusPill(label = "BT", active = bluetoothState.isConnected)
-                MouseStatusPill(label = "Wi-Fi", active = connectionState.isConnected)
-            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (gyroAvailable) {
                     Box(
@@ -320,10 +313,10 @@ fun MouseStudioPanel(
                     .testTag("mouse_bt_required_banner"),
             ) {
                 Text(
-                    text = "Bluetooth required for mouse pointer",
+                    text = "Connect Bluetooth for mouse",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
