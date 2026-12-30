@@ -229,6 +229,15 @@ class RemoteViewModel @Inject constructor(
                 }
             }
         }
+        // Quietly fill any missing cached TV app PNG icons in the background without blocking UI
+        viewModelScope.launch {
+            allTvAppsFlow.collect { apps ->
+                val deviceId = apps.firstOrNull { it.isInstalled && it.localIconPath.isNullOrBlank() }?.tvDeviceId
+                if (!deviceId.isNullOrBlank()) {
+                    appLibraryRepository.ensureMissingIconsFetched(deviceId)
+                }
+            }
+        }
         // Auto-open TV keyboard when ATV v2 emits field-show / active search focus
         viewModelScope.launch {
             repository.imeState.collect { ime ->

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Input
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -112,6 +113,7 @@ import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.ThemeCategory
 import com.example.jaasremote.domain.model.TransportBarConfig
 import com.example.jaasremote.domain.model.TransportBarSize
+import com.example.jaasremote.domain.model.TvAppIconResolver
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
@@ -1832,10 +1834,41 @@ fun FreeformAddOrSwapSheet(
                     RemoteGridEngine.ADDABLE_BUILT_INS
                 }
                 filteredBuiltIns.forEach { entry ->
+                    val isAppShortcut = TvAppIconResolver.isAppShortcutAction(
+                        action = entry.action,
+                        label = entry.label,
+                        id = entry.id,
+                    )
+                    val isInput = TvAppIconResolver.isInputShortcut(
+                        action = entry.action,
+                        label = entry.label,
+                        id = entry.id,
+                    )
+                    val cachedIconPath = remember(entry.action, entry.label, installedApps) {
+                        if (isAppShortcut) {
+                            TvAppIconResolver.resolveCachedIconPath(entry.action, entry.label, installedApps)
+                        } else {
+                            null
+                        }
+                    }
                     AddSheetChip(
                         label = entry.label,
-                        icon = canvasIconForKey(entry.iconKey),
+                        icon = if (isInput) Icons.AutoMirrored.Rounded.Input else canvasIconForKey(entry.iconKey),
                         accent = entry.defaultAccentHex?.let { parseAccentColor(it) } ?: colors.accent,
+                        leadingIcon = if (isAppShortcut) {
+                            {
+                                TvAppOriginalIcon(
+                                    appName = entry.label,
+                                    localIconPath = cachedIconPath,
+                                    actionOrPackage = entry.action,
+                                    size = 22.dp,
+                                    cornerRadius = 6.dp,
+                                    accentHex = entry.defaultAccentHex,
+                                )
+                            }
+                        } else {
+                            null
+                        },
                         onClick = {
                             onPickShortcut(
                                 entry.label,
@@ -1889,8 +1922,18 @@ fun FreeformAddOrSwapSheet(
                     installedApps.take(40).forEach { app ->
                         AddSheetChip(
                             label = app.effectiveLabel,
-                            icon = Icons.Rounded.Tv,
+                            icon = Icons.Rounded.Apps,
                             accent = app.accentColorHex?.let { parseAccentColor(it) } ?: colors.accent,
+                            leadingIcon = {
+                                TvAppOriginalIcon(
+                                    appName = app.effectiveLabel,
+                                    localIconPath = app.localIconPath,
+                                    actionOrPackage = app.packageName,
+                                    size = 22.dp,
+                                    cornerRadius = 6.dp,
+                                    accentHex = app.accentColorHex,
+                                )
+                            },
                             onClick = {
                                 onPickShortcut(
                                     app.effectiveLabel,
@@ -1918,12 +1961,13 @@ private fun AddSheetChip(
     label: String,
     icon: ImageVector,
     accent: Color,
+    leadingIcon: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = JaasTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier
             .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -1932,7 +1976,11 @@ private fun AddSheetChip(
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+        if (leadingIcon != null) {
+            leadingIcon()
+        } else {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,

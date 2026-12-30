@@ -620,6 +620,7 @@ private fun TvAppGridCard(
                 TvAppIconView(
                     appName = app.effectiveLabel,
                     localIconPath = app.localIconPath,
+                    actionOrPackage = app.packageName,
                     size = 54.dp,
                     cornerRadius = 16.dp,
                     accentHex = app.accentColorHex,
@@ -697,6 +698,7 @@ private fun TvAppListRow(
             TvAppIconView(
                 appName = app.effectiveLabel,
                 localIconPath = app.localIconPath,
+                actionOrPackage = app.packageName,
                 size = 44.dp,
                 cornerRadius = 12.dp,
                 accentHex = app.accentColorHex,

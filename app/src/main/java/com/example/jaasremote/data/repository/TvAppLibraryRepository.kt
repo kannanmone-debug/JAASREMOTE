@@ -61,6 +61,8 @@ class TvAppLibraryRepository @Inject constructor(
     // Prevent repetitive background scans on every screen open
     @Volatile private var lastAutoSyncAtMs: Long = 0L
     @Volatile private var lastAutoSyncDeviceId: String? = null
+    @Volatile private var lastIconFetchAtMs: Long = 0L
+    @Volatile private var lastIconFetchDeviceId: String? = null
     private val syncMutex = Mutex()
 
     fun startCompanionDiscovery() = discoveryManager.startScan()
@@ -375,6 +377,37 @@ class TvAppLibraryRepository @Inject constructor(
             if (savedFile != null) {
                 dao.updateIconPath(tvDeviceId, app.packageName, savedFile.absolutePath)
             }
+        }
+    }
+
+    /**
+     * Lightweight background trigger that fetches any missing/deleted TV app PNG icons
+     * via the already-paired Companion without blocking UI rendering or spamming the network.
+     */
+    suspend fun ensureMissingIconsFetched(tvDeviceId: String?) = withContext(Dispatchers.IO) {
+        if (tvDeviceId.isNullOrBlank()) return@withContext
+        val now = System.currentTimeMillis()
+        if (lastIconFetchDeviceId == tvDeviceId && now - lastIconFetchAtMs < ICON_FETCH_COOLDOWN_MS) {
+            return@withContext
+        }
+        val cred = credentialStore.loadCredential(tvDeviceId) ?: return@withContext
+        if (!syncMutex.tryLock()) return@withContext
+        try {
+            lastIconFetchDeviceId = tvDeviceId
+            lastIconFetchAtMs = now
+            val missing = dao.getCachedAppsOnce(tvDeviceId).filter { cached ->
+                cached.isInstalled &&
+                    iconCache.getIconFileIfExists(tvDeviceId, cached.packageName, cached.iconVersion) == null
+            }
+            for (app in missing) {
+                val iconBytes = companionClient.fetchAppIconPng(cred, app.packageName).getOrNull() ?: continue
+                val savedFile = iconCache.saveIconPng(tvDeviceId, app.packageName, app.iconVersion, iconBytes)
+                if (savedFile != null) {
+                    dao.updateIconPath(tvDeviceId, app.packageName, savedFile.absolutePath)
+                }
+            }
+        } finally {
+            syncMutex.unlock()
         }
     }
 
@@ -700,5 +733,6 @@ class TvAppLibraryRepository @Inject constructor(
 
     companion object {
         private const val AUTO_SYNC_COOLDOWN_MS = 2 * 60_000L
+        private const val ICON_FETCH_COOLDOWN_MS = 60_000L
     }
 }

@@ -60,6 +60,7 @@ import com.example.R
 import com.example.jaasremote.domain.model.QuickAppShortcutsPrefs
 import com.example.jaasremote.domain.model.QuickAppsStripConfig
 import com.example.jaasremote.domain.model.QuickTvAppShortcut
+import com.example.jaasremote.domain.model.TvAppIconResolver
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.parseAccentColor
 import com.example.ui.theme.JaasTheme
@@ -134,15 +135,7 @@ fun FavoriteAppsStrip(
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(18.dp),
                         )
-                    } else if (matchedApp?.localIconPath != null) {
-                        TvAppIconView(
-                            appName = matchedApp.effectiveLabel,
-                            localIconPath = matchedApp.localIconPath,
-                            size = 24.dp,
-                            cornerRadius = 7.dp,
-                            accentHex = matchedApp.accentColorHex,
-                        )
-                    } else {
+                    } else if (TvAppIconResolver.isSystemShortcutAction(shortcut.packageName, shortcut.label)) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -150,30 +143,25 @@ fun FavoriteAppsStrip(
                                 .clip(CircleShape)
                                 .background(badgeColor.copy(alpha = 0.22f)),
                         ) {
-                            val icon = when (shortcut.packageName) {
-                                QuickTvAppShortcut.YOUTUBE.packageName -> Icons.Rounded.PlayArrow
-                                QuickTvAppShortcut.TV_SETTINGS.packageName -> Icons.Rounded.Settings
-                                QuickTvAppShortcut.NETFLIX.packageName,
-                                QuickTvAppShortcut.PRIME_VIDEO.packageName,
-                                -> Icons.Rounded.Movie
-                                else -> null
-                            }
-                            if (icon != null) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = shortcut.label,
-                                    tint = badgeColor,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            } else {
-                                Text(
-                                    text = shortcut.label.take(1).uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = badgeColor,
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = shortcut.label,
+                                tint = badgeColor,
+                                modifier = Modifier.size(15.dp),
+                            )
                         }
+                    } else {
+                        val resolvedIconPath = remember(shortcut.packageName, shortcut.label, mergedApps) {
+                            TvAppIconResolver.resolveCachedIconPath(shortcut.packageName, shortcut.label, mergedApps)
+                        }
+                        TvAppOriginalIcon(
+                            appName = matchedApp?.effectiveLabel ?: shortcut.label,
+                            localIconPath = resolvedIconPath,
+                            actionOrPackage = shortcut.packageName,
+                            size = 24.dp,
+                            cornerRadius = 7.dp,
+                            accentHex = matchedApp?.accentColorHex ?: shortcut.colorHex,
+                        )
                     }
                     Text(
                         text = shortcut.label,

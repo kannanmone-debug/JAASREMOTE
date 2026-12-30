@@ -163,6 +163,8 @@ import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.TransportBarConfig
+import androidx.compose.material.icons.automirrored.rounded.Input
+import com.example.jaasremote.domain.model.TvAppIconResolver
 import com.example.jaasremote.domain.model.TvAppItem
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.domain.model.VolumeControlStyle
@@ -1679,6 +1681,7 @@ fun FreeformRemoteCanvas(
                             bluetoothState = bluetoothState,
                             hasSavedDevice = hasSavedDevice,
                             isWifiOnline = isWifiOnline,
+                            installedApps = installedApps,
                             vibrationEnabled = vibrationEnabled,
                             hapticIntensity = hapticIntensity,
                             onMouseMove = onMouseMove,
@@ -3812,6 +3815,7 @@ private fun GridControlTile(
     bluetoothState: BluetoothHidState = BluetoothHidState(),
     hasSavedDevice: Boolean = false,
     isWifiOnline: Boolean = true,
+    installedApps: List<TvAppItem> = emptyList(),
     vibrationEnabled: Boolean = true,
     hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
     onMouseMove: (Int, Int) -> Unit = { _, _ -> },
@@ -3834,7 +3838,15 @@ private fun GridControlTile(
         else -> false
     }
     val isPowerTile = item.action == "CMD:POWER" || item.iconKey == "power"
-    val isBrandAppTile = item.action.startsWith("APP:")
+    val isBrandAppTile = TvAppIconResolver.isAppShortcutAction(item.action, item.label, item.id)
+    val isInputTile = TvAppIconResolver.isInputShortcut(item.action, item.label, item.id)
+    val cachedAppIconPath = remember(item.action, item.label, installedApps, isBrandAppTile) {
+        if (isBrandAppTile) {
+            TvAppIconResolver.resolveCachedIconPath(item.action, item.label, installedApps)
+        } else {
+            null
+        }
+    }
     val themeAccent = item.accentColorHex?.let { parseAccentColor(it) } ?: colors.accent
     val highContrastActiveFg = remember(themeAccent, colors.isDark) {
         when {
@@ -4202,14 +4214,26 @@ private fun GridControlTile(
                             Spacer(Modifier.height(4.dp))
                         }
                         if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY && !isSplitStatusTile) {
-                            Icon(
-                                imageVector = canvasIconForKey(item.iconKey),
-                                contentDescription = dynamicLabel,
-                                tint = iconColor,
-                                modifier = Modifier
-                                    .size(iconDp)
-                                    .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
-                            )
+                            if (isBrandAppTile) {
+                                TvAppOriginalIcon(
+                                    appName = dynamicLabel,
+                                    localIconPath = cachedAppIconPath,
+                                    actionOrPackage = item.action,
+                                    size = iconDp.coerceIn(20.dp, 28.dp),
+                                    cornerRadius = 6.dp,
+                                    accentHex = item.accentColorHex,
+                                    modifier = Modifier.graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isInputTile) Icons.AutoMirrored.Rounded.Input else canvasIconForKey(item.iconKey),
+                                    contentDescription = dynamicLabel,
+                                    tint = iconColor,
+                                    modifier = Modifier
+                                        .size(iconDp)
+                                        .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
+                                )
+                            }
                         }
                         if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT && !isSplitStatusTile) {
                             Spacer(Modifier.height(2.dp))
@@ -4244,14 +4268,26 @@ private fun GridControlTile(
                             Spacer(Modifier.width(if (isNarrow) 5.dp else 6.dp))
                         }
                         if (effectiveLabelMode != RemoteCanvasLabelMode.TEXT_ONLY && !isSplitStatusTile) {
-                            Icon(
-                                imageVector = canvasIconForKey(item.iconKey),
-                                contentDescription = dynamicLabel,
-                                tint = iconColor,
-                                modifier = Modifier
-                                    .size(iconDp)
-                                    .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
-                            )
+                            if (isBrandAppTile) {
+                                TvAppOriginalIcon(
+                                    appName = dynamicLabel,
+                                    localIconPath = cachedAppIconPath,
+                                    actionOrPackage = item.action,
+                                    size = iconDp.coerceIn(20.dp, 28.dp),
+                                    cornerRadius = 6.dp,
+                                    accentHex = item.accentColorHex,
+                                    modifier = Modifier.graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isInputTile) Icons.AutoMirrored.Rounded.Input else canvasIconForKey(item.iconKey),
+                                    contentDescription = dynamicLabel,
+                                    tint = iconColor,
+                                    modifier = Modifier
+                                        .size(iconDp)
+                                        .graphicsLayer { rotationZ = item.rotationDeg.toFloat() },
+                                )
+                            }
                         }
                         if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT && !isSplitStatusTile) {
                             Spacer(Modifier.width(iconSpacing))
