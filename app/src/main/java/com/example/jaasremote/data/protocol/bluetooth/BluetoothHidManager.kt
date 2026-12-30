@@ -109,6 +109,7 @@ class BluetoothHidManager private constructor(
     private var connectWatchdogJob: Job? = null
     @Volatile private var asyncRegisterRetryIndex: Int = 0
     @Volatile private var registerTargetHostForUi: String? = null
+    @Volatile internal var lastRegisterStep: String = BluetoothHidDiagnostics.STEP_1_WAITING_PROXY
 
     internal var proxyRetryDelayMs: Long = PROXY_RETRY_DELAY_MS
     internal var proxyRetryDelaysMs: List<Long>? = null
@@ -262,7 +263,11 @@ class BluetoothHidManager private constructor(
             } ?: BluetoothHidDiagnostics.MSG_PROXY_REFUSED
             BluetoothHidStatus.PERMISSION_REQUIRED -> "Permission needed"
             BluetoothHidStatus.BLUETOOTH_DISABLED -> "Bluetooth off"
-            BluetoothHidStatus.IDLE -> "HID ready"
+            BluetoothHidStatus.IDLE -> if (!current.errorDetail.isNullOrBlank() && current.statusMessage.isNotBlank()) {
+                current.statusMessage
+            } else {
+                "HID ready"
+            }
             else -> current.statusMessage
         }
 
@@ -282,14 +287,14 @@ class BluetoothHidManager private constructor(
             pairedHosts = bonded,
             statusMessage = message,
             errorDetail = when (nextStatus) {
-                BluetoothHidStatus.ERROR,
-                BluetoothHidStatus.UNAVAILABLE_OEM,
-                -> current.errorDetail
+                BluetoothHidStatus.CONNECTED,
+                BluetoothHidStatus.REGISTERING,
+                BluetoothHidStatus.CONNECTING -> null
                 BluetoothHidStatus.PERMISSION_REQUIRED ->
                     current.errorDetail ?: BluetoothHidDiagnostics.DETAIL_PERMISSION_CONNECT
                 BluetoothHidStatus.BLUETOOTH_DISABLED ->
                     current.errorDetail ?: BluetoothHidDiagnostics.DETAIL_BT_DISABLED
-                else -> null
+                else -> current.errorDetail
             },
         )
         _state.value = updated
@@ -391,6 +396,7 @@ class BluetoothHidManager private constructor(
         registerRetryJob = null
         asyncRegisterRetryIndex = 0
         registerTargetHostForUi = targetHostForUi
+        lastRegisterStep = BluetoothHidDiagnostics.STEP_1_WAITING_PROXY
 
         val gen = sessionGen.incrementAndGet()
         activeGeneration = gen
@@ -906,9 +912,15 @@ class BluetoothHidManager private constructor(
 
     // --- BluetoothHidCallbacks ---
 
+    override fun onRegistrationStep(step: String) {
+        lastRegisterStep = step
+        logger.d(TAG, "HID registration progress: $step")
+    }
+
     override fun onProxyConnected(supported: Boolean) {
         logger.d(TAG, "HID proxy connected supported=$supported")
         if (supported) {
+            lastRegisterStep = BluetoothHidDiagnostics.STEP_2_SERVICE_CONNECTED
             persistAvailability(true)
         } else {
             // Do NOT permanently persist false — a binder reset or restart should re-probe fresh.
@@ -1100,10 +1112,13 @@ class BluetoothHidManager private constructor(
                 }
             }
         } else {
+            lastRegisterStep = BluetoothHidDiagnostics.STEP_4_APP_UNREGISTERED
             autoConnectRetryJob?.cancel()
             connectWatchdogJob?.cancel()
             appContext?.let { BluetoothHidService.stop(it) }
             _state.update {
+                val stalledDuringRegister = it.status == BluetoothHidStatus.REGISTERING ||
+                    it.status == BluetoothHidStatus.CONNECTING
                 val preserveFailure = it.oemHidSupported == false || it.errorDetail != null
                 it.copy(
                     isRegistered = false,
@@ -1113,7 +1128,16 @@ class BluetoothHidManager private constructor(
                     } else {
                         BluetoothHidStatus.IDLE
                     },
-                    statusMessage = if (preserveFailure) it.statusMessage else "HID ready",
+                    statusMessage = when {
+                        preserveFailure -> it.statusMessage
+                        stalledDuringRegister -> "HID registration stopped"
+                        else -> "HID ready"
+                    },
+                    errorDetail = when {
+                        preserveFailure -> it.errorDetail
+                        stalledDuringRegister -> BluetoothHidDiagnostics.STEP_4_APP_UNREGISTERED
+                        else -> null
+                    },
                 )
             }
         }
@@ -1259,7 +1283,9 @@ class BluetoothHidManager private constructor(
             if (activeGeneration != gen) return@launch
             val snap = _state.value
             if (!snap.isRegistered && (snap.status == BluetoothHidStatus.REGISTERING || snap.status == BluetoothHidStatus.CONNECTING)) {
-                logger.w(TAG, "HID registration timed out after ${registerTimeoutMs}ms (gen=$gen)")
+                val step = lastRegisterStep
+                val detail = "Registration timed out after ${registerTimeoutMs / 1000L}s ($step)"
+                logger.w(TAG, "HID registration timed out after ${registerTimeoutMs}ms (gen=$gen, $step) [${BluetoothHidDiagnostics.deviceInfo()}]")
                 pendingConnectHostAddress = null
                 activeGeneration = sessionGen.incrementAndGet()
                 runCatching { backend.closeProxy() }
@@ -1274,7 +1300,7 @@ class BluetoothHidManager private constructor(
                         isRegistered = false,
                         connectedHost = null,
                         statusMessage = "BT stack busy — tap retry",
-                        errorDetail = "Registration timed out after ${registerTimeoutMs / 1000L}s",
+                        errorDetail = detail,
                     )
                 }
             }
@@ -1317,7 +1343,7 @@ class BluetoothHidManager private constructor(
         const val PROXY_RETRY_DELAY_MS = 600L
         const val PROXY_SECOND_RETRY_DELAY_MS = 1_200L
         val PROXY_RETRY_DELAYS_MS = listOf(PROXY_RETRY_DELAY_MS, PROXY_SECOND_RETRY_DELAY_MS)
-        const val REGISTER_TIMEOUT_MS = 8_000L
+        const val REGISTER_TIMEOUT_MS = 15_000L
         const val CONNECT_TIMEOUT_MS = 10_000L
         val CONNECT_BACKOFF_DELAYS_MS = listOf(800L, 1_800L)
     }

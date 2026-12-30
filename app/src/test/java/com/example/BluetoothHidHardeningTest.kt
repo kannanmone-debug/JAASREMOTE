@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
 import com.example.jaasremote.data.protocol.bluetooth.AndroidBluetoothHidBackend
@@ -11,12 +12,15 @@ import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidDiagnostics
 import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidFailureReason
 import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidManager
 import com.example.jaasremote.domain.diagnostics.RemoteLogger
+import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.BluetoothHostInfo
+import com.example.jaasremote.ui.screens.settings.shouldShowBtErrorBanner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -243,6 +247,130 @@ class BluetoothHidHardeningTest {
         assertEquals(BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED, manager.state.value.errorDetail)
         assertTrue(logger.warnings.any { it.contains("getProfileProxy(HID_DEVICE)") && it.contains("model=") })
         manager.release()
+    }
+
+    @Test
+    fun `AndroidBluetoothHidBackend dispatches callbacks on main executor`() {
+        val backend = AndroidBluetoothHidBackend(appContext)
+        assertEquals(ContextCompat.getMainExecutor(appContext), backend.resolvedCallbackExecutor)
+    }
+
+    @Test
+    fun `REGISTER_TIMEOUT_MS is 15 seconds`() {
+        assertEquals(15_000L, BluetoothHidManager.REGISTER_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `timeout at step 1 closes proxy, preserves exact errorDetail, and survives refreshCapability`() = runBlocking {
+        val backend = ScriptedBluetoothHidBackend()
+        val manager = BluetoothHidManager(backend, prefs, logger).apply {
+            registerTimeoutMs = 40L
+        }
+
+        assertTrue(manager.registerHidDevice().isSuccess)
+        val deadline = System.currentTimeMillis() + 1_000L
+        while (manager.state.value.status == BluetoothHidStatus.REGISTERING &&
+            System.currentTimeMillis() < deadline
+        ) {
+            delay(15L)
+        }
+
+        val timedOut = manager.state.value
+        assertEquals(BluetoothHidStatus.IDLE, timedOut.status)
+        assertNotEquals("HID ready", timedOut.statusMessage)
+        assertTrue(
+            "Expected timeout errorDetail to contain Step 1, got: ${timedOut.errorDetail}",
+            timedOut.errorDetail?.contains(BluetoothHidDiagnostics.STEP_1_WAITING_PROXY) == true,
+        )
+        assertTrue("Expected closeProxy() on timeout", backend.closeProxyCalls >= 1)
+
+        val refreshed = manager.refreshCapability(resetOemCache = false)
+        assertEquals(BluetoothHidStatus.IDLE, refreshed.status)
+        assertEquals(timedOut.statusMessage, refreshed.statusMessage)
+        assertEquals(timedOut.errorDetail, refreshed.errorDetail)
+        manager.release()
+    }
+
+    @Test
+    fun `timeout after step 3 reports step 3 stalled stage`() = runBlocking {
+        val backend = ScriptedBluetoothHidBackend()
+        val manager = BluetoothHidManager(backend, prefs, logger).apply {
+            registerTimeoutMs = 80L
+        }
+
+        assertTrue(manager.registerHidDevice().isSuccess)
+        backend.callbacks?.onProxyConnected(true)
+        backend.callbacks?.onRegistrationStep(BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE)
+
+        val deadline = System.currentTimeMillis() + 1_000L
+        while (manager.state.value.status == BluetoothHidStatus.REGISTERING &&
+            System.currentTimeMillis() < deadline
+        ) {
+            delay(15L)
+        }
+
+        val timedOut = manager.state.value
+        assertEquals(BluetoothHidStatus.IDLE, timedOut.status)
+        assertTrue(
+            "Expected timeout errorDetail to contain Step 3, got: ${timedOut.errorDetail}",
+            timedOut.errorDetail?.contains(BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE) == true,
+        )
+        assertTrue("Expected closeProxy() on timeout", backend.closeProxyCalls >= 1)
+        manager.release()
+    }
+
+    @Test
+    fun `onAppStatusChanged false during registration records step 4 instead of resetting to HID ready`() = runBlocking {
+        val backend = ScriptedBluetoothHidBackend()
+        val manager = BluetoothHidManager(backend, prefs, logger).apply {
+            registerTimeoutMs = 5_000L
+        }
+
+        assertTrue(manager.registerHidDevice().isSuccess)
+        assertEquals(BluetoothHidStatus.REGISTERING, manager.state.value.status)
+
+        backend.callbacks?.onAppStatusChanged(registered = false, pluggedHost = null)
+        val after = manager.state.value
+        assertNotEquals("HID ready", after.statusMessage)
+        assertEquals(BluetoothHidDiagnostics.STEP_4_APP_UNREGISTERED, after.errorDetail)
+        assertEquals(BluetoothHidDiagnostics.STEP_4_APP_UNREGISTERED, manager.lastRegisterStep)
+        manager.release()
+    }
+
+    @Test
+    fun `shouldShowBtErrorBanner covers UNAVAILABLE_OEM and non-blank errorDetail in IDLE or REGISTERED_DISCONNECTED`() {
+        assertFalse(
+            shouldShowBtErrorBanner(
+                BluetoothHidState(
+                    status = BluetoothHidStatus.IDLE,
+                    errorDetail = null,
+                ),
+            ),
+        )
+        assertTrue(
+            shouldShowBtErrorBanner(
+                BluetoothHidState(
+                    status = BluetoothHidStatus.UNAVAILABLE_OEM,
+                    errorDetail = null,
+                ),
+            ),
+        )
+        assertTrue(
+            shouldShowBtErrorBanner(
+                BluetoothHidState(
+                    status = BluetoothHidStatus.IDLE,
+                    errorDetail = "Registration timed out after 15s (${BluetoothHidDiagnostics.STEP_1_WAITING_PROXY})",
+                ),
+            ),
+        )
+        assertTrue(
+            shouldShowBtErrorBanner(
+                BluetoothHidState(
+                    status = BluetoothHidStatus.REGISTERED_DISCONNECTED,
+                    errorDetail = "Registration timed out after 15s (${BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE})",
+                ),
+            ),
+        )
     }
 
     private data class AttemptOutcome(

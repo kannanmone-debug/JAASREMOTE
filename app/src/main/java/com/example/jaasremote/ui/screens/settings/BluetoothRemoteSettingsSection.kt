@@ -63,6 +63,9 @@ import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.ui.theme.JaasTheme
 
+internal fun shouldShowBtErrorBanner(btState: BluetoothHidState): Boolean =
+    btState.status == BluetoothHidStatus.UNAVAILABLE_OEM || !btState.errorDetail.isNullOrBlank()
+
 /**
  * Compact Bluetooth HID Remote panel placed inside the collapsible Bluetooth Remote accordion.
  */
@@ -160,7 +163,7 @@ fun BluetoothRemoteSettingsSection(
             Text(
                 text = when {
                     btState.connectedHost?.name != null -> "${btState.status.displayLabel} · ${btState.connectedHost.name}"
-                    btState.status == BluetoothHidStatus.UNAVAILABLE_OEM && btState.statusMessage.isNotBlank() ->
+                    shouldShowBtErrorBanner(btState) && btState.statusMessage.isNotBlank() && btState.statusMessage != "HID ready" ->
                         btState.statusMessage
                     else -> btState.status.displayLabel
                 },
@@ -238,8 +241,8 @@ fun BluetoothRemoteSettingsSection(
             }
         }
 
-        // Compact warning banner on UNAVAILABLE_OEM — never hides the rest of the BT screen
-        if (btState.status == BluetoothHidStatus.UNAVAILABLE_OEM) {
+        // Compact warning banner for ANY failure (UNAVAILABLE_OEM, timeout, or Step 1-4 stall)
+        if (shouldShowBtErrorBanner(btState)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -277,7 +280,7 @@ fun BluetoothRemoteSettingsSection(
                                 ?: "OEM Bluetooth stack refused the HID profile. Try Retry or switch to Wi-Fi.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
-                            maxLines = 3,
+                            maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("bt_unavailable_reason"),
                         )

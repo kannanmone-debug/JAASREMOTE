@@ -3392,13 +3392,68 @@ fun FreeformRemoteCanvas(
                                     horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    InspectorChip(
-                                        label = if (transportBarConfig.visible) "Shown" else "Hidden",
-                                        selected = transportBarConfig.visible,
+                                    InspectorDropdownField(
+                                        label = "Appear",
+                                        valueText = transportBarConfig.appearance.label,
+                                        options = RemoteCanvasAppearance.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = transportBarConfig.appearance,
                                         accent = themeAccent,
-                                        onClick = { onTransportBarConfigChange(transportBarConfig.copy(visible = !transportBarConfig.visible)) },
-                                        modifier = Modifier.weight(1f),
+                                        onSelect = { onTransportBarConfigChange(transportBarConfig.copy(appearance = it)) },
+                                        dropdownTagPrefix = "transport_appearance",
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("transport_appearance_dropdown"),
                                     )
+                                    if (transportBarConfig.placement == BarPlacement.MIDDLE) {
+                                        val safeRowIdx = transportBarConfig.middleRowIndex.coerceIn(0, 19)
+                                        InspectorRowStepper(
+                                            displayText = "Row ${safeRowIdx + 1}",
+                                            canDecrement = safeRowIdx > 0,
+                                            canIncrement = safeRowIdx < 19,
+                                            accent = themeAccent,
+                                            onDecrement = {
+                                                onTransportBarConfigChange(
+                                                    transportBarConfig.copy(
+                                                        middleRowIndex = (safeRowIdx - 1).coerceIn(0, 19),
+                                                    ),
+                                                )
+                                            },
+                                            onIncrement = {
+                                                onTransportBarConfigChange(
+                                                    transportBarConfig.copy(
+                                                        middleRowIndex = (safeRowIdx + 1).coerceIn(0, 19),
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("transport_row_stepper"),
+                                        )
+                                    } else {
+                                        InspectorChip(
+                                            label = if (transportBarConfig.visible) "Shown" else "Hidden",
+                                            selected = transportBarConfig.visible,
+                                            accent = themeAccent,
+                                            onClick = { onTransportBarConfigChange(transportBarConfig.copy(visible = !transportBarConfig.visible)) },
+                                            modifier = Modifier.weight(0.68f),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (transportBarConfig.placement == BarPlacement.MIDDLE) {
+                                        InspectorChip(
+                                            label = if (transportBarConfig.visible) "Shown" else "Hidden",
+                                            selected = transportBarConfig.visible,
+                                            accent = themeAccent,
+                                            onClick = { onTransportBarConfigChange(transportBarConfig.copy(visible = !transportBarConfig.visible)) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                     InspectorChip(
                                         label = "Latency",
                                         selected = transportBarConfig.showLatencyBadge,
@@ -3469,32 +3524,134 @@ fun FreeformRemoteCanvas(
                                     horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    InspectorChip(
-                                        label = if (modeTabBarConfig.visible) "Shown" else "Hidden",
-                                        selected = modeTabBarConfig.visible,
+                                    InspectorDropdownField(
+                                        label = "Appear",
+                                        valueText = modeTabBarConfig.appearance.label,
+                                        options = RemoteCanvasAppearance.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = modeTabBarConfig.appearance,
                                         accent = themeAccent,
-                                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(visible = !modeTabBarConfig.visible)) },
-                                        modifier = Modifier.weight(1f),
+                                        onSelect = { onModeTabBarConfigChange(modeTabBarConfig.copy(appearance = it)) },
+                                        dropdownTagPrefix = "mode_appearance",
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("mode_appearance_dropdown"),
+                                    )
+                                    if (modeTabBarConfig.placement == BarPlacement.MIDDLE) {
+                                        val safeRowIdx = modeTabBarConfig.middleRowIndex.coerceIn(0, 19)
+                                        InspectorRowStepper(
+                                            displayText = "Row ${safeRowIdx + 1}",
+                                            canDecrement = safeRowIdx > 0,
+                                            canIncrement = safeRowIdx < 19,
+                                            accent = themeAccent,
+                                            onDecrement = {
+                                                onModeTabBarConfigChange(
+                                                    modeTabBarConfig.copy(
+                                                        middleRowIndex = (safeRowIdx - 1).coerceIn(0, 19),
+                                                    ),
+                                                )
+                                            },
+                                            onIncrement = {
+                                                onModeTabBarConfigChange(
+                                                    modeTabBarConfig.copy(
+                                                        middleRowIndex = (safeRowIdx + 1).coerceIn(0, 19),
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("mode_row_stepper"),
+                                        )
+                                    } else {
+                                        InspectorChip(
+                                            label = if (modeTabBarConfig.visible) "Shown" else "Hidden",
+                                            selected = modeTabBarConfig.visible,
+                                            accent = themeAccent,
+                                            onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(visible = !modeTabBarConfig.visible)) },
+                                            modifier = Modifier.weight(0.68f),
+                                        )
+                                        InspectorIconAction(
+                                            icon = Icons.Rounded.RestartAlt,
+                                            contentDescription = "Reset bars",
+                                            tint = colors.textSecondary,
+                                            onClick = resetAllBarsAndSplitItems,
+                                        )
+                                    }
+                                }
+                                if (modeTabBarConfig.placement == BarPlacement.MIDDLE) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        InspectorChip(
+                                            label = if (modeTabBarConfig.visible) "Shown" else "Hidden",
+                                            selected = modeTabBarConfig.visible,
+                                            accent = themeAccent,
+                                            onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(visible = !modeTabBarConfig.visible)) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        InspectorIconAction(
+                                            icon = Icons.Rounded.RestartAlt,
+                                            contentDescription = "Reset bars",
+                                            tint = colors.textSecondary,
+                                            onClick = resetAllBarsAndSplitItems,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    InspectorChip(
+                                        label = "Remote",
+                                        selected = modeTabBarConfig.showRemoteTab,
+                                        accent = themeAccent,
+                                        onClick = {
+                                            onModeTabBarConfigChange(
+                                                modeTabBarConfig.copy(showRemoteTab = !modeTabBarConfig.showRemoteTab).clamped(),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("mode_tab_toggle_remote"),
+                                    )
+                                    InspectorChip(
+                                        label = "Keys",
+                                        selected = modeTabBarConfig.showKeysTab,
+                                        accent = themeAccent,
+                                        onClick = {
+                                            onModeTabBarConfigChange(
+                                                modeTabBarConfig.copy(showKeysTab = !modeTabBarConfig.showKeysTab).clamped(),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("mode_tab_toggle_keys"),
+                                    )
+                                    InspectorChip(
+                                        label = "Touch",
+                                        selected = modeTabBarConfig.showTouchTab,
+                                        accent = themeAccent,
+                                        onClick = {
+                                            onModeTabBarConfigChange(
+                                                modeTabBarConfig.copy(showTouchTab = !modeTabBarConfig.showTouchTab).clamped(),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("mode_tab_toggle_touch"),
                                     )
                                     InspectorChip(
                                         label = "Media",
                                         selected = showMediaTab,
                                         accent = themeAccent,
                                         onClick = { onToggleMediaTab(!showMediaTab) },
-                                        modifier = Modifier.weight(0.75f),
+                                        modifier = Modifier.testTag("mode_tab_toggle_media"),
                                     )
                                     InspectorChip(
                                         label = "123",
                                         selected = showNumpadTab,
                                         accent = themeAccent,
                                         onClick = { onToggleNumpadTab(!showNumpadTab) },
-                                        modifier = Modifier.weight(0.65f),
-                                    )
-                                    InspectorIconAction(
-                                        icon = Icons.Rounded.RestartAlt,
-                                        contentDescription = "Reset bars",
-                                        tint = colors.textSecondary,
-                                        onClick = resetAllBarsAndSplitItems,
+                                        modifier = Modifier.testTag("mode_tab_toggle_numpad"),
                                     )
                                 }
                             }

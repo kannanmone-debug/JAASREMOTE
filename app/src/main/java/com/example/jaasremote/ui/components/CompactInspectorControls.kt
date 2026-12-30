@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -377,6 +379,72 @@ fun InspectorIconAction(
             tint = if (selected) accent else tint,
             modifier = Modifier.size(16.dp),
         )
+    }
+}
+
+/** Compact 34.dp inline stepper (`−  Row X  +`) matching the dropdown pill aesthetic. */
+@Composable
+fun InspectorRowStepper(
+    displayText: String,
+    canDecrement: Boolean,
+    canIncrement: Boolean,
+    accent: Color,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JaasTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .height(INSPECTOR_CONTROL_HEIGHT)
+            .clip(INSPECTOR_CORNER)
+            .background(colors.buttonSurface.copy(alpha = if (colors.isDark) 0.92f else 0.98f))
+            .border(1.dp, colors.buttonBorder.copy(alpha = 0.85f), INSPECTOR_CORNER)
+            .padding(horizontal = 2.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .alpha(if (canDecrement) 1f else 0.35f)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = canDecrement, role = Role.Button, onClick = onDecrement)
+                .testTag("bar_row_decrement"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Remove,
+                contentDescription = "Previous row",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text = displayText,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .alpha(if (canIncrement) 1f else 0.35f)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = canIncrement, role = Role.Button, onClick = onIncrement)
+                .testTag("bar_row_increment"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Next row",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(15.dp),
+            )
+        }
     }
 }
 

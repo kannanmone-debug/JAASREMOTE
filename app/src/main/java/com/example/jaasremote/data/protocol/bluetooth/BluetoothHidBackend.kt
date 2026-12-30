@@ -18,7 +18,6 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.example.jaasremote.domain.model.BluetoothHostInfo
 import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 
 /** Specific reason for a Bluetooth HID setup or registration failure. */
 enum class BluetoothHidFailureReason {
@@ -50,6 +49,11 @@ object BluetoothHidDiagnostics {
         "registerApp() returned false (already registered or rejected by BT stack)"
     const val DETAIL_UNSUPPORTED_PROFILE =
         "HID_DEVICE profile proxy returned an unsupported implementation"
+
+    const val STEP_1_WAITING_PROXY = "Step 1: Waiting for getProfileProxy onServiceConnected"
+    const val STEP_2_SERVICE_CONNECTED = "Step 2: onServiceConnected fired — calling registerApp()"
+    const val STEP_3_REGISTER_RETURNED_TRUE = "Step 3: registerApp() returned true — waiting for onAppStatusChanged"
+    const val STEP_4_APP_UNREGISTERED = "Step 4: onAppStatusChanged(registered=false)"
 
     fun deviceInfo(): String =
         "manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} sdk=${Build.VERSION.SDK_INT}"
@@ -105,6 +109,7 @@ interface BluetoothHidCallbacks {
         statusMessage: String,
         errorDetail: String,
     ) {}
+    fun onRegistrationStep(step: String) {}
 }
 
 /**
@@ -157,7 +162,8 @@ class AndroidBluetoothHidBackend(
     private val bluetoothAdapter: BluetoothAdapter?
         get() = bluetoothManager?.adapter
 
-    private val callbackExecutor: Executor = Executors.newSingleThreadExecutor()
+    private val callbackExecutor: Executor = ContextCompat.getMainExecutor(appContext)
+    internal val resolvedCallbackExecutor: Executor get() = callbackExecutor
 
     @Volatile private var hidDeviceProxy: BluetoothHidDevice? = null
     @Volatile private var proxyGeneration: Long = 0L
@@ -276,6 +282,7 @@ class AndroidBluetoothHidBackend(
         val gen = ++proxyGeneration
         val existingProxy = hidDeviceProxy
         if (existingProxy != null) {
+            callbacks.onRegistrationStep(BluetoothHidDiagnostics.STEP_2_SERVICE_CONNECTED)
             val ok = registerAppOnProxy(existingProxy, callbacks, gen)
             if (!ok) {
                 releaseProxyInstance(adapter, existingProxy)
@@ -303,6 +310,7 @@ class AndroidBluetoothHidBackend(
                 }
                 hidDeviceProxy = hid
                 callbacks.onProxyConnected(true)
+                callbacks.onRegistrationStep(BluetoothHidDiagnostics.STEP_2_SERVICE_CONNECTED)
                 val ok = registerAppOnProxy(hid, callbacks, gen)
                 if (!ok) {
                     val reason = lastFailureReason ?: BluetoothHidFailureReason.REGISTER_APP_FAILED
@@ -409,6 +417,7 @@ class AndroidBluetoothHidBackend(
         )
         if (outcome.succeeded) {
             clearFailure()
+            callbacks.onRegistrationStep(BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE)
             return true
         }
 
