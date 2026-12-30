@@ -53,8 +53,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -405,8 +407,29 @@ private fun SliderVolumeBody(
     val isDark = com.example.ui.theme.JaasTheme.isDark
     val fillPrimary = if (isDark) Color.White.copy(alpha = 0.92f) else accentColor.copy(alpha = 0.88f)
     val fillSecondary = if (isDark) accentColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
-    val activeInk = if (isDark) Color(0xFF0F172A) else Color.White
-    val onFill = if (animLevel >= 0.45f) activeInk else contentColor
+    val trackBackdrop = if (isDark) Color(0xFF0F172A) else Color(0xFFE2E8F0)
+    val primaryOnFillInk = if (fillPrimary.compositeOver(trackBackdrop).luminance() > 0.42f) {
+        Color(0xFF0F172A)
+    } else {
+        Color.White
+    }
+    val secondaryOnFillInk = if (fillSecondary.compositeOver(trackBackdrop).luminance() > 0.42f) {
+        Color(0xFF0F172A)
+    } else {
+        Color.White
+    }
+    val labelFillSample = androidx.compose.ui.graphics.lerp(fillSecondary, fillPrimary, 0.25f)
+        .compositeOver(trackBackdrop)
+    val horizontalLabelOnFillInk = if (labelFillSample.luminance() > 0.42f) {
+        Color(0xFF0F172A)
+    } else {
+        Color.White
+    }
+    val onFill = if (isVertical) {
+        if (animLevel >= 0.45f) secondaryOnFillInk else contentColor
+    } else {
+        if (animLevel >= 0.22f) horizontalLabelOnFillInk else contentColor
+    }
 
     Box(
         modifier = Modifier
@@ -505,13 +528,13 @@ private fun SliderVolumeBody(
                         "${(level * 100).roundToInt()}%",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (animLevel >= 0.85f) activeInk else contentColor,
+                        color = if (animLevel >= 0.85f) primaryOnFillInk else contentColor,
                         maxLines = 1,
                     )
                     Icon(
                         imageVector = if (level <= 0.01f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = null,
-                        tint = if (animLevel >= 0.16f) activeInk else contentColor,
+                        tint = if (animLevel >= 0.16f) secondaryOnFillInk else contentColor,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -519,7 +542,7 @@ private fun SliderVolumeBody(
                 Icon(
                     imageVector = if (level <= 0.01f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = null,
-                    tint = if (animLevel >= 0.16f) activeInk else contentColor,
+                    tint = if (animLevel >= 0.16f) secondaryOnFillInk else contentColor,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -535,7 +558,7 @@ private fun SliderVolumeBody(
                     "${(level * 100).roundToInt()}%",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (animLevel >= 0.88f) activeInk else contentColor,
+                    color = if (animLevel >= 0.88f) primaryOnFillInk else contentColor,
                     maxLines = 1,
                 )
             }

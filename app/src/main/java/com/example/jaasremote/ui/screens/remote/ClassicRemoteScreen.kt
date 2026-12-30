@@ -711,10 +711,11 @@ fun ClassicRemoteScreen(
                     )
 
                     val moveTopBarsIntoCanvas = uiState.activeMode == RemoteMode.REMOTE && isFreeformEditMode
+                    val uniformBarGapDp = RemoteGridEngine.effectiveGridGapDp(gridSpacing, cfg).dp
 
                     if (!moveTopBarsIntoCanvas) {
                         if (showTopTransport) {
-                            Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+                            Spacer(Modifier.height(uniformBarGapDp))
                             renderTransportBar(
                                 isFreeformEditMode && selectedBarTarget == "TRANSPORT",
                                 {
@@ -727,7 +728,7 @@ fun ClassicRemoteScreen(
                         }
 
                         if (showSplitModeStrip) {
-                            Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                            Spacer(Modifier.height(uniformBarGapDp))
                             SplitModeTabsStrip(
                                 items = if (hoistedSplitModeItems.isNotEmpty()) hoistedSplitModeItems else nonRemoteSplitModeItems,
                                 activeMode = uiState.activeMode,
@@ -740,7 +741,7 @@ fun ClassicRemoteScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else if (showTopMode) {
-                            Spacer(Modifier.height(if (compactHeight) 5.dp else 7.dp))
+                            Spacer(Modifier.height(uniformBarGapDp))
                             renderModeBar(
                                 isFreeformEditMode && selectedBarTarget == "MODE",
                                 {
@@ -753,7 +754,7 @@ fun ClassicRemoteScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(if (compactHeight) 6.dp else 8.dp))
+                    Spacer(Modifier.height(uniformBarGapDp))
                 }
 
                 // ACTIVE MODE BODY (Unified 4-column grid in both View & Edit modes: zero jump!)
@@ -831,11 +832,12 @@ fun ClassicRemoteScreen(
                                         val topModeVisible = !modeTabBarConfig.isSplit &&
                                             modeTabBarConfig.placement == BarPlacement.TOP &&
                                             (modeTabBarConfig.visible || isFreeformEditMode)
+                                        val uniformTopBarGapDp = RemoteGridEngine.effectiveGridGapDp(gridSpacing, cfg).dp
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 2.dp, vertical = 2.dp),
-                                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 5.dp else 7.dp),
+                                                .padding(horizontal = 2.dp, vertical = 0.dp),
+                                            verticalArrangement = Arrangement.spacedBy(uniformTopBarGapDp),
                                         ) {
                                             if (topTransportVisible) {
                                                 renderTransportBar(
@@ -952,12 +954,13 @@ fun ClassicRemoteScreen(
 
                 // Keep bottom-placed bars accessible when viewing non-Remote tabs (Keys/Touch/Media/123)
                 if (uiState.activeMode != RemoteMode.REMOTE) {
+                    val uniformBottomBarGapDp = RemoteGridEngine.effectiveGridGapDp(gridSpacing, cfg).dp
                     if (transportBarConfig.placement == BarPlacement.BOTTOM && transportBarConfig.visible) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(uniformBottomBarGapDp))
                         renderTransportBar(false, {}, Modifier.fillMaxWidth())
                     }
                     if (!modeTabBarConfig.isSplit && modeTabBarConfig.placement == BarPlacement.BOTTOM && modeTabBarConfig.visible) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(uniformBottomBarGapDp))
                         renderModeBar(false, {}, Modifier.fillMaxWidth())
                     }
                 }

@@ -88,6 +88,8 @@ enum class RemoteButtonOrientation(val label: String) {
     }
 }
 
+typealias RemoteControlOrientation = RemoteButtonOrientation
+
 /** One-tap horizontal alignment targets inside the 12-subcolumn grid or Free Canvas. */
 enum class RemoteGridHorizontalAlign(val label: String) {
     LEFT("Left"),
@@ -136,6 +138,21 @@ enum class GridSpacingPreset(val label: String, val shortLabel: String, val dpVa
             if (raw.isNullOrBlank()) NORMAL
             else runCatching { valueOf(raw) }.getOrDefault(NORMAL)
     }
+}
+
+/** Fixed, well-proportioned size presets for Edit Mode's Size tab and corner handle snapping. */
+enum class RemoteButtonSizePreset(
+    val label: String,
+    val defaultColSpan: Int,
+    val defaultRowSpan: Int,
+    val heightDp: Float,
+    val orientation: RemoteButtonOrientation = RemoteButtonOrientation.HORIZONTAL,
+) {
+    SMALL("Small", defaultColSpan = 3, defaultRowSpan = 1, heightDp = RemoteGridEngine.BASE_ROW_DP),
+    MEDIUM("Medium", defaultColSpan = 6, defaultRowSpan = 1, heightDp = RemoteGridEngine.BASE_ROW_DP),
+    WIDE("Wide", defaultColSpan = 12, defaultRowSpan = 1, heightDp = RemoteGridEngine.BASE_ROW_DP),
+    TALL("Tall", defaultColSpan = 3, defaultRowSpan = 2, heightDp = 112f, orientation = RemoteButtonOrientation.VERTICAL),
+    LARGE("Large", defaultColSpan = 9, defaultRowSpan = 4, heightDp = 216f),
 }
 
 /** Theme category grouping for clean visual browsing in Look / Themes picker. */
@@ -854,12 +871,160 @@ object RemoteGridEngine {
                 (isVolumeOrChannelControl(item) && item.volumeStyle == VolumeControlStyle.GEAR_DIAL)
         }
 
-    /** True if [item] participates in smart neighbor size/shape matching (excludes large special widgets). */
-    fun isEligibleForSizeMatch(item: RemoteCanvasItem): Boolean =
+    /**
+     * True for standard single-row horizontal buttons (e.g. `Back`, `TV Home`, `YouTube`, `Mic`, `Mute`)
+     * that stay locked to [BASE_ROW_DP] (52.dp) height for a crisp, uniform rhythm.
+     */
+    fun isRegularButton(item: RemoteCanvasItem): Boolean =
         !isDpadOrPad(item) &&
             !isJoystick(item) &&
             item.action != NAV_TOUCHPAD &&
+            item.rowSpan == 1 &&
+            item.orientation == RemoteButtonOrientation.HORIZONTAL &&
+            item.action != NAV_VOL_ROCKER_VERT &&
+            item.action != NAV_CH_ROCKER_VERT &&
+            item.heightDp <= TALL_ROW_DP &&
             !(isVolumeOrChannelControl(item) && item.volumeStyle == VolumeControlStyle.GEAR_DIAL)
+
+    /**
+     * True if [item] participates in smart neighbor size/shape matching.
+     * Strictly excludes multi-row/tall widgets, vertical VOL/CH rockers, D-Pad, Trackpad, Joystick, and Gear Dial.
+     */
+    fun isEligibleForSizeMatch(item: RemoteCanvasItem): Boolean =
+        isRegularButton(item)
+
+    /** Returns the discrete fixed size presets applicable to [item]. */
+    fun allowedSizePresets(item: RemoteCanvasItem): List<RemoteButtonSizePreset> = when {
+        isDpadOrPad(item) || isJoystick(item) -> listOf(RemoteButtonSizePreset.LARGE)
+        isVolumeOrChannelControl(item) -> listOf(
+            RemoteButtonSizePreset.SMALL,
+            RemoteButtonSizePreset.MEDIUM,
+            RemoteButtonSizePreset.WIDE,
+            RemoteButtonSizePreset.TALL,
+        )
+        else -> listOf(
+            RemoteButtonSizePreset.SMALL,
+            RemoteButtonSizePreset.MEDIUM,
+            RemoteButtonSizePreset.WIDE,
+        )
+    }
+
+    /** Returns the active [RemoteButtonSizePreset] matching [item]'s current dimensions. */
+    fun activeSizePreset(item: RemoteCanvasItem): RemoteButtonSizePreset = when {
+        isDpadOrPad(item) || isJoystick(item) -> RemoteButtonSizePreset.LARGE
+        item.rowSpan > 1 ||
+            item.orientation == RemoteButtonOrientation.VERTICAL ||
+            item.action == NAV_VOL_ROCKER_VERT ||
+            item.action == NAV_CH_ROCKER_VERT -> RemoteButtonSizePreset.TALL
+        item.colSpan <= 4 -> RemoteButtonSizePreset.SMALL
+        item.colSpan >= 10 -> RemoteButtonSizePreset.WIDE
+        else -> RemoteButtonSizePreset.MEDIUM
+    }
+
+    /**
+     * Applies one of the 5 fixed, well-proportioned [RemoteButtonSizePreset] values onto [itemId],
+     * keeping regular horizontal buttons locked to [BASE_ROW_DP] (52.dp) height and scale 1.0f.
+     */
+    fun applySizePreset(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        preset: RemoteButtonSizePreset,
+    ): List<RemoteCanvasItem> {
+        val target = items.firstOrNull { it.id == itemId } ?: return items
+        if (preset !in allowedSizePresets(target)) return items
+        val (cols, rows, hDp, orient) = when (preset) {
+            RemoteButtonSizePreset.SMALL -> Quad(3, 1, BASE_ROW_DP, RemoteButtonOrientation.HORIZONTAL)
+            RemoteButtonSizePreset.MEDIUM -> Quad(6, 1, BASE_ROW_DP, RemoteButtonOrientation.HORIZONTAL)
+            RemoteButtonSizePreset.WIDE -> Quad(12, 1, BASE_ROW_DP, RemoteButtonOrientation.HORIZONTAL)
+            RemoteButtonSizePreset.TALL -> Quad(3, 2, 112f, RemoteButtonOrientation.VERTICAL)
+            RemoteButtonSizePreset.LARGE -> when {
+                target.action == NAV_JOYSTICK -> Quad(6, 3, 176f, RemoteButtonOrientation.HORIZONTAL)
+                target.action == NAV_TRACKPAD -> Quad(9, 4, 216f, RemoteButtonOrientation.HORIZONTAL)
+                else -> Quad(12, 4, 220f, RemoteButtonOrientation.HORIZONTAL)
+            }
+        }
+        val normalized = items.map { item ->
+            if (item.id == itemId) {
+                item.copy(
+                    orientation = orient,
+                    heightDp = hDp,
+                    widthScale = 1.0f,
+                    overallScale = 1.0f,
+                )
+            } else {
+                item
+            }
+        }
+        return resizeItem(normalized, itemId, newColSpan = cols, newRowSpan = rows).map { item ->
+            if (item.id == itemId) clampItem(item.copy(heightDp = hDp, widthScale = 1.0f, overallScale = 1.0f)) else item
+        }
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    /**
+     * Snaps a direct corner resize drag in Grid mode to clean discrete column widths and fixed preset heights
+     * so regular buttons always stay locked to [BASE_ROW_DP] (52.dp) and never explode in height.
+     */
+    fun snapCornerResizeGrid(
+        items: List<RemoteCanvasItem>,
+        itemId: String,
+        rawColSpan: Int,
+        rawHeightDp: Float,
+    ): List<RemoteCanvasItem> {
+        val target = items.firstOrNull { it.id == itemId } ?: return items
+        val dpadLike = isDpadOrPad(target) || isJoystick(target)
+        val isVolCh = isVolumeOrChannelControl(target)
+        return when {
+            dpadLike -> {
+                val snappedCol = listOf(6, 8, 9, 12).minByOrNull { kotlin.math.abs(it - rawColSpan) } ?: 9
+                val snappedH = listOf(168f, 196f, 224f).minByOrNull { kotlin.math.abs(it - rawHeightDp) } ?: 216f
+                val snappedRows = if (snappedH <= 180f) 3 else 4
+                val updated = items.map {
+                    if (it.id == itemId) it.copy(heightDp = snappedH, widthScale = 1.0f, overallScale = 1.0f) else it
+                }
+                resizeItem(updated, itemId, newColSpan = snappedCol, newRowSpan = snappedRows).map {
+                    if (it.id == itemId) clampItem(it.copy(heightDp = snappedH, widthScale = 1.0f, overallScale = 1.0f)) else it
+                }
+            }
+            isVolCh && (target.orientation == RemoteButtonOrientation.VERTICAL || rawHeightDp >= 88f) -> {
+                val snappedH = listOf(52f, 112f, 156f).minByOrNull { kotlin.math.abs(it - rawHeightDp) } ?: 112f
+                val (snappedCol, snappedRows, orient) = when (snappedH) {
+                    52f -> Triple(
+                        listOf(3, 4, 6, 12).minByOrNull { kotlin.math.abs(it - rawColSpan) } ?: 6,
+                        1,
+                        RemoteButtonOrientation.HORIZONTAL,
+                    )
+                    112f -> Triple(3, 2, RemoteButtonOrientation.VERTICAL)
+                    else -> Triple(3, 3, RemoteButtonOrientation.VERTICAL)
+                }
+                val updated = items.map {
+                    if (it.id == itemId) it.copy(heightDp = snappedH, orientation = orient, widthScale = 1.0f, overallScale = 1.0f) else it
+                }
+                resizeItem(updated, itemId, newColSpan = snappedCol, newRowSpan = snappedRows).map {
+                    if (it.id == itemId) clampItem(it.copy(heightDp = snappedH, orientation = orient, widthScale = 1.0f, overallScale = 1.0f)) else it
+                }
+            }
+            else -> {
+                val snappedCol = listOf(3, 4, 6, 12).minByOrNull { kotlin.math.abs(it - rawColSpan) } ?: 6
+                val updated = items.map {
+                    if (it.id == itemId) {
+                        it.copy(
+                            heightDp = BASE_ROW_DP,
+                            orientation = RemoteButtonOrientation.HORIZONTAL,
+                            widthScale = 1.0f,
+                            overallScale = 1.0f,
+                        )
+                    } else it
+                }
+                resizeItem(updated, itemId, newColSpan = snappedCol, newRowSpan = 1).map {
+                    if (it.id == itemId) {
+                        clampItem(it.copy(heightDp = BASE_ROW_DP, widthScale = 1.0f, overallScale = 1.0f))
+                    } else it
+                }
+            }
+        }
+    }
 
     fun normalizeRotation(deg: Int): Int {
         val m = ((deg % 360) + 360) % 360
@@ -1418,17 +1583,20 @@ object RemoteGridEngine {
         return normalized.takeIf { !hasAnyOverlap(it) }
     }
 
-    /** Removes completely empty dead rows while keeping every item's row >= 0. */
-    private fun compactEmptyRowsBeforeDpad(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> {
+    /** Removes completely empty dead rows across the entire Grid canvas while keeping every item's row >= 0. */
+    fun compactEmptyRows(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> {
         val visible = items.filterNot { it.isHidden }
         if (visible.isEmpty()) return items
-        val maxRow = visible.maxOf { it.row + it.rowSpan - 1 }
+        val maxRow = visible.maxOf { (it.row.coerceAtLeast(0) + it.rowSpan.coerceAtLeast(1) - 1) }
         val rowHasItem = BooleanArray(maxRow + 1)
         visible.forEach { item ->
-            for (r in item.row.coerceAtLeast(0)..(item.row + item.rowSpan - 1).coerceAtMost(maxRow)) {
+            val startR = item.row.coerceIn(0, maxRow)
+            val endR = (startR + item.rowSpan.coerceAtLeast(1) - 1).coerceAtMost(maxRow)
+            for (r in startR..endR) {
                 rowHasItem[r] = true
             }
         }
+        if (rowHasItem.all { it }) return items
         val remap = IntArray(maxRow + 1)
         var cursor = 0
         for (r in 0..maxRow) {
@@ -1439,10 +1607,15 @@ object RemoteGridEngine {
             if (item.isHidden) item
             else {
                 val safeR = item.row.coerceIn(0, maxRow)
-                item.copy(row = remap[safeR].coerceAtLeast(0))
+                val mappedR = remap[safeR].coerceAtLeast(0)
+                if (mappedR != item.row) item.copy(row = mappedR) else item
             }
         }
     }
+
+    /** Backwards-compatible delegate keeping existing engine calls concise. */
+    private fun compactEmptyRowsBeforeDpad(items: List<RemoteCanvasItem>): List<RemoteCanvasItem> =
+        compactEmptyRows(items)
 
     /**
      * Aligns [itemId] horizontally within its current row (`Left = 0`,
@@ -1867,23 +2040,11 @@ object RemoteGridEngine {
         }
 
         // 3. Direct swap when hovering squarely over 1 occupied single-row button,
-        //    or side-by-side placement first (before row-insertion) when colliding with a D-Pad / multi-row widget
+        //    or clean row insertion above/below multi-row widgets (NEVER shifting Trackpad/VOL sideways
+        //    or swapping a single-row button with a tall multi-row widget!).
         if (collisions.size == 1) {
             val other = collisions[0]
             if (other.rowSpan > 1 || isDpadOrPad(other)) {
-                trySnapAdjacentFreeSlot(items, moving, clampedRow, clampedCol, collisions, pointerCenterCol)?.let { snapped ->
-                    return if (snapped.row == moving.row && snapped.col == moving.col) {
-                        DragDropPlan.NoChange
-                    } else {
-                        DragDropPlan.FreeDrop(snapped.row, snapped.col, snapped.colSpan)
-                    }
-                }
-                tryHorizontalShiftSideBySide(items, moving, clampedRow, clampedCol, pointerCenterCol)?.let { shifted ->
-                    val placed = shifted.firstOrNull { it.id == moving.id }
-                    if (placed != null && (placed.row != moving.row || placed.col != moving.col)) {
-                        return DragDropPlan.SideBySide(placed.row, placed.col, placed.colSpan, placed.rowSpan, shifted)
-                    }
-                }
                 val midRow = other.row + (other.rowSpan / 2).coerceAtLeast(1)
                 val insertRow = if (clampedRow < midRow) other.row else (other.row + other.rowSpan)
                 val shifted = insertRowAboveTarget(items, moving, insertRow, clampedCol)
@@ -1896,24 +2057,46 @@ object RemoteGridEngine {
                         isInsertAbove = true,
                     )
                 }
+                return DragDropPlan.NoChange
             }
-            val swappedMoving = moving.copy(
-                row = other.row.coerceAtLeast(0),
-                col = other.col.coerceIn(0, GRID_COLUMNS - moving.colSpan),
-            )
-            val swappedOther = other.copy(
-                row = moving.row.coerceAtLeast(0),
-                col = moving.col.coerceIn(0, GRID_COLUMNS - other.colSpan),
-            )
-            val next = items.map {
-                when (it.id) {
-                    moving.id -> swappedMoving
-                    other.id -> swappedOther
-                    else -> it
+            if (other.rowSpan == moving.rowSpan) {
+                val swappedMoving = moving.copy(
+                    row = other.row.coerceAtLeast(0),
+                    col = other.col.coerceIn(0, GRID_COLUMNS - moving.colSpan),
+                )
+                val swappedOther = other.copy(
+                    row = moving.row.coerceAtLeast(0),
+                    col = moving.col.coerceIn(0, GRID_COLUMNS - other.colSpan),
+                )
+                val next = items.map {
+                    when (it.id) {
+                        moving.id -> swappedMoving
+                        other.id -> swappedOther
+                        else -> it
+                    }
+                }
+                if (!hasAnyOverlap(next)) {
+                    return DragDropPlan.SwapWith(other.id, swappedMoving.row, swappedMoving.col, swappedMoving.colSpan)
                 }
             }
-            if (!hasAnyOverlap(next)) {
-                return DragDropPlan.SwapWith(other.id, swappedMoving.row, swappedMoving.col, swappedMoving.colSpan)
+        }
+
+        // 3b. Straddling multiple multi-row widgets (e.g. Trackpad + vertical VOL):
+        //     insert cleanly strictly above or below their combined band without disturbing them.
+        if (collisions.size >= 2 && collisions.all { it.rowSpan > 1 || isDpadOrPad(it) }) {
+            val bandStart = collisions.minOf { it.row }
+            val bandEnd = collisions.maxOf { it.row + it.rowSpan }
+            val midRow = (bandStart + bandEnd) / 2
+            val insertRow = if (clampedRow < midRow) bandStart else bandEnd
+            val shifted = insertRowAboveTarget(items, moving, insertRow, clampedCol)
+            val placed = shifted?.firstOrNull { it.id == moving.id }
+            if (placed != null) {
+                return DragDropPlan.ShiftRowBand(
+                    row = placed.row,
+                    col = placed.col,
+                    colSpan = placed.colSpan,
+                    isInsertAbove = true,
+                )
             }
         }
 
@@ -2212,21 +2395,31 @@ object RemoteGridEngine {
     ): List<RemoteCanvasItem> {
         val item = items.firstOrNull { it.id == itemId } ?: return items
         if (isDpadOrPad(item)) {
-            return items.map { if (it.id == itemId) it.copy(orientation = targetOrientation) else it }
+            return items
         }
         if (item.orientation == targetOrientation) return items
 
         val updated = if (targetOrientation == RemoteButtonOrientation.VERTICAL) {
-            val targetCols = item.colSpan.coerceIn(2, 3)
+            val targetCols = 3
             val targetRows = maxOf(item.rowSpan, 2)
-            val targetHeight = maxOf(item.heightDp, BASE_ROW_DP * 2f + GRID_GAP_DP)
-            val oriented = item.copy(orientation = targetOrientation, heightDp = targetHeight)
+            val targetHeight = maxOf(item.heightDp, BASE_ROW_DP * 2f + GRID_GAP_DP).coerceIn(112f, 132f)
+            val oriented = item.copy(
+                orientation = targetOrientation,
+                heightDp = if (isVolumeOrChannelControl(item)) maxOf(item.heightDp, 112f) else targetHeight,
+                widthScale = 1.0f,
+                overallScale = 1.0f,
+            )
             val withOrientation = items.map { if (it.id == itemId) oriented else it }
             resizeItem(withOrientation, itemId, newColSpan = targetCols, newRowSpan = targetRows)
         } else {
             val targetCols = if (item.colSpan <= 3) 6 else item.colSpan.coerceIn(4, GRID_COLUMNS)
             val targetHeight = BASE_ROW_DP
-            val oriented = item.copy(orientation = targetOrientation, heightDp = targetHeight)
+            val oriented = item.copy(
+                orientation = targetOrientation,
+                heightDp = targetHeight,
+                widthScale = 1.0f,
+                overallScale = 1.0f,
+            )
             val withOrientation = items.map { if (it.id == itemId) oriented else it }
             resizeItem(withOrientation, itemId, newColSpan = targetCols, newRowSpan = 1)
         }
@@ -2289,7 +2482,11 @@ object RemoteGridEngine {
         if (hiddenByConfig && !item.isHidden) item.copy(isHidden = true) else item
     }
 
-    /** Computes per-row pixel/dp heights so custom tall buttons or D-Pads never clip or overlap lower rows. */
+    /**
+     * Computes per-row dp heights from the actual rendered heights of items in each row band
+     * so single-row buttons stay uniform and tall multi-row widgets (D-Pad, Trackpad, Joystick,
+     * vertical VOL/CH sliders) never receive inflated dead vertical padding.
+     */
     fun computeRowHeightsDp(
         items: List<RemoteCanvasItem>,
         gapDp: Float,
@@ -2298,11 +2495,36 @@ object RemoteGridEngine {
     ): List<Float> {
         val safeBtnScale = buttonSizeScale.coerceIn(0.80f, 1.30f)
         val safeDpadScale = dpadScale.coerceIn(0.80f, 1.20f)
+        val safeGap = gapDp.coerceAtLeast(0f)
         val totalRows = maxRowCount(items).coerceAtLeast(1)
-        val rowHeights = MutableList(totalRows) { (BASE_ROW_DP * safeBtnScale).coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 1.25f) }
         val visible = items.filterNot { it.isHidden }
+        val singleRowItems = visible.filter { it.rowSpan == 1 && !isDpadOrPad(it) }
+        val multiRowItems = visible.filter { it.rowSpan > 1 || isDpadOrPad(it) }
 
-        visible.filter { it.rowSpan == 1 && !isDpadOrPad(it) }.forEach { item ->
+        val hasSingleRowItem = BooleanArray(totalRows)
+        singleRowItems.forEach { item ->
+            if (item.row in 0 until totalRows) {
+                hasSingleRowItem[item.row] = true
+            }
+        }
+        val hasMultiRowItem = BooleanArray(totalRows)
+        multiRowItems.forEach { item ->
+            val rStart = item.row.coerceIn(0, totalRows - 1)
+            val rEnd = (item.row + item.rowSpan.coerceAtLeast(1) - 1).coerceIn(rStart, totalRows - 1)
+            for (r in rStart..rEnd) {
+                hasMultiRowItem[r] = true
+            }
+        }
+
+        val defaultSingleRowH = (BASE_ROW_DP * safeBtnScale)
+            .coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 1.25f)
+        // Rows occupied solely by multi-row widgets start at the compact floor instead of
+        // BASE_ROW_DP * safeBtnScale, so the band hugs the widget's actual desired height.
+        val rowHeights = MutableList(totalRows) { r ->
+            if (hasMultiRowItem[r] && !hasSingleRowItem[r]) MIN_BUTTON_HEIGHT_DP else defaultSingleRowH
+        }
+
+        singleRowItems.forEach { item ->
             val scaledH = (item.heightDp * item.overallScale * safeBtnScale)
                 .coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 1.30f)
             if (item.row in 0 until totalRows) {
@@ -2310,12 +2532,7 @@ object RemoteGridEngine {
             }
         }
 
-        visible.filter { it.rowSpan > 1 || isDpadOrPad(it) }.forEach { item ->
-            val rStart = item.row.coerceIn(0, totalRows - 1)
-            val rEnd = (item.row + item.rowSpan - 1).coerceIn(rStart, totalRows - 1)
-            val spanRows = rEnd - rStart + 1
-            val currentSpanH = (rStart..rEnd).sumOf { rowHeights[it].toDouble() }.toFloat() +
-                (spanRows - 1).coerceAtLeast(0) * gapDp
+        val desiredMultiHeights = multiRowItems.map { item ->
             val desiredH = if (isDpadOrPad(item)) {
                 (item.heightDp * item.overallScale * safeDpadScale)
                     .coerceIn(MIN_DPAD_HEIGHT_DP * 0.80f, MAX_DPAD_HEIGHT_DP * 1.20f)
@@ -2323,6 +2540,15 @@ object RemoteGridEngine {
                 (item.heightDp * item.overallScale * safeBtnScale)
                     .coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP * 2f)
             }
+            item to desiredH
+        }.sortedByDescending { it.second }
+
+        desiredMultiHeights.forEach { (item, desiredH) ->
+            val rStart = item.row.coerceIn(0, totalRows - 1)
+            val rEnd = (item.row + item.rowSpan.coerceAtLeast(1) - 1).coerceIn(rStart, totalRows - 1)
+            val spanRows = rEnd - rStart + 1
+            val currentSpanH = (rStart..rEnd).sumOf { rowHeights[it].toDouble() }.toFloat() +
+                (spanRows - 1).coerceAtLeast(0) * safeGap
             if (desiredH > currentSpanH) {
                 val extraPerRow = (desiredH - currentSpanH) / spanRows.toFloat()
                 for (r in rStart..rEnd) {
@@ -3369,15 +3595,17 @@ object RemoteGridEngine {
                 }
             }
         } else {
-            val targetH = neighbor.heightDp.coerceIn(MIN_BUTTON_HEIGHT_DP, MAX_BUTTON_HEIGHT_DP)
             val wDiffRatio = kotlin.math.abs(target.colSpan - neighbor.colSpan).toFloat() /
                 maxOf(target.colSpan, neighbor.colSpan).coerceAtLeast(1).toFloat()
             val matchShape = wDiffRatio <= closeRatio
             items.map { item ->
                 if (item.id == targetId) {
+                    // Lock regular buttons in Grid mode strictly to BASE_ROW_DP (52.dp) and rowSpan 1.
                     clampItem(
                         item.copy(
-                            heightDp = targetH,
+                            heightDp = BASE_ROW_DP,
+                            rowSpan = 1,
+                            overallScale = 1.0f,
                             shape = if (matchShape) neighbor.shape else item.shape,
                             cornerRadiusDp = if (matchShape) neighbor.cornerRadiusDp else item.cornerRadiusDp,
                         ),

@@ -67,7 +67,7 @@ enum class HapticIntensity(val displayName: String) {
 
 const val MIN_EDIT_INSPECTOR_SPLIT = 0.25f
 const val MAX_EDIT_INSPECTOR_SPLIT = 0.70f
-const val DEFAULT_EDIT_INSPECTOR_SPLIT = 0.40f
+const val DEFAULT_EDIT_INSPECTOR_SPLIT = 0.36f
 
 fun clampEditInspectorSplitFraction(value: Float): Float =
     if (value.isNaN() || value.isInfinite()) DEFAULT_EDIT_INSPECTOR_SPLIT

@@ -70,8 +70,8 @@ private data class SplitRatioPreset(
 
 private val SPLIT_RATIO_PRESETS = listOf(
     SplitRatioPreset("S", 0.30f, "split_preset_s"),
-    SplitRatioPreset("M", 0.40f, "split_preset_m"),
-    SplitRatioPreset("L", 0.55f, "split_preset_l"),
+    SplitRatioPreset("M", 0.36f, "split_preset_m"),
+    SplitRatioPreset("L", 0.48f, "split_preset_l"),
 )
 
 /**

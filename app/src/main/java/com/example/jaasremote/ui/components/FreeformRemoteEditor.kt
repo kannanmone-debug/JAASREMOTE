@@ -2,6 +2,7 @@ package com.example.jaasremote.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
@@ -128,6 +130,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.jaasremote.domain.model.BarPlacement
+import com.example.jaasremote.domain.model.BarShapeOption
 import com.example.jaasremote.domain.model.BluetoothHidState
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.ConnectionState
@@ -145,11 +148,14 @@ import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.InputCustomButton
 import com.example.jaasremote.domain.model.JoystickMode
 import com.example.jaasremote.domain.model.KeyAction
+import com.example.jaasremote.domain.model.ModeBarSize
 import com.example.jaasremote.domain.model.ModeTabBarConfig
+import com.example.jaasremote.domain.model.ModeTabDisplayStyle
 import com.example.jaasremote.domain.model.QuadCornerButton
 import com.example.jaasremote.domain.model.QuadCornerCodec
 import com.example.jaasremote.domain.model.QuadCornerSlot
 import com.example.jaasremote.domain.model.RemoteButtonOrientation
+import com.example.jaasremote.domain.model.RemoteButtonSizePreset
 import com.example.jaasremote.domain.model.RemoteCanvasAppearance
 import com.example.jaasremote.domain.model.RemoteCanvasItem
 import com.example.jaasremote.domain.model.RemoteCanvasLabelMode
@@ -162,7 +168,9 @@ import com.example.jaasremote.domain.model.RemoteMode
 import com.example.jaasremote.domain.model.RemoteScreenModel
 import com.example.jaasremote.domain.model.RemoteSurfaceTheme
 import com.example.jaasremote.domain.model.RemoteTransport
+import com.example.jaasremote.domain.model.ThemeCategory
 import com.example.jaasremote.domain.model.TransportBarConfig
+import com.example.jaasremote.domain.model.TransportBarSize
 import androidx.compose.material.icons.automirrored.rounded.Input
 import com.example.jaasremote.domain.model.TvAppIconResolver
 import com.example.jaasremote.domain.model.TvAppItem
@@ -525,18 +533,15 @@ fun FreeformRemoteCanvas(
         RemoteGridEngine.applyCustomizationVisibility(safeItems, customization)
     }
     val visibleItems = remember(rawVisibleItems, hiddenItemIds, isEditMode, canvasLayoutMode) {
-        if (hiddenItemIds.isEmpty() || isEditMode || canvasLayoutMode != CanvasLayoutMode.GRID) {
+        if (canvasLayoutMode != CanvasLayoutMode.GRID) {
             rawVisibleItems
         } else {
-            val remaining = rawVisibleItems.filterNot { it.id in hiddenItemIds }
-            val occupiedRows = remaining.filterNot { it.isHidden }
-                .flatMap { item -> item.row until (item.row + item.rowSpan.coerceAtLeast(1)) }
-                .toSortedSet()
-            val rowRemap = occupiedRows.withIndex().associate { (newIdx, oldRow) -> oldRow to newIdx }
-            remaining.map { item ->
-                val mappedRow = rowRemap[item.row] ?: item.row
-                if (mappedRow != item.row) item.copy(row = mappedRow) else item
+            val filtered = if (!isEditMode && hiddenItemIds.isNotEmpty()) {
+                rawVisibleItems.filterNot { it.id in hiddenItemIds }
+            } else {
+                rawVisibleItems
             }
+            RemoteGridEngine.compactEmptyRows(filtered)
         }
     }
     val normalizedCorners = remember(quadCornerButtons) { QuadCornerCodec.normalize(quadCornerButtons) }
@@ -833,7 +838,7 @@ fun FreeformRemoteCanvas(
                             .onSizeChanged { topBarsHeightPx = it.height },
                     ) {
                         topBarsContent()
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(gapDp))
                     }
                 }
                 BoxWithConstraints(
@@ -1237,6 +1242,11 @@ fun FreeformRemoteCanvas(
                     val slotHPx = ((rowOffsetsPx.getOrElse(endRow) { slotYPx } + rowHeightsPx.getOrElse(endRow) { 0f }) - slotYPx)
                         .coerceAtLeast(1f)
 
+                    val isMultiRowVerticalSlider = item.rowSpan > 1 && (
+                        item.action == RemoteGridEngine.NAV_VOL_ROCKER_VERT ||
+                            item.action == RemoteGridEngine.NAV_CH_ROCKER_VERT ||
+                            item.orientation == RemoteButtonOrientation.VERTICAL
+                        )
                     val desiredHPx = with(density) {
                         val rawH = if (RemoteGridEngine.isDpadOrPad(item)) {
                             (item.heightDp * item.overallScale * customization.dpadScale.coerceIn(0.80f, 1.20f)).coerceIn(
@@ -1254,7 +1264,12 @@ fun FreeformRemoteCanvas(
                     }
                     // Render width fills the exact logical colSpan slot edge-to-edge (no phantom dead gap)
                     val rawWPx = slotWPx.coerceAtLeast(with(density) { 28.dp.toPx() })
-                    val finalHPx = desiredHPx.coerceAtLeast(with(density) { 36.dp.toPx() })
+                    val maxVerticalSliderHPx = with(density) { (RemoteGridEngine.MAX_DPAD_HEIGHT_DP * 1.20f).dp.toPx() }
+                    val finalHPx = if (isMultiRowVerticalSlider) {
+                        maxOf(desiredHPx, slotHPx).coerceAtMost(maxVerticalSliderHPx)
+                    } else {
+                        desiredHPx
+                    }.coerceAtLeast(with(density) { 36.dp.toPx() })
 
                     // Allow CIRCLE, PILL, and split top-bar buttons to stretch freely into ovals/capsules
                     // horizontally and vertically instead of forcing a 1:1 square bounding box.
@@ -1528,7 +1543,7 @@ fun FreeformRemoteCanvas(
                                     var bestRow = 0
                                     var bestDist = Float.MAX_VALUE
                                     val isMultiRowBlock = item.rowSpan > 1 || RemoteGridEngine.isDpadOrPad(item)
-                                    val maxStartRow = if (isMultiRowBlock) totalRows else (totalRows - item.rowSpan).coerceAtLeast(0)
+                                    val maxStartRow = if (isMultiRowBlock) (totalRows - 1).coerceAtLeast(0) else (totalRows - item.rowSpan).coerceAtLeast(0)
                                     for (r in 0..maxStartRow) {
                                         val rCenter = if (r < totalRows) {
                                             val endR = (r + item.rowSpan - 1).coerceIn(r, totalRows - 1)
@@ -1575,9 +1590,9 @@ fun FreeformRemoteCanvas(
                                         )
                                     } else if (finalPlan is RemoteGridEngine.DragDropPlan.SideBySide) {
                                         pendingAutoFit = null
-                                        val nextList = if (latestAutoMatchSize) {
+                                        val nextList = if (latestAutoMatchSize && RemoteGridEngine.isRegularButton(item)) {
                                             val neighbor = RemoteGridEngine.findNearestRowNeighborGrid(finalPlan.resolvedItems, item.id)
-                                            if (neighbor != null) {
+                                            if (neighbor != null && RemoteGridEngine.isRegularButton(neighbor)) {
                                                 RemoteGridEngine.applyNeighborSizeAndShapeMatch(
                                                     items = finalPlan.resolvedItems,
                                                     targetId = item.id,
@@ -1596,9 +1611,9 @@ fun FreeformRemoteCanvas(
                                             targetCol = tCol,
                                             pointerCenterCol = tCenterCol,
                                         )
-                                        val nextList = if (latestAutoMatchSize) {
+                                        val nextList = if (movedList != safeItems && latestAutoMatchSize && RemoteGridEngine.isRegularButton(item)) {
                                             val neighbor = RemoteGridEngine.findNearestRowNeighborGrid(movedList, item.id)
-                                            if (neighbor != null) {
+                                            if (neighbor != null && RemoteGridEngine.isRegularButton(neighbor)) {
                                                 RemoteGridEngine.applyNeighborSizeAndShapeMatch(
                                                     items = movedList,
                                                     targetId = item.id,
@@ -1927,12 +1942,24 @@ fun FreeformRemoteCanvas(
                                                     }
                                                     if (isFreeCanvas) {
                                                         val deltaWDp = totalDx / density.density
+                                                        val isRegularFree = RemoteGridEngine.isRegularButton(item)
+                                                        val isVolFree = RemoteGridEngine.isVolumeOrChannelControl(item)
                                                         val targetW = if (squareLocked) {
                                                             maxOf(startWidthDp + deltaWDp, startHDp + deltaDp)
                                                         } else {
                                                             startWidthDp + deltaWDp
+                                                        }.coerceIn(
+                                                            if (dpadLike) 168f else 68f,
+                                                            totalWidthDp,
+                                                        )
+                                                        val targetH = when {
+                                                            squareLocked -> targetW.coerceIn(168f, 224f)
+                                                            isRegularFree -> RemoteGridEngine.BASE_ROW_DP
+                                                            isVolFree -> listOf(52f, 112f, 156f)
+                                                                .minByOrNull { abs(it - (startHDp + deltaDp)) } ?: 112f
+                                                            else -> listOf(168f, 196f, 224f)
+                                                                .minByOrNull { abs(it - (startHDp + deltaDp)) } ?: 216f
                                                         }
-                                                        val targetH = if (squareLocked) targetW else startHDp + deltaDp
                                                         val updated = RemoteGridEngine.resizeFreeItem(
                                                             items = baseList,
                                                             itemId = item.id,
@@ -1946,25 +1973,22 @@ fun FreeformRemoteCanvas(
                                                         }
                                                         latestOnLiveItemsChange(updated)
                                                     } else {
-                                                        val minCol = if (dpadLike) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
-                                                        val nextColSpan = ((startWidthPx + totalDx + gapPx) / subColUnitPx)
+                                                        val rawColSpan = ((startWidthPx + totalDx + gapPx) / subColUnitPx)
                                                             .roundToInt()
-                                                            .coerceIn(minCol, RemoteGridEngine.GRID_COLUMNS)
-                                                        val clampedH = if (squareLocked) {
-                                                            val approxW = (nextColSpan * subColUnitPx - gapPx) / density.density
-                                                            approxW.roundToInt().toFloat().coerceIn(minHDp, maxHDp)
-                                                        } else {
-                                                            (startHDp + deltaDp).roundToInt().toFloat().coerceIn(minHDp, maxHDp)
-                                                        }
-                                                        activeResizeLabel = "$nextColSpan/12 · ${clampedH.roundToInt()}dp"
-                                                        latestOnLiveItemsChange(
-                                                            RemoteGridEngine.resizeItemFromHandle(
-                                                                items = baseList,
-                                                                itemId = item.id,
-                                                                newColSpan = nextColSpan,
-                                                                newHeightDp = clampedH,
-                                                            ),
+                                                            .coerceIn(RemoteGridEngine.MIN_COL_SPAN, RemoteGridEngine.GRID_COLUMNS)
+                                                        val rawH = (startHDp + deltaDp).roundToInt().toFloat()
+                                                        val snapped = RemoteGridEngine.snapCornerResizeGrid(
+                                                            items = baseList,
+                                                            itemId = item.id,
+                                                            rawColSpan = rawColSpan,
+                                                            rawHeightDp = rawH,
                                                         )
+                                                        val resized = snapped.firstOrNull { it.id == item.id }
+                                                        if (resized != null) {
+                                                            val presetName = RemoteGridEngine.activeSizePreset(resized).label
+                                                            activeResizeLabel = "$presetName · ${resized.colSpan}/12 · ${resized.heightDp.roundToInt()}dp"
+                                                        }
+                                                        latestOnLiveItemsChange(snapped)
                                                     }
                                                 },
                                                 onDragEnd = {
@@ -2146,139 +2170,158 @@ fun FreeformRemoteCanvas(
     }
 
     val inspectorPane: @Composable (Modifier) -> Unit = { paneModifier ->
+        val isSplitTransportSelected = selectedItem != null && RemoteGridEngine.isSplitTransportAction(selectedItem.action)
+        val isSplitModeSelected = selectedItem != null && RemoteGridEngine.isSplitModeAction(selectedItem.action)
+        val hasBarFocusHeader = focusedBarTarget == "TRANSPORT" ||
+            focusedBarTarget == "MODE" ||
+            isSplitTransportSelected ||
+            isSplitModeSelected
+        var showInlineBarEditor by remember { mutableStateOf(false) }
+        var editingBarKind by remember { mutableStateOf("TRANSPORT") }
+        LaunchedEffect(focusedBarTarget, requestedBarEditNonce) {
+            val target = focusedBarTarget
+            if (target == "TRANSPORT" || target == "MODE") {
+                editingBarKind = target
+                showInlineBarEditor = true
+            }
+        }
+        val themeDropdownGroups = remember {
+            listOf(
+                InspectorDropdownGroup(
+                    title = "Flat / Solid",
+                    items = RemoteSurfaceTheme.entries.filter { it.buttonFinish.isFlat },
+                ),
+                InspectorDropdownGroup(
+                    title = "Material You",
+                    items = RemoteSurfaceTheme.entries.filter { it.isDynamic && !it.buttonFinish.isFlat },
+                ),
+                InspectorDropdownGroup(
+                    title = "Glass",
+                    items = RemoteSurfaceTheme.entries.filter {
+                        !it.isDynamic && !it.buttonFinish.isFlat && it.category != ThemeCategory.GRADIENT
+                    },
+                ),
+                InspectorDropdownGroup(
+                    title = "Gradient",
+                    items = RemoteSurfaceTheme.entries.filter {
+                        it.category == ThemeCategory.GRADIENT && !it.buttonFinish.isFlat
+                    },
+                ),
+            )
+        }
+
         Column(
             modifier = paneModifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(colors.surface.copy(alpha = if (colors.isDark) 0.90f else 0.95f))
-                .border(1.dp, themeAccent.copy(alpha = 0.36f), RoundedCornerShape(20.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.surface.copy(alpha = if (colors.isDark) 0.92f else 0.96f))
+                .border(1.dp, themeAccent.copy(alpha = 0.34f), RoundedCornerShape(18.dp))
+                .padding(horizontal = INSPECTOR_CARD_PAD, vertical = INSPECTOR_CARD_PAD)
                 .testTag("freeform_inspector_bar"),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
         ) {
-            // Contextual header label + split ratio badge + quick Split/Regroup pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val barFocusLabel = when {
-                    focusedBarTarget == "TRANSPORT" -> "BT/Wi-Fi Bar"
-                    focusedBarTarget == "MODE" -> "Mode Bar"
-                    selectedItem != null && RemoteGridEngine.isSplitTransportAction(selectedItem.action) ->
-                        "Split BT/Wi-Fi"
-                    selectedItem != null && RemoteGridEngine.isSplitModeAction(selectedItem.action) ->
-                        "Split Mode Tab"
-                    else -> "Inspector · ${(effectiveSplitFraction * 100f).roundToInt()}%"
-                }
-                Text(
-                    text = barFocusLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp),
-                )
-
-                if (focusedBarTarget == "TRANSPORT") {
-                    CompactOptionChip(
-                        label = if (transportBarConfig.isSplit) "Regroup Bar" else "Split to Buttons",
-                        selected = transportBarConfig.isSplit,
-                        accent = themeAccent,
-                        onClick = { applyTransportSplit(!transportBarConfig.isSplit) },
-                        modifier = Modifier.testTag("edit_bar_split_toggle_transport"),
-                    )
-                } else if (focusedBarTarget == "MODE") {
-                    CompactOptionChip(
-                        label = if (modeTabBarConfig.isSplit) "Regroup Bar" else "Split to Buttons",
-                        selected = modeTabBarConfig.isSplit,
-                        accent = themeAccent,
-                        onClick = { applyModeSplit(!modeTabBarConfig.isSplit) },
-                        modifier = Modifier.testTag("edit_bar_split_toggle_mode"),
-                    )
-                } else if (selectedItem != null && RemoteGridEngine.isSplitTransportAction(selectedItem.action)) {
-                    CompactOptionChip(
-                        label = "Regroup Bar",
-                        selected = false,
-                        accent = themeAccent,
-                        onClick = { applyTransportSplit(false) },
-                        modifier = Modifier.testTag("regroup_selected_bar_button"),
-                    )
-                } else if (selectedItem != null && RemoteGridEngine.isSplitModeAction(selectedItem.action)) {
-                    CompactOptionChip(
-                        label = "Regroup Bar",
-                        selected = false,
-                        accent = themeAccent,
-                        onClick = { applyModeSplit(false) },
-                        modifier = Modifier.testTag("regroup_selected_bar_button"),
-                    )
-                }
-            }
-
-            // Single-row slim tab strip adapting gracefully when horizontal split is narrow
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val compactTabs = maxWidth < 250.dp
+            // Contextual Split/Regroup bar header appears only when a top bar or split bar tile is focused
+            if (hasBarFocusHeader) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                ) {
+                    val barFocusLabel = when {
+                        focusedBarTarget == "TRANSPORT" -> "BT / Wi-Fi Bar"
+                        focusedBarTarget == "MODE" -> "Mode Bar"
+                        isSplitTransportSelected -> "Split BT/Wi-Fi"
+                        else -> "Split Mode Tab"
+                    }
+                    Text(
+                        text = barFocusLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 2.dp),
+                    )
+                    when {
+                        focusedBarTarget == "TRANSPORT" -> InspectorChip(
+                            label = if (transportBarConfig.isSplit) "Regroup" else "Split Bar",
+                            selected = transportBarConfig.isSplit,
+                            accent = themeAccent,
+                            onClick = { applyTransportSplit(!transportBarConfig.isSplit) },
+                            modifier = Modifier.testTag("edit_bar_split_toggle_transport"),
+                        )
+                        focusedBarTarget == "MODE" -> InspectorChip(
+                            label = if (modeTabBarConfig.isSplit) "Regroup" else "Split Bar",
+                            selected = modeTabBarConfig.isSplit,
+                            accent = themeAccent,
+                            onClick = { applyModeSplit(!modeTabBarConfig.isSplit) },
+                            modifier = Modifier.testTag("edit_bar_split_toggle_mode"),
+                        )
+                        isSplitTransportSelected -> InspectorChip(
+                            label = "Regroup Bar",
+                            selected = false,
+                            accent = themeAccent,
+                            onClick = { applyTransportSplit(false) },
+                            modifier = Modifier.testTag("regroup_selected_bar_button"),
+                        )
+                        isSplitModeSelected -> InspectorChip(
+                            label = "Regroup Bar",
+                            selected = false,
+                            accent = themeAccent,
+                            onClick = { applyModeSplit(false) },
+                            modifier = Modifier.testTag("regroup_selected_bar_button"),
+                        )
+                    }
+                }
+            }
+
+            // Uniform 34.dp tab strip (Move | Size | Style | Look) with zero dead padding
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val compactTabs = maxWidth < 250.dp
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(INSPECTOR_CONTROL_HEIGHT),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     EditBottomTab.entries.forEach { tab ->
                         val selected = activeTab == tab
-                        if (compactTabs) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) themeAccent.copy(alpha = 0.20f) else Color.Transparent)
-                                    .clickable { openInspectorTab(tab) }
-                                    .padding(horizontal = 2.dp, vertical = 2.dp)
-                                    .testTag("edit_tab_${tab.name.lowercase()}"),
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) themeAccent else colors.textSecondary,
-                                    modifier = Modifier.size(16.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(INSPECTOR_CORNER)
+                                .background(
+                                    if (selected) themeAccent.copy(alpha = 0.20f)
+                                    else Color.Transparent,
                                 )
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (selected) themeAccent else colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                .then(
+                                    if (selected) Modifier.border(1.dp, themeAccent.copy(alpha = 0.50f), INSPECTOR_CORNER)
+                                    else Modifier,
                                 )
-                            }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) themeAccent.copy(alpha = 0.20f) else Color.Transparent)
-                                    .clickable { openInspectorTab(tab) }
-                                    .padding(horizontal = 4.dp)
-                                    .testTag("edit_tab_${tab.name.lowercase()}"),
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) themeAccent else colors.textSecondary,
-                                    modifier = Modifier.size(16.dp),
-                                )
+                                .clickable { openInspectorTab(tab) }
+                                .padding(horizontal = if (compactTabs) 2.dp else 4.dp)
+                                .testTag("edit_tab_${tab.name.lowercase()}"),
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) themeAccent else colors.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            if (!compactTabs) {
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (selected) themeAccent else colors.textSecondary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -2286,256 +2329,107 @@ fun FreeformRemoteCanvas(
                     }
                 }
             }
-                val rowFullPrompt = pendingAutoFit
-                if (rowFullPrompt != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(themeAccent.copy(alpha = 0.14f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Row ${rowFullPrompt.targetRow + 1} full — fit ${rowFullPrompt.itemLabel} (${rowFullPrompt.proposedCount} × ${rowFullPrompt.proposedColsEach}/12)?",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        CompactOptionChip(
-                            label = "Auto-Fit Row",
-                            selected = true,
-                            accent = themeAccent,
-                            onClick = {
-                                onItemsChange(
-                                    RemoteGridEngine.autoFitRow(
-                                        items = safeItems,
-                                        targetRow = rowFullPrompt.targetRow,
-                                        extraItemId = rowFullPrompt.itemId,
-                                        insertCenterCol = rowFullPrompt.insertCenterCol,
-                                    ),
-                                )
-                                pendingAutoFit = null
-                            },
-                            modifier = Modifier.testTag("pending_autofit_row_button"),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        CompactOptionChip(
-                            label = "Cancel",
-                            selected = false,
-                            accent = colors.textSecondary,
-                            onClick = { pendingAutoFit = null },
-                        )
-                    }
-                }
 
-                Column(
+            val rowFullPrompt = pendingAutoFit
+            if (rowFullPrompt != null) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .then(
-                            if (activeTab == EditBottomTab.LOOK) Modifier
-                            else Modifier.verticalScroll(rememberScrollState()),
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .clip(INSPECTOR_CORNER)
+                        .background(themeAccent.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
                 ) {
-                    when (activeTab ?: lastActiveTab) {
-                            EditBottomTab.MOVE -> {
-                                // Grid | Free Canvas mode toggle always accessible inside Move tab
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Canvas",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.textSecondary,
-                                    )
-                                    CompactOptionChip(
-                                        label = "Grid",
-                                        selected = !isFreeCanvas,
-                                        accent = themeAccent,
-                                        onClick = {
-                                            if (isFreeCanvas) {
-                                                onCanvasLayoutModeChange(CanvasLayoutMode.GRID)
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("layout_mode_grid_chip"),
-                                    )
-                                    CompactOptionChip(
-                                        label = "Free",
-                                        selected = isFreeCanvas,
-                                        accent = themeAccent,
-                                        onClick = {
-                                            if (!isFreeCanvas) {
-                                                val seeded = RemoteGridEngine.seedFreePositionsFromGrid(
-                                                    items = safeItems,
-                                                    canvasWidthDp = lastCanvasWidthDp,
-                                                    gapDp = gapVal,
-                                                    buttonSizeScale = customization.buttonSizeScale,
-                                                    dpadScale = customization.dpadScale,
-                                                    rowOffsetsDpOverride = rowOffsetsDp,
-                                                    rowHeightsDpOverride = rowHeightsDp,
-                                                )
-                                                onCanvasLayoutModeChange(CanvasLayoutMode.FREE)
-                                                onItemsChange(seeded)
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("layout_mode_free_chip"),
-                                    )
-                                }
+                    Text(
+                        text = "Row ${rowFullPrompt.targetRow + 1} full (${rowFullPrompt.proposedCount}×${rowFullPrompt.proposedColsEach}/12)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InspectorChip(
+                        label = "Fit Row",
+                        selected = true,
+                        accent = themeAccent,
+                        onClick = {
+                            onItemsChange(
+                                RemoteGridEngine.autoFitRow(
+                                    items = safeItems,
+                                    targetRow = rowFullPrompt.targetRow,
+                                    extraItemId = rowFullPrompt.itemId,
+                                    insertCenterCol = rowFullPrompt.insertCenterCol,
+                                ),
+                            )
+                            pendingAutoFit = null
+                        },
+                        modifier = Modifier.testTag("pending_autofit_row_button"),
+                    )
+                    InspectorChip(
+                        label = "Cancel",
+                        selected = false,
+                        accent = colors.textSecondary,
+                        onClick = { pendingAutoFit = null },
+                    )
+                }
+            }
 
-                                // Auto-match size toggle + one-tap Match Nearby neighbor copier
-                                val moveSeededAll = if (isFreeCanvas) {
-                                    RemoteGridEngine.seedFreePositionsFromGrid(
-                                        items = safeItems,
-                                        canvasWidthDp = lastCanvasWidthDp,
-                                        gapDp = gapVal,
-                                        buttonSizeScale = customization.buttonSizeScale,
-                                        dpadScale = customization.dpadScale,
-                                        rowOffsetsDpOverride = rowOffsetsDp,
-                                        rowHeightsDpOverride = rowHeightsDp,
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+            ) {
+                val activeInspectorTab = activeTab ?: lastActiveTab
+                when (activeInspectorTab) {
+                    EditBottomTab.MOVE -> {
+                        val moveSeededAll = if (isFreeCanvas) {
+                            RemoteGridEngine.seedFreePositionsFromGrid(
+                                items = safeItems,
+                                canvasWidthDp = lastCanvasWidthDp,
+                                gapDp = gapVal,
+                                buttonSizeScale = customization.buttonSizeScale,
+                                dpadScale = customization.dpadScale,
+                                rowOffsetsDpOverride = rowOffsetsDp,
+                                rowHeightsDpOverride = rowHeightsDp,
+                            )
+                        } else safeItems
+                        val moveMatchNeighbor = if (selectedItem != null && RemoteGridEngine.isEligibleForSizeMatch(selectedItem)) {
+                            if (isFreeCanvas) {
+                                val sFree = moveSeededAll.firstOrNull { it.id == selectedItem.id }
+                                if (sFree != null) {
+                                    RemoteGridEngine.findNearestRowNeighborFree(
+                                        items = moveSeededAll,
+                                        targetId = sFree.id,
+                                        xDp = sFree.freeXdp ?: 0f,
+                                        yDp = sFree.freeYdp ?: 0f,
+                                        widthDp = sFree.freeWidthDp ?: RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
+                                        heightDp = sFree.freeHeightDp ?: sFree.heightDp,
                                     )
-                                } else safeItems
-                                val moveMatchNeighbor = if (selectedItem != null && RemoteGridEngine.isEligibleForSizeMatch(selectedItem)) {
-                                    if (isFreeCanvas) {
-                                        val sFree = moveSeededAll.firstOrNull { it.id == selectedItem.id }
-                                        if (sFree != null) {
-                                            RemoteGridEngine.findNearestRowNeighborFree(
-                                                items = moveSeededAll,
-                                                targetId = sFree.id,
-                                                xDp = sFree.freeXdp ?: 0f,
-                                                yDp = sFree.freeYdp ?: 0f,
-                                                widthDp = sFree.freeWidthDp ?: RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
-                                                heightDp = sFree.freeHeightDp ?: sFree.heightDp,
-                                            )
-                                        } else null
-                                    } else {
-                                        RemoteGridEngine.findNearestRowNeighborGrid(safeItems, selectedItem.id)
-                                    }
                                 } else null
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CompactOptionChip(
-                                        label = "Auto-match size",
-                                        selected = autoMatchSizeEnabled,
-                                        accent = themeAccent,
-                                        onClick = { autoMatchSizeEnabled = !autoMatchSizeEnabled },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("auto_match_size_toggle"),
-                                    )
-                                    if (selectedItem != null && moveMatchNeighbor != null) {
-                                        CompactOptionChip(
-                                            label = "Match Nearby",
-                                            selected = false,
-                                            accent = themeAccent,
-                                            onClick = {
-                                                onItemsChange(
-                                                    RemoteGridEngine.copyNeighborSizeAndShape(
-                                                        items = moveSeededAll,
-                                                        targetId = selectedItem.id,
-                                                        neighborId = moveMatchNeighbor.id,
-                                                        isFreeCanvas = isFreeCanvas,
-                                                        canvasWidthDp = lastCanvasWidthDp,
-                                                    ),
-                                                )
-                                            },
-                                            modifier = Modifier.testTag("match_nearby_button"),
-                                        )
-                                    }
-                                }
+                            } else {
+                                RemoteGridEngine.findNearestRowNeighborGrid(safeItems, selectedItem.id)
+                            }
+                        } else null
 
-                                if (selectedItem == null) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(themeAccent.copy(alpha = if (colors.isDark) 0.14f else 0.08f))
-                                            .border(
-                                                1.dp,
-                                                themeAccent.copy(alpha = if (colors.isDark) 0.28f else 0.18f),
-                                                RoundedCornerShape(14.dp),
-                                            )
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = if (isFreeCanvas) "Free Canvas Active" else "Select a Control",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colors.textPrimary,
-                                        )
-                                        Text(
-                                            text = if (isFreeCanvas) {
-                                                "Drag buttons anywhere with 6dp magnetic snap guides, pinch to resize, or tap either top bar to customize it."
-                                            } else {
-                                                "Tap any button to align, nudge, or resize. Drag to reorder, or tap BT/Wi-Fi or Mode bars to customize them."
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.textSecondary,
-                                        )
-                                    }
-                                } else {
-                                    val activeSelectedItem = if (isFreeCanvas) {
-                                        freeSeededVisibleItems.firstOrNull { it.id == selectedItem.id } ?: selectedItem
-                                    } else selectedItem
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = activeSelectedItem.label,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = colors.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (isFreeCanvas) {
-                                                val fx = (activeSelectedItem.freeXdp ?: 0f).roundToInt()
-                                                val fy = (activeSelectedItem.freeYdp ?: 0f).roundToInt()
-                                                val fw = (activeSelectedItem.freeWidthDp ?: 0f).roundToInt()
-                                                val fh = (activeSelectedItem.freeHeightDp ?: 0f).roundToInt()
-                                                Text(
-                                                    text = "X ${fx}dp · Y ${fy}dp · ${fw}×${fh}dp",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.textSecondary,
-                                                )
-                                            }
-                                        }
-                                        IconButton(onClick = { swapModeForId = selectedItem.id }) {
-                                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap action", tint = themeAccent, modifier = Modifier.size(20.dp))
-                                        }
-                                        IconButton(onClick = {
-                                            onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(isHidden = true) else it })
-                                            selectedId = null
-                                        }) {
-                                            Icon(Icons.Rounded.VisibilityOff, contentDescription = "Hide button", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
-                                        }
-                                        IconButton(onClick = {
-                                            onItemsChange(safeItems.filterNot { it.id == selectedItem.id })
-                                            selectedId = null
-                                        }) {
-                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete button", tint = colors.error, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                    val seededAllForMove = if (isFreeCanvas) {
-                                        RemoteGridEngine.seedFreePositionsFromGrid(
+                        // Row 1: Grid | Free segmented toggle + Auto-match chip
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            InspectorSegmentedToggle(
+                                options = CanvasLayoutMode.entries,
+                                selectedOption = if (isFreeCanvas) CanvasLayoutMode.FREE else CanvasLayoutMode.GRID,
+                                optionLabel = { it.label },
+                                accent = themeAccent,
+                                onSelect = { mode ->
+                                    if (mode == CanvasLayoutMode.GRID && isFreeCanvas) {
+                                        onCanvasLayoutModeChange(CanvasLayoutMode.GRID)
+                                    } else if (mode == CanvasLayoutMode.FREE && !isFreeCanvas) {
+                                        val seeded = RemoteGridEngine.seedFreePositionsFromGrid(
                                             items = safeItems,
                                             canvasWidthDp = lastCanvasWidthDp,
                                             gapDp = gapVal,
@@ -2544,591 +2438,654 @@ fun FreeformRemoteCanvas(
                                             rowOffsetsDpOverride = rowOffsetsDp,
                                             rowHeightsDpOverride = rowHeightsDp,
                                         )
-                                    } else safeItems
-                                    val leftCol = 0
-                                    val centerCol = (RemoteGridEngine.GRID_COLUMNS - selectedItem.colSpan) / 2
-                                    val rightCol = RemoteGridEngine.GRID_COLUMNS - selectedItem.colSpan
-                                    val freeWForAlign = activeSelectedItem.freeWidthDp ?: 0f
-                                    val freeXForAlign = activeSelectedItem.freeXdp ?: 0f
-                                    val freeCenterX = ((lastCanvasWidthDp - freeWForAlign) / 2f).coerceAtLeast(0f)
-                                    val freeRightX = (lastCanvasWidthDp - freeWForAlign).coerceAtLeast(0f)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        CompactOptionChip(
-                                            label = "Left",
-                                            selected = if (isFreeCanvas) abs(freeXForAlign) <= 1f
-                                            else selectedItem.col == leftCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
-                                            accent = themeAccent,
-                                            onClick = {
-                                                onItemsChange(
-                                                    if (isFreeCanvas) {
-                                                        RemoteGridEngine.alignFreeItem(
-                                                            items = seededAllForMove,
-                                                            itemId = selectedItem.id,
-                                                            alignment = RemoteGridHorizontalAlign.LEFT,
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        )
-                                                    } else {
-                                                        RemoteGridEngine.alignItem(
-                                                            items = safeItems,
-                                                            itemId = selectedItem.id,
-                                                            alignment = RemoteGridHorizontalAlign.LEFT,
-                                                        )
-                                                    },
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("align_left_button"),
-                                        )
-                                        CompactOptionChip(
-                                            label = "Center",
-                                            selected = if (isFreeCanvas) abs(freeXForAlign - freeCenterX) <= 1f
-                                            else selectedItem.col == centerCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
-                                            accent = themeAccent,
-                                            onClick = {
-                                                onItemsChange(
-                                                    if (isFreeCanvas) {
-                                                        RemoteGridEngine.alignFreeItem(
-                                                            items = seededAllForMove,
-                                                            itemId = selectedItem.id,
-                                                            alignment = RemoteGridHorizontalAlign.CENTER,
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        )
-                                                    } else {
-                                                        RemoteGridEngine.alignItem(
-                                                            items = safeItems,
-                                                            itemId = selectedItem.id,
-                                                            alignment = RemoteGridHorizontalAlign.CENTER,
-                                                        )
-                                                    },
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("align_center_button"),
-                                        )
-                                        CompactOptionChip(
-                                            label = "Right",
-                                            selected = if (isFreeCanvas) abs(freeXForAlign - freeRightX) <= 1f
-                                            else selectedItem.col == rightCol && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS,
-                                            accent = themeAccent,
-                                            onClick = {
-                                                onItemsChange(
-                                                    if (isFreeCanvas) {
-                                                        RemoteGridEngine.alignFreeItem(
-                                                            items = seededAllForMove,
-                                                            itemId = selectedItem.id,
-                                                            alignment = RemoteGridHorizontalAlign.RIGHT,
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        )
-                                                    } else {
-                                                        RemoteGridEngine.alignItem(
-                                                            items = safeItems,
-                                                            itemId = selectedItem.id,
-                                                            alignment = RemoteGridHorizontalAlign.RIGHT,
-                                                        )
-                                                    },
-                                                )
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("align_right_button"),
+                                        onCanvasLayoutModeChange(CanvasLayoutMode.FREE)
+                                        onItemsChange(seeded)
+                                    }
+                                },
+                                optionTag = { "layout_mode_${it.name.lowercase()}_chip" },
+                                modifier = Modifier.weight(1f),
+                            )
+                            InspectorChip(
+                                label = "Auto-match",
+                                selected = autoMatchSizeEnabled,
+                                accent = themeAccent,
+                                onClick = { autoMatchSizeEnabled = !autoMatchSizeEnabled },
+                                modifier = Modifier
+                                    .weight(0.78f)
+                                    .testTag("auto_match_size_toggle"),
+                            )
+                        }
+
+                        if (selectedItem == null) {
+                            Text(
+                                text = if (isFreeCanvas) {
+                                    "Tap a button to align, rotate, or nudge. Drag freely with snap guides."
+                                } else {
+                                    "Tap any control to align, rotate, or nudge. Drag to reorder."
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = colors.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                            )
+                        } else {
+                            val activeSelectedItem = if (isFreeCanvas) {
+                                freeSeededVisibleItems.firstOrNull { it.id == selectedItem.id } ?: selectedItem
+                            } else selectedItem
+                            val isPadControl = RemoteGridEngine.isDpadOrPad(selectedItem)
+
+                            // Row 2: Selected control name + compact 32dp actions (Match, H/V, Swap, Hide, Delete)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeSelectedItem.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (isFreeCanvas) {
+                                        val fx = (activeSelectedItem.freeXdp ?: 0f).roundToInt()
+                                        val fy = (activeSelectedItem.freeYdp ?: 0f).roundToInt()
+                                        val fw = (activeSelectedItem.freeWidthDp ?: 0f).roundToInt()
+                                        val fh = (activeSelectedItem.freeHeightDp ?: 0f).roundToInt()
+                                        Text(
+                                            text = "${fx},${fy} · ${fw}×${fh}dp",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = colors.textSecondary,
+                                            maxLines = 1,
                                         )
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceEvenly,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        NudgeChip(
-                                            icon = Icons.Rounded.KeyboardArrowLeft,
-                                            description = "Left",
-                                            modifier = Modifier.testTag("nudge_left_button"),
-                                        ) {
+                                }
+                                if (moveMatchNeighbor != null) {
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.AspectRatio,
+                                        contentDescription = "Match nearby size",
+                                        tint = themeAccent,
+                                        onClick = {
                                             onItemsChange(
-                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, -4f, 0f, lastCanvasWidthDp)
+                                                RemoteGridEngine.copyNeighborSizeAndShape(
+                                                    items = moveSeededAll,
+                                                    targetId = selectedItem.id,
+                                                    neighborId = moveMatchNeighbor.id,
+                                                    isFreeCanvas = isFreeCanvas,
+                                                    canvasWidthDp = lastCanvasWidthDp,
+                                                ),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("match_nearby_button"),
+                                    )
+                                }
+                                if (!isPadControl) {
+                                    val isVert = selectedItem.orientation == RemoteButtonOrientation.VERTICAL
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.RotateRight,
+                                        contentDescription = if (isVert) "Switch to Horizontal" else "Switch to Vertical",
+                                        tint = colors.textPrimary,
+                                        accent = themeAccent,
+                                        selected = isVert,
+                                        onClick = {
+                                            val next = if (isVert) RemoteButtonOrientation.HORIZONTAL else RemoteButtonOrientation.VERTICAL
+                                            onItemsChange(
+                                                RemoteGridEngine.setItemOrientation(
+                                                    items = safeItems,
+                                                    itemId = selectedItem.id,
+                                                    targetOrientation = next,
+                                                ),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("move_rotate_hv_button"),
+                                    )
+                                }
+                                InspectorIconAction(
+                                    icon = Icons.Rounded.SwapHoriz,
+                                    contentDescription = "Swap action",
+                                    tint = themeAccent,
+                                    onClick = { swapModeForId = selectedItem.id },
+                                    modifier = Modifier.testTag("move_swap_button"),
+                                )
+                                InspectorIconAction(
+                                    icon = Icons.Rounded.VisibilityOff,
+                                    contentDescription = "Hide button",
+                                    tint = colors.textSecondary,
+                                    onClick = {
+                                        onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(isHidden = true) else it })
+                                        selectedId = null
+                                    },
+                                    modifier = Modifier.testTag("move_hide_button"),
+                                )
+                                InspectorIconAction(
+                                    icon = Icons.Rounded.Delete,
+                                    contentDescription = "Delete button",
+                                    tint = colors.error,
+                                    onClick = {
+                                        onItemsChange(safeItems.filterNot { it.id == selectedItem.id })
+                                        selectedId = null
+                                    },
+                                    modifier = Modifier.testTag("move_delete_button"),
+                                )
+                            }
+
+                            // Row 3: Left | Center | Right segmented bar + inline 32dp circular nudge buttons
+                            val leftCol = 0
+                            val centerCol = (RemoteGridEngine.GRID_COLUMNS - selectedItem.colSpan) / 2
+                            val rightCol = RemoteGridEngine.GRID_COLUMNS - selectedItem.colSpan
+                            val freeWForAlign = activeSelectedItem.freeWidthDp ?: 0f
+                            val freeXForAlign = activeSelectedItem.freeXdp ?: 0f
+                            val freeCenterX = ((lastCanvasWidthDp - freeWForAlign) / 2f).coerceAtLeast(0f)
+                            val freeRightX = (lastCanvasWidthDp - freeWForAlign).coerceAtLeast(0f)
+                            val selectedAlign = when {
+                                isFreeCanvas && abs(freeXForAlign) <= 1f -> RemoteGridHorizontalAlign.LEFT
+                                isFreeCanvas && abs(freeXForAlign - freeCenterX) <= 1f -> RemoteGridHorizontalAlign.CENTER
+                                isFreeCanvas && abs(freeXForAlign - freeRightX) <= 1f -> RemoteGridHorizontalAlign.RIGHT
+                                !isFreeCanvas && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS && selectedItem.col == leftCol -> RemoteGridHorizontalAlign.LEFT
+                                !isFreeCanvas && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS && selectedItem.col == centerCol -> RemoteGridHorizontalAlign.CENTER
+                                !isFreeCanvas && selectedItem.colSpan < RemoteGridEngine.GRID_COLUMNS && selectedItem.col == rightCol -> RemoteGridHorizontalAlign.RIGHT
+                                else -> null
+                            }
+                            val applyAlign: (RemoteGridHorizontalAlign) -> Unit = { alignment ->
+                                onItemsChange(
+                                    if (isFreeCanvas) {
+                                        RemoteGridEngine.alignFreeItem(
+                                            items = moveSeededAll,
+                                            itemId = selectedItem.id,
+                                            alignment = alignment,
+                                            canvasWidthDp = lastCanvasWidthDp,
+                                        )
+                                    } else {
+                                        RemoteGridEngine.alignItem(
+                                            items = safeItems,
+                                            itemId = selectedItem.id,
+                                            alignment = alignment,
+                                        )
+                                    },
+                                )
+                            }
+                            val renderAlignToggle: @Composable (Modifier) -> Unit = { mod ->
+                                InspectorSegmentedToggle(
+                                    options = RemoteGridHorizontalAlign.entries,
+                                    selectedOption = selectedAlign ?: RemoteGridHorizontalAlign.LEFT,
+                                    optionLabel = { it.label },
+                                    accent = themeAccent,
+                                    onSelect = applyAlign,
+                                    optionTag = { "align_${it.name.lowercase()}_button" },
+                                    modifier = mod,
+                                )
+                            }
+                            val renderNudgeRow: @Composable () -> Unit = {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.KeyboardArrowLeft,
+                                        contentDescription = "Nudge left",
+                                        tint = colors.textPrimary,
+                                        circular = true,
+                                        onClick = {
+                                            onItemsChange(
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(moveSeededAll, selectedItem.id, -4f, 0f, lastCanvasWidthDp)
                                                 else RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, -1),
                                             )
-                                        }
-                                        NudgeChip(
-                                            icon = Icons.Rounded.KeyboardArrowUp,
-                                            description = "Up",
-                                            modifier = Modifier.testTag("nudge_up_button"),
-                                        ) {
+                                        },
+                                        modifier = Modifier.testTag("nudge_left_button"),
+                                    )
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.KeyboardArrowUp,
+                                        contentDescription = "Nudge up",
+                                        tint = colors.textPrimary,
+                                        circular = true,
+                                        onClick = {
                                             onItemsChange(
-                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, 0f, -4f, lastCanvasWidthDp)
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(moveSeededAll, selectedItem.id, 0f, -4f, lastCanvasWidthDp)
                                                 else RemoteGridEngine.nudge(safeItems, selectedItem.id, -1, 0),
                                             )
-                                        }
-                                        NudgeChip(
-                                            icon = Icons.Rounded.KeyboardArrowDown,
-                                            description = "Down",
-                                            modifier = Modifier.testTag("nudge_down_button"),
-                                        ) {
+                                        },
+                                        modifier = Modifier.testTag("nudge_up_button"),
+                                    )
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Nudge down",
+                                        tint = colors.textPrimary,
+                                        circular = true,
+                                        onClick = {
                                             onItemsChange(
-                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, 0f, 4f, lastCanvasWidthDp)
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(moveSeededAll, selectedItem.id, 0f, 4f, lastCanvasWidthDp)
                                                 else RemoteGridEngine.nudge(safeItems, selectedItem.id, 1, 0),
                                             )
-                                        }
-                                        NudgeChip(
-                                            icon = Icons.Rounded.KeyboardArrowRight,
-                                            description = "Right",
-                                            modifier = Modifier.testTag("nudge_right_button"),
-                                        ) {
+                                        },
+                                        modifier = Modifier.testTag("nudge_down_button"),
+                                    )
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.KeyboardArrowRight,
+                                        contentDescription = "Nudge right",
+                                        tint = colors.textPrimary,
+                                        circular = true,
+                                        onClick = {
                                             onItemsChange(
-                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(seededAllForMove, selectedItem.id, 4f, 0f, lastCanvasWidthDp)
+                                                if (isFreeCanvas) RemoteGridEngine.nudgeFreeItem(moveSeededAll, selectedItem.id, 4f, 0f, lastCanvasWidthDp)
                                                 else RemoteGridEngine.nudge(safeItems, selectedItem.id, 0, 1),
                                             )
-                                        }
-                                    }
+                                        },
+                                        modifier = Modifier.testTag("nudge_right_button"),
+                                    )
                                 }
                             }
-
-                            EditBottomTab.SIZE -> {
-                                // Grid Spacing selector (always available)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "Spacing",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.textSecondary,
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        val sizeSeededAll = if (isFreeCanvas) {
-                                            RemoteGridEngine.seedFreePositionsFromGrid(
-                                                items = safeItems,
-                                                canvasWidthDp = lastCanvasWidthDp,
-                                                gapDp = gapVal,
-                                                buttonSizeScale = customization.buttonSizeScale,
-                                                dpadScale = customization.dpadScale,
-                                                rowOffsetsDpOverride = rowOffsetsDp,
-                                                rowHeightsDpOverride = rowHeightsDp,
-                                            )
-                                        } else safeItems
-                                        val sizeNeighbor = if (selectedItem != null && RemoteGridEngine.isEligibleForSizeMatch(selectedItem)) {
-                                            if (isFreeCanvas) {
-                                                val sf = sizeSeededAll.firstOrNull { it.id == selectedItem.id }
-                                                if (sf != null) {
-                                                    RemoteGridEngine.findNearestRowNeighborFree(
-                                                        items = sizeSeededAll,
-                                                        targetId = sf.id,
-                                                        xDp = sf.freeXdp ?: 0f,
-                                                        yDp = sf.freeYdp ?: 0f,
-                                                        widthDp = sf.freeWidthDp ?: RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
-                                                        heightDp = sf.freeHeightDp ?: sf.heightDp,
-                                                    )
-                                                } else null
-                                            } else {
-                                                RemoteGridEngine.findNearestRowNeighborGrid(safeItems, selectedItem.id)
-                                            }
-                                        } else null
-                                        if (selectedItem != null && sizeNeighbor != null) {
-                                            CompactOptionChip(
-                                                label = "Match Nearby",
-                                                selected = false,
-                                                accent = themeAccent,
-                                                onClick = {
-                                                    onItemsChange(
-                                                        RemoteGridEngine.copyNeighborSizeAndShape(
-                                                            items = sizeSeededAll,
-                                                            targetId = selectedItem.id,
-                                                            neighborId = sizeNeighbor.id,
-                                                            isFreeCanvas = isFreeCanvas,
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        ),
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("size_match_nearby_button"),
-                                            )
-                                        }
-                                        if (selectedItem != null && selectedItem.rowSpan == 1 && !RemoteGridEngine.isDpadOrPad(selectedItem)) {
-                                            CompactOptionChip(
-                                                label = "Auto-Fit Row",
-                                                selected = false,
-                                                accent = themeAccent,
-                                                onClick = {
-                                                    onItemsChange(
-                                                        RemoteGridEngine.autoFitRow(
-                                                            items = safeItems,
-                                                            targetRow = selectedItem.row,
-                                                        ),
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("autofit_row_button"),
-                                            )
-                                        }
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    GridSpacingPreset.entries.forEach { preset ->
-                                        CompactOptionChip(
-                                            label = preset.label,
-                                            selected = gridSpacing == preset,
-                                            accent = themeAccent,
-                                            onClick = { onGridSpacingChange(preset) },
-                                            modifier = Modifier.testTag("spacing_chip_${preset.name.lowercase()}"),
-                                        )
-                                    }
-                                }
-
-                                if (selectedItem == null) {
-                                    Text(
-                                        text = "Tap any button to resize width (columns), height & scale",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.textSecondary,
-                                    )
-                                } else {
-                                    val isDpad = RemoteGridEngine.isDpadOrPad(selectedItem)
-                                    val minCol = if (isDpad) RemoteGridEngine.MIN_DPAD_COL_SPAN else RemoteGridEngine.MIN_COL_SPAN
-                                    val targetRowSpan = if (isDpad) selectedItem.rowSpan else 1
-                                    val widthPresets = if (isDpad) {
-                                        listOf("1/2" to 6, "2/3" to 8, "3/4" to 9, "Full" to 12)
-                                    } else {
-                                        listOf("1/4" to 3, "1/3" to 4, "1/2" to 6, "3/4" to 9, "Full" to 12)
-                                    }
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                if (maxWidth >= 310.dp) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        widthPresets.forEach { (label, cs) ->
-                                            val active = selectedItem.colSpan == cs
-                                            CompactOptionChip(
-                                                label = label,
-                                                selected = active,
-                                                accent = themeAccent,
-                                                onClick = {
-                                                    onItemsChange(
-                                                        RemoteGridEngine.resizeItem(safeItems, selectedItem.id, cs, targetRowSpan),
-                                                    )
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("width_preset_${cs}"),
-                                            )
-                                        }
+                                        renderAlignToggle(Modifier.weight(1f))
+                                        renderNudgeRow()
                                     }
-
+                                } else {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
                                     ) {
-                                        if (isFreeCanvas) {
-                                            val seededForSize = RemoteGridEngine.seedFreePositionsFromGrid(
-                                                items = safeItems,
-                                                canvasWidthDp = lastCanvasWidthDp,
-                                                gapDp = gapVal,
-                                                buttonSizeScale = customization.buttonSizeScale,
-                                                dpadScale = customization.dpadScale,
-                                                rowOffsetsDpOverride = rowOffsetsDp,
-                                                rowHeightsDpOverride = rowHeightsDp,
-                                            )
-                                            val freeItem = seededForSize.firstOrNull { it.id == selectedItem.id } ?: selectedItem
-                                            val touchpadLike = selectedItem.action == RemoteGridEngine.NAV_TOUCHPAD
-                                            val wMin = when {
-                                                isDpad -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
-                                                touchpadLike -> RemoteGridEngine.FREE_MIN_TOUCHPAD_WIDTH_DP
-                                                else -> RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP
-                                            }
-                                            val wMax = if (isDpad || touchpadLike) {
-                                                lastCanvasWidthDp.coerceAtLeast(wMin)
-                                            } else {
-                                                minOf(lastCanvasWidthDp, RemoteGridEngine.FREE_MAX_BUTTON_WIDTH_DP).coerceAtLeast(wMin)
-                                            }
-                                            val hMin = when {
-                                                isDpad -> RemoteGridEngine.FREE_MIN_DPAD_SIZE_DP
-                                                touchpadLike -> RemoteGridEngine.FREE_MIN_TOUCHPAD_HEIGHT_DP
-                                                else -> RemoteGridEngine.FREE_MIN_BUTTON_HEIGHT_DP
-                                            }
-                                            val hMax = when {
-                                                isDpad -> RemoteGridEngine.FREE_MAX_DPAD_SIZE_DP
-                                                touchpadLike -> 300f
-                                                else -> RemoteGridEngine.FREE_MAX_BUTTON_HEIGHT_DP
-                                            }
-                                            val curW = (freeItem.freeWidthDp ?: wMin).coerceIn(wMin, wMax)
-                                            val curH = (freeItem.freeHeightDp ?: freeItem.heightDp).coerceIn(hMin, hMax)
-                                            DimensionStepperSlider(
-                                                label = "Width",
-                                                valueLabel = "${curW.roundToInt()}dp",
-                                                value = curW,
-                                                valueRange = wMin..wMax,
-                                                step = 1f,
-                                                accent = themeAccent,
-                                                onValueChange = { next ->
-                                                    onItemsChange(
-                                                        RemoteGridEngine.resizeFreeItem(
-                                                            items = seededForSize,
-                                                            itemId = selectedItem.id,
-                                                            newWidthDp = next.roundToInt().toFloat(),
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        ),
-                                                    )
-                                                },
-                                                onLiveValueChange = { next ->
-                                                    onLiveItemsChange(
-                                                        RemoteGridEngine.resizeFreeItem(
-                                                            items = seededForSize,
-                                                            itemId = selectedItem.id,
-                                                            newWidthDp = next.roundToInt().toFloat(),
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        ),
-                                                    )
-                                                },
-                                                onSliderDragStart = onResizeStart,
-                                                onSliderDragEnd = onResizeEnd,
-                                            )
-                                            DimensionStepperSlider(
-                                                label = "Height",
-                                                valueLabel = "${curH.roundToInt()}dp",
-                                                value = curH,
-                                                valueRange = hMin..hMax,
-                                                step = 1f,
-                                                accent = themeAccent,
-                                                onValueChange = { next ->
-                                                    onItemsChange(
-                                                        RemoteGridEngine.resizeFreeItem(
-                                                            items = seededForSize,
-                                                            itemId = selectedItem.id,
-                                                            newHeightDp = next.roundToInt().toFloat(),
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        ),
-                                                    )
-                                                },
-                                                onLiveValueChange = { next ->
-                                                    onLiveItemsChange(
-                                                        RemoteGridEngine.resizeFreeItem(
-                                                            items = seededForSize,
-                                                            itemId = selectedItem.id,
-                                                            newHeightDp = next.roundToInt().toFloat(),
-                                                            canvasWidthDp = lastCanvasWidthDp,
-                                                        ),
-                                                    )
-                                                },
-                                                onSliderDragStart = onResizeStart,
-                                                onSliderDragEnd = onResizeEnd,
-                                            )
-                                        } else {
-                                            DimensionStepperSlider(
-                                                label = "Width",
-                                                valueLabel = formatColSpanLabel(selectedItem.colSpan),
-                                                value = selectedItem.colSpan.toFloat(),
-                                                valueRange = minCol.toFloat()..RemoteGridEngine.GRID_COLUMNS.toFloat(),
-                                                step = 1f,
-                                                accent = themeAccent,
-                                                onValueChange = { next ->
-                                                    val nextCols = next.roundToInt().coerceIn(
-                                                        minCol,
-                                                        RemoteGridEngine.GRID_COLUMNS,
-                                                    )
-                                                    if (nextCols != selectedItem.colSpan) {
-                                                        onItemsChange(
-                                                            RemoteGridEngine.resizeItem(
-                                                                items = safeItems,
-                                                                itemId = selectedItem.id,
-                                                                newColSpan = nextCols,
-                                                                newRowSpan = selectedItem.rowSpan,
-                                                            ),
-                                                        )
-                                                    }
-                                                },
-                                                onLiveValueChange = { next ->
-                                                    val nextCols = next.roundToInt().coerceIn(
-                                                        minCol,
-                                                        RemoteGridEngine.GRID_COLUMNS,
-                                                    )
-                                                    if (nextCols != selectedItem.colSpan) {
-                                                        onLiveItemsChange(
-                                                            RemoteGridEngine.resizeItem(
-                                                                items = safeItems,
-                                                                itemId = selectedItem.id,
-                                                                newColSpan = nextCols,
-                                                                newRowSpan = selectedItem.rowSpan,
-                                                            ),
-                                                        )
-                                                    }
-                                                },
-                                                onSliderDragStart = onResizeStart,
-                                                onSliderDragEnd = onResizeEnd,
-                                            )
-                                            val hMin = if (isDpad) RemoteGridEngine.MIN_DPAD_HEIGHT_DP else RemoteGridEngine.MIN_BUTTON_HEIGHT_DP
-                                            val hMax = if (isDpad) RemoteGridEngine.MAX_DPAD_HEIGHT_DP else RemoteGridEngine.MAX_BUTTON_HEIGHT_DP
-                                            DimensionStepperSlider(
-                                                label = "Height",
-                                                valueLabel = "${selectedItem.heightDp.roundToInt()}dp",
-                                                value = selectedItem.heightDp.coerceIn(hMin, hMax),
-                                                valueRange = hMin..hMax,
-                                                step = 1f,
-                                                accent = themeAccent,
-                                                onValueChange = { next ->
-                                                    onItemsChange(
-                                                        RemoteGridEngine.updateItemDimensions(
-                                                            items = safeItems,
-                                                            itemId = selectedItem.id,
-                                                            heightDp = next.roundToInt().toFloat(),
-                                                        ),
-                                                    )
-                                                },
-                                                onLiveValueChange = { next ->
-                                                    onLiveItemsChange(
-                                                        RemoteGridEngine.updateItemDimensions(
-                                                            items = safeItems,
-                                                            itemId = selectedItem.id,
-                                                            heightDp = next.roundToInt().toFloat(),
-                                                        ),
-                                                    )
-                                                },
-                                                onSliderDragStart = onResizeStart,
-                                                onSliderDragEnd = onResizeEnd,
-                                            )
+                                        renderAlignToggle(Modifier.fillMaxWidth())
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.Center,
+                                        ) {
+                                            renderNudgeRow()
                                         }
-                                        DimensionStepperSlider(
-                                            label = "Overall Scale",
-                                            valueLabel = "${(selectedItem.overallScale * 100f).roundToInt()}%",
-                                            value = selectedItem.overallScale,
-                                            valueRange = RemoteGridEngine.MIN_OVERALL_SCALE..RemoteGridEngine.MAX_OVERALL_SCALE,
-                                            step = 0.05f,
-                                            accent = themeAccent,
-                                            onValueChange = { next ->
-                                                onItemsChange(
-                                                    RemoteGridEngine.updateItemDimensions(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        overallScale = next,
-                                                    ),
-                                                )
-                                            },
-                                            onLiveValueChange = { next ->
-                                                onLiveItemsChange(
-                                                    RemoteGridEngine.updateItemDimensions(
-                                                        items = safeItems,
-                                                        itemId = selectedItem.id,
-                                                        overallScale = next,
-                                                    ),
-                                                )
-                                            },
-                                            onSliderDragStart = onResizeStart,
-                                            onSliderDragEnd = onResizeEnd,
-                                        )
                                     }
                                 }
                             }
+                        }
+                    }
 
-                            EditBottomTab.STYLE -> {
-                                if (selectedCorner != null) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = "${selectedCorner.slot.displayName}: ${selectedCorner.label}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = colors.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
+                    EditBottomTab.SIZE -> {
+                        val isDpad = selectedItem != null && (RemoteGridEngine.isDpadOrPad(selectedItem) || RemoteGridEngine.isJoystick(selectedItem))
+                        val allowedPresets = if (selectedItem != null) RemoteGridEngine.allowedSizePresets(selectedItem) else emptySet()
+                        val currentPreset = if (selectedItem != null) RemoteGridEngine.activeSizePreset(selectedItem) else null
+                        val sizeSeededAll = if (isFreeCanvas) {
+                            RemoteGridEngine.seedFreePositionsFromGrid(
+                                items = safeItems,
+                                canvasWidthDp = lastCanvasWidthDp,
+                                gapDp = gapVal,
+                                buttonSizeScale = customization.buttonSizeScale,
+                                dpadScale = customization.dpadScale,
+                                rowOffsetsDpOverride = rowOffsetsDp,
+                                rowHeightsDpOverride = rowHeightsDp,
+                            )
+                        } else safeItems
+                        val sizeNeighbor = if (selectedItem != null && RemoteGridEngine.isEligibleForSizeMatch(selectedItem)) {
+                            if (isFreeCanvas) {
+                                val sf = sizeSeededAll.firstOrNull { it.id == selectedItem.id }
+                                if (sf != null) {
+                                    RemoteGridEngine.findNearestRowNeighborFree(
+                                        items = sizeSeededAll,
+                                        targetId = sf.id,
+                                        xDp = sf.freeXdp ?: 0f,
+                                        yDp = sf.freeYdp ?: 0f,
+                                        widthDp = sf.freeWidthDp ?: RemoteGridEngine.FREE_MIN_BUTTON_WIDTH_DP,
+                                        heightDp = sf.freeHeightDp ?: sf.heightDp,
+                                    )
+                                } else null
+                            } else {
+                                RemoteGridEngine.findNearestRowNeighborGrid(safeItems, selectedItem.id)
+                            }
+                        } else null
+
+                        // Row 1: Preset dropdown + Spacing dropdown
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            InspectorDropdownField(
+                                label = "Preset",
+                                valueText = currentPreset?.label ?: "Select",
+                                options = if (selectedItem != null) {
+                                    RemoteButtonSizePreset.entries.filter { it in allowedPresets }
+                                } else {
+                                    emptyList()
+                                },
+                                optionLabel = { "${it.label} (${it.heightDp.roundToInt()}dp)" },
+                                selectedOption = currentPreset,
+                                accent = themeAccent,
+                                enabled = selectedItem != null,
+                                onSelect = { preset ->
+                                    selectedItem?.let { sel ->
+                                        onItemsChange(
+                                            RemoteGridEngine.applySizePreset(
+                                                items = safeItems,
+                                                itemId = sel.id,
+                                                preset = preset,
+                                            ),
                                         )
-                                        CompactOptionChip(
-                                            label = "Swap",
-                                            selected = false,
-                                            accent = themeAccent,
-                                            onClick = { swapCornerSlot = selectedCorner.slot },
-                                            modifier = Modifier.testTag("corner_swap_button"),
+                                    }
+                                },
+                                dropdownTagPrefix = "size_preset",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("size_preset_dropdown"),
+                            )
+                            InspectorDropdownField(
+                                label = "Space",
+                                valueText = gridSpacing.shortLabel,
+                                options = GridSpacingPreset.entries,
+                                optionLabel = { it.label },
+                                selectedOption = gridSpacing,
+                                accent = themeAccent,
+                                onSelect = onGridSpacingChange,
+                                dropdownTagPrefix = "spacing_chip",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("spacing_dropdown"),
+                            )
+                        }
+
+                        if (selectedItem == null) {
+                            Text(
+                                text = "Tap any control to set preset, orientation, or width.",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        } else {
+                            val widthPresets = if (isDpad) {
+                                listOf("1/2" to 6, "2/3" to 8, "3/4" to 9, "Full" to 12)
+                            } else {
+                                listOf("1/4" to 3, "1/3" to 4, "1/2" to 6, "Full" to 12)
+                            }
+                            val selectedWidthEntry = widthPresets.firstOrNull { it.second == selectedItem.colSpan } ?: widthPresets.first()
+                            val targetRowSpan = when {
+                                isDpad -> selectedItem.rowSpan
+                                selectedItem.orientation == RemoteButtonOrientation.VERTICAL -> selectedItem.rowSpan
+                                else -> 1
+                            }
+                            val lockedHeight = when {
+                                isDpad -> selectedItem.heightDp
+                                selectedItem.orientation == RemoteButtonOrientation.VERTICAL -> selectedItem.heightDp
+                                else -> RemoteGridEngine.BASE_ROW_DP
+                            }
+
+                            // Row 2: Horizontal | Vertical segmented toggle + Width segmented row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                InspectorSegmentedToggle(
+                                    options = RemoteButtonOrientation.entries,
+                                    selectedOption = selectedItem.orientation,
+                                    optionLabel = { if (it == RemoteButtonOrientation.HORIZONTAL) "Horiz" else "Vert" },
+                                    accent = themeAccent,
+                                    enabled = !isDpad,
+                                    onSelect = { orient ->
+                                        onItemsChange(
+                                            RemoteGridEngine.setItemOrientation(
+                                                items = safeItems,
+                                                itemId = selectedItem.id,
+                                                targetOrientation = orient,
+                                            ),
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        IconButton(
-                                            onClick = {
+                                    },
+                                    optionTag = { "orient_${it.name.lowercase()}" },
+                                    modifier = Modifier.weight(0.92f),
+                                )
+                                InspectorSegmentedToggle(
+                                    options = widthPresets,
+                                    selectedOption = selectedWidthEntry,
+                                    optionLabel = { it.first },
+                                    accent = themeAccent,
+                                    onSelect = { (_, cs) ->
+                                        val normalized = safeItems.map { item ->
+                                            if (item.id == selectedItem.id) {
+                                                item.copy(
+                                                    heightDp = lockedHeight,
+                                                    widthScale = 1.0f,
+                                                    overallScale = 1.0f,
+                                                )
+                                            } else item
+                                        }
+                                        onItemsChange(
+                                            RemoteGridEngine.resizeItem(normalized, selectedItem.id, cs, targetRowSpan),
+                                        )
+                                    },
+                                    optionTag = { "width_preset_${it.second}" },
+                                    modifier = Modifier.weight(1.30f),
+                                )
+                            }
+
+                            // Row 3: Quick contextual actions + height badge
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (sizeNeighbor != null) {
+                                    InspectorChip(
+                                        label = "Match",
+                                        selected = false,
+                                        accent = themeAccent,
+                                        onClick = {
+                                            onItemsChange(
+                                                RemoteGridEngine.copyNeighborSizeAndShape(
+                                                    items = sizeSeededAll,
+                                                    targetId = selectedItem.id,
+                                                    neighborId = sizeNeighbor.id,
+                                                    isFreeCanvas = isFreeCanvas,
+                                                    canvasWidthDp = lastCanvasWidthDp,
+                                                ),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("size_match_nearby_button"),
+                                    )
+                                }
+                                if (selectedItem.rowSpan == 1 && !RemoteGridEngine.isDpadOrPad(selectedItem)) {
+                                    InspectorChip(
+                                        label = "Fit Row",
+                                        selected = false,
+                                        accent = themeAccent,
+                                        onClick = {
+                                            onItemsChange(
+                                                RemoteGridEngine.autoFitRow(
+                                                    items = safeItems,
+                                                    targetRow = selectedItem.row,
+                                                ),
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("autofit_row_button"),
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        isDpad -> "${selectedItem.heightDp.roundToInt()}dp · balanced"
+                                        selectedItem.orientation == RemoteButtonOrientation.VERTICAL -> "${selectedItem.heightDp.roundToInt()}dp · vertical"
+                                        else -> "52dp · standard"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    EditBottomTab.STYLE -> {
+                        if (selectedCorner != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                            ) {
+                                Text(
+                                    text = "${selectedCorner.slot.displayName}: ${selectedCorner.label}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                InspectorChip(
+                                    label = "Swap",
+                                    selected = false,
+                                    accent = themeAccent,
+                                    onClick = { swapCornerSlot = selectedCorner.slot },
+                                    modifier = Modifier.testTag("corner_swap_button"),
+                                )
+                                InspectorIconAction(
+                                    icon = if (selectedCorner.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (selectedCorner.isVisible) "Hide corner" else "Show corner",
+                                    tint = if (selectedCorner.isVisible) themeAccent else colors.textSecondary,
+                                    onClick = {
+                                        val updated = normalizedCorners.map {
+                                            if (it.slot == selectedCorner.slot) it.copy(isVisible = !it.isVisible) else it
+                                        }
+                                        onUpdateQuadCornerButtons(updated)
+                                    },
+                                    modifier = Modifier.testTag("corner_visibility_button"),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RemoteGridEngine.COLOR_SWATCHES.forEach { (name, hex) ->
+                                    val isAuto = hex.isEmpty()
+                                    val active = if (isAuto) selectedCorner.accentColorHex.isNullOrBlank()
+                                    else selectedCorner.accentColorHex.equals(hex, true)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isAuto) colors.buttonElevated else parseAccentColor(hex))
+                                            .border(if (active) 2.dp else 1.dp, if (active) themeAccent else colors.buttonBorder, CircleShape)
+                                            .clickable {
                                                 val updated = normalizedCorners.map {
-                                                    if (it.slot == selectedCorner.slot) it.copy(isVisible = !it.isVisible) else it
+                                                    if (it.slot == selectedCorner.slot) it.copy(accentColorHex = if (isAuto) null else hex) else it
                                                 }
                                                 onUpdateQuadCornerButtons(updated)
-                                            },
-                                            modifier = Modifier.testTag("corner_visibility_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = if (selectedCorner.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                                contentDescription = if (selectedCorner.isVisible) "Hide corner" else "Show corner",
-                                                tint = if (selectedCorner.isVisible) themeAccent else colors.textSecondary,
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RemoteGridEngine.COLOR_SWATCHES.forEach { (name, hex) ->
-                                            val isAuto = hex.isEmpty()
-                                            val active = if (isAuto) selectedCorner.accentColorHex.isNullOrBlank()
-                                            else selectedCorner.accentColorHex.equals(hex, true)
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isAuto) colors.buttonElevated else parseAccentColor(hex))
-                                                    .border(if (active) 2.dp else 1.dp, if (active) themeAccent else colors.buttonBorder, CircleShape)
-                                                    .clickable {
-                                                        val updated = normalizedCorners.map {
-                                                            if (it.slot == selectedCorner.slot) it.copy(accentColorHex = if (isAuto) null else hex) else it
-                                                        }
-                                                        onUpdateQuadCornerButtons(updated)
-                                                    }
-                                                    .testTag("corner_swatch_${name.lowercase()}"),
-                                            ) {
-                                                if (isAuto) Text("A", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
                                             }
-                                        }
+                                            .testTag("corner_swatch_${name.lowercase()}"),
+                                    ) {
+                                        if (isAuto) Text("A", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = colors.textPrimary)
                                     }
-                                } else if (selectedItem == null) {
-                                    Text(
-                                        text = if (dPadStyle == DPadStyle.QUAD_CORNER) {
-                                            "Tap any button or D-Pad corner to style"
-                                        } else {
-                                            "Tap any button to style shape, orientation & color"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.textSecondary,
-                                    )
+                                }
+                            }
+                        } else if (selectedItem == null) {
+                            Text(
+                                text = if (dPadStyle == DPadStyle.QUAD_CORNER) {
+                                    "Tap any button or D-Pad corner to style."
                                 } else {
-                                    // Shapes row (all 6 shapes) + Apply All & Reset
-                                    Row(
+                                    "Tap any button to style shape, surface & color."
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 2.dp),
+                            )
+                        } else {
+                            // Row 1: Shape dropdown + Surface dropdown
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                InspectorDropdownField(
+                                    label = "Shape",
+                                    valueText = selectedItem.shape.label,
+                                    options = RemoteCanvasShape.entries,
+                                    optionLabel = { it.label },
+                                    selectedOption = selectedItem.shape,
+                                    accent = themeAccent,
+                                    onSelect = { shape ->
+                                        onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(shape = shape) else it })
+                                    },
+                                    dropdownTagPrefix = "shape_chip",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("style_shape_dropdown"),
+                                )
+                                InspectorDropdownField(
+                                    label = "Surface",
+                                    valueText = selectedItem.appearance.label,
+                                    options = RemoteCanvasAppearance.entries,
+                                    optionLabel = { it.label },
+                                    selectedOption = selectedItem.appearance,
+                                    accent = themeAccent,
+                                    onSelect = { look ->
+                                        onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(appearance = look) else it })
+                                    },
+                                    dropdownTagPrefix = "appearance_chip",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("style_surface_dropdown"),
+                                )
+                            }
+
+                            // Row 2: Display dropdown + Apply/Reset menu pill
+                            val displayLabel: (RemoteCanvasLabelMode) -> String = {
+                                when (it) {
+                                    RemoteCanvasLabelMode.ICON_AND_TEXT -> "Icon + Text"
+                                    RemoteCanvasLabelMode.ICON_ONLY -> "Icon Only"
+                                    RemoteCanvasLabelMode.TEXT_ONLY -> "Text Only"
+                                }
+                            }
+                            var showApplyMenu by remember { mutableStateOf(false) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                InspectorDropdownField(
+                                    label = "Display",
+                                    valueText = displayLabel(selectedItem.labelMode),
+                                    options = RemoteCanvasLabelMode.entries,
+                                    optionLabel = displayLabel,
+                                    selectedOption = selectedItem.labelMode,
+                                    accent = themeAccent,
+                                    onSelect = { lm ->
+                                        onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(labelMode = lm) else it })
+                                    },
+                                    dropdownTagPrefix = "label_mode_chip",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("style_display_dropdown"),
+                                )
+                                Box(modifier = Modifier.weight(0.72f)) {
+                                    InspectorChip(
+                                        label = "Apply",
+                                        selected = showApplyMenu,
+                                        accent = themeAccent,
+                                        leadingIcon = Icons.Rounded.Check,
+                                        onClick = { showApplyMenu = true },
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            .testTag("style_apply_menu"),
+                                    )
+                                    DropdownMenu(
+                                        expanded = showApplyMenu,
+                                        onDismissRequest = { showApplyMenu = false },
+                                        modifier = Modifier.background(colors.surface),
                                     ) {
-                                        RemoteCanvasShape.entries.forEach { shape ->
-                                            CompactOptionChip(
-                                                label = shape.label,
-                                                selected = selectedItem.shape == shape,
-                                                accent = themeAccent,
-                                                onClick = { onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(shape = shape) else it }) },
-                                                modifier = Modifier.testTag("shape_chip_${shape.name.lowercase()}"),
-                                            )
-                                        }
-                                        CompactOptionChip(
-                                            label = "Apply All",
-                                            selected = false,
-                                            accent = themeAccent,
+                                        DropdownMenuItem(
+                                            text = { Text("Apply Shape to All", fontSize = 12.sp, color = colors.textPrimary) },
                                             onClick = {
+                                                showApplyMenu = false
                                                 onItemsChange(
                                                     safeItems.map { item ->
                                                         if (RemoteGridEngine.isDpadOrPad(item)) item
@@ -3136,13 +3093,24 @@ fun FreeformRemoteCanvas(
                                                     },
                                                 )
                                             },
-                                            modifier = Modifier.testTag("apply_shape_all_button"),
+                                            modifier = Modifier
+                                                .height(38.dp)
+                                                .testTag("apply_shape_all_button"),
                                         )
-                                        CompactOptionChip(
-                                            label = "Reset",
-                                            selected = false,
-                                            accent = colors.error,
+                                        DropdownMenuItem(
+                                            text = { Text("Apply Surface to All", fontSize = 12.sp, color = colors.textPrimary) },
                                             onClick = {
+                                                showApplyMenu = false
+                                                onItemsChange(safeItems.map { it.copy(appearance = selectedItem.appearance) })
+                                            },
+                                            modifier = Modifier
+                                                .height(38.dp)
+                                                .testTag("apply_appearance_all_button"),
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Reset Control", fontSize = 12.sp, color = colors.error) },
+                                            onClick = {
+                                                showApplyMenu = false
                                                 onItemsChange(
                                                     safeItems.map { item ->
                                                         if (item.id == selectedItem.id) {
@@ -3160,244 +3128,380 @@ fun FreeformRemoteCanvas(
                                                                     opacity = 1.0f,
                                                                 ),
                                                             )
-                                                        } else {
-                                                            item
-                                                        }
+                                                        } else item
                                                     },
                                                 )
                                             },
-                                            modifier = Modifier.testTag("reset_item_style_button"),
-                                        )
-                                    }
-
-                                    // Orientation & Rotation row
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RemoteButtonOrientation.entries.forEach { orient ->
-                                            CompactOptionChip(
-                                                label = orient.label,
-                                                selected = selectedItem.orientation == orient,
-                                                accent = themeAccent,
-                                                onClick = {
-                                                    onItemsChange(
-                                                        RemoteGridEngine.setItemOrientation(
-                                                            items = safeItems,
-                                                            itemId = selectedItem.id,
-                                                            targetOrientation = orient,
-                                                        ),
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("orient_${orient.name.lowercase()}"),
-                                            )
-                                        }
-                                        listOf(0, 90, 180, 270).forEach { deg ->
-                                            CompactOptionChip(
-                                                label = "${deg}°",
-                                                selected = selectedItem.rotationDeg == deg,
-                                                accent = themeAccent,
-                                                onClick = {
-                                                    onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(rotationDeg = deg) else it })
-                                                },
-                                                modifier = Modifier.testTag("rot_$deg"),
-                                            )
-                                        }
-                                    }
-
-                                    // Contextual Volume Control Style picker (5 interactive styles)
-                                    if (RemoteGridEngine.isVolumeOrChannelControl(selectedItem)) {
-                                        Row(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            VolumeControlStyle.entries.forEach { vStyle ->
-                                                CompactOptionChip(
-                                                    label = vStyle.displayName,
-                                                    selected = selectedItem.volumeStyle == vStyle,
-                                                    accent = themeAccent,
-                                                    onClick = {
-                                                        val updated = safeItems.map { item ->
-                                                            if (item.id != selectedItem.id) item
-                                                            else if (vStyle == VolumeControlStyle.GEAR_DIAL) {
-                                                                val side = minOf(item.freeWidthDp ?: 112f, item.freeHeightDp ?: 112f).coerceAtLeast(88f)
-                                                                item.copy(
-                                                                    volumeStyle = vStyle,
-                                                                    shape = RemoteCanvasShape.CIRCLE,
-                                                                    freeWidthDp = if (item.freeWidthDp != null) side else null,
-                                                                    freeHeightDp = if (item.freeHeightDp != null) side else null,
-                                                                )
-                                                            } else {
-                                                                item.copy(volumeStyle = vStyle)
-                                                            }
-                                                        }
-                                                        onItemsChange(updated)
-                                                    },
-                                                    modifier = Modifier.testTag("volume_style_chip_${vStyle.name.lowercase()}"),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // Contextual Virtual Joystick Mode toggle (D-Pad | Mouse)
-                                    if (RemoteGridEngine.isJoystick(selectedItem)) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            JoystickMode.entries.forEach { jMode ->
-                                                CompactOptionChip(
-                                                    label = jMode.displayName,
-                                                    selected = selectedItem.joystickMode == jMode,
-                                                    accent = themeAccent,
-                                                    onClick = {
-                                                        onItemsChange(
-                                                            safeItems.map {
-                                                                if (it.id == selectedItem.id) it.copy(joystickMode = jMode) else it
-                                                            },
-                                                        )
-                                                    },
-                                                    modifier = Modifier.testTag("joystick_mode_chip_${jMode.name.lowercase()}"),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // 10 Visual Surface Appearances + "Apply to All" chip
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RemoteCanvasAppearance.entries.forEach { look ->
-                                            SurfaceStyleSwatchChip(
-                                                appearance = look,
-                                                selected = selectedItem.appearance == look,
-                                                accent = themeAccent,
-                                                customization = customization,
-                                                uiStyle = uiStyle,
-                                                onClick = {
-                                                    onItemsChange(
-                                                        safeItems.map {
-                                                            if (it.id == selectedItem.id) it.copy(appearance = look) else it
-                                                        },
-                                                    )
-                                                },
-                                            )
-                                        }
-                                        CompactOptionChip(
-                                            label = "Apply to All",
-                                            selected = false,
-                                            accent = themeAccent,
-                                            onClick = {
-                                                onItemsChange(safeItems.map { it.copy(appearance = selectedItem.appearance) })
-                                            },
-                                            modifier = Modifier.testTag("apply_appearance_all_button"),
+                                                .height(38.dp)
+                                                .testTag("reset_item_style_button"),
                                         )
-                                    }
-
-                                    // Label mode row
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        RemoteCanvasLabelMode.entries.forEach { lm ->
-                                            CompactOptionChip(
-                                                label = lm.label,
-                                                selected = selectedItem.labelMode == lm,
-                                                accent = themeAccent,
-                                                onClick = { onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(labelMode = lm) else it }) },
-                                            )
-                                        }
-                                    }
-
-                                    // Swatches row
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RemoteGridEngine.COLOR_SWATCHES.forEach { (name, hex) ->
-                                            val isAuto = hex.isEmpty()
-                                            val active = if (isAuto) selectedItem.accentColorHex.isNullOrBlank() else selectedItem.accentColorHex.equals(hex, true)
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isAuto) colors.buttonElevated else parseAccentColor(hex))
-                                                    .border(if (active) 2.dp else 1.dp, if (active) themeAccent else colors.buttonBorder, CircleShape)
-                                                    .clickable {
-                                                        onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(accentColorHex = if (isAuto) null else hex) else it })
-                                                    }
-                                                    .testTag("style_swatch_${name.lowercase()}"),
-                                            ) {
-                                                if (isAuto) Text("A", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
-                                            }
-                                        }
                                     }
                                 }
                             }
 
-                            EditBottomTab.LOOK -> {
-                                val lookScrollState = rememberScrollState()
-                                LaunchedEffect(focusedBarTarget, requestedBarEditNonce) {
-                                    if (focusedBarTarget != null) {
-                                        lookScrollState.scrollTo(0)
+                            // Contextual dropdown/toggle for D-Pad, VOL/CH, or Joystick
+                            val isSelectedDpad = selectedItem.action == RemoteGridEngine.NAV_DPAD
+                            val isSelectedVolume = RemoteGridEngine.isVolumeOrChannelControl(selectedItem)
+                            val isSelectedJoystick = RemoteGridEngine.isJoystick(selectedItem)
+                            if (isSelectedDpad || isSelectedVolume || isSelectedJoystick) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (isSelectedDpad) {
+                                        InspectorDropdownField(
+                                            label = "D-Pad",
+                                            valueText = dPadStyle.displayName,
+                                            options = DPadStyle.entries,
+                                            optionLabel = { it.displayName },
+                                            selectedOption = dPadStyle,
+                                            accent = themeAccent,
+                                            onSelect = onSelectDPadStyle,
+                                            dropdownTagPrefix = "dpad_style_chip",
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("style_dpad_dropdown"),
+                                        )
+                                    }
+                                    if (isSelectedVolume) {
+                                        InspectorDropdownField(
+                                            label = "Volume",
+                                            valueText = selectedItem.volumeStyle.displayName,
+                                            options = VolumeControlStyle.entries,
+                                            optionLabel = { it.displayName },
+                                            selectedOption = selectedItem.volumeStyle,
+                                            accent = themeAccent,
+                                            onSelect = { vStyle ->
+                                                val updated = safeItems.map { item ->
+                                                    if (item.id != selectedItem.id) item
+                                                    else if (vStyle == VolumeControlStyle.GEAR_DIAL) {
+                                                        val side = minOf(item.freeWidthDp ?: 112f, item.freeHeightDp ?: 112f).coerceAtLeast(88f)
+                                                        item.copy(
+                                                            volumeStyle = vStyle,
+                                                            shape = RemoteCanvasShape.CIRCLE,
+                                                            freeWidthDp = if (item.freeWidthDp != null) side else null,
+                                                            freeHeightDp = if (item.freeHeightDp != null) side else null,
+                                                        )
+                                                    } else item.copy(volumeStyle = vStyle)
+                                                }
+                                                onItemsChange(updated)
+                                            },
+                                            dropdownTagPrefix = "volume_style_chip",
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("style_volume_dropdown"),
+                                        )
+                                    }
+                                    if (isSelectedJoystick) {
+                                        InspectorSegmentedToggle(
+                                            options = JoystickMode.entries,
+                                            selectedOption = selectedItem.joystickMode,
+                                            optionLabel = { it.displayName },
+                                            accent = themeAccent,
+                                            onSelect = { jMode ->
+                                                onItemsChange(
+                                                    safeItems.map {
+                                                        if (it.id == selectedItem.id) it.copy(joystickMode = jMode) else it
+                                                    },
+                                                )
+                                            },
+                                            optionTag = { "joystick_mode_chip_${it.name.lowercase()}" },
+                                            modifier = Modifier.weight(1f),
+                                        )
                                     }
                                 }
-                                Column(
+                            }
+
+                            // Single-row compact accent color swatch strip (26.dp circles)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RemoteGridEngine.COLOR_SWATCHES.forEach { (name, hex) ->
+                                    val isAuto = hex.isEmpty()
+                                    val active = if (isAuto) selectedItem.accentColorHex.isNullOrBlank()
+                                    else selectedItem.accentColorHex.equals(hex, true)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isAuto) colors.buttonElevated else parseAccentColor(hex))
+                                            .border(if (active) 2.dp else 1.dp, if (active) themeAccent else colors.buttonBorder, CircleShape)
+                                            .clickable {
+                                                onItemsChange(safeItems.map { if (it.id == selectedItem.id) it.copy(accentColorHex = if (isAuto) null else hex) else it })
+                                            }
+                                            .testTag("style_swatch_${name.lowercase()}"),
+                                    ) {
+                                        if (isAuto) Text("A", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = colors.textPrimary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    EditBottomTab.LOOK -> {
+                        // Row 1: Remote Model dropdown + grouped Theme dropdown
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            InspectorDropdownField(
+                                label = "Model",
+                                valueText = selectedModel.displayName,
+                                options = RemoteScreenModel.entries,
+                                optionLabel = { it.displayName },
+                                selectedOption = selectedModel,
+                                accent = themeAccent,
+                                onSelect = onSelectModel,
+                                dropdownTagPrefix = "model_chip",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("look_model_dropdown"),
+                            )
+                            InspectorGroupedDropdownField(
+                                label = "Theme",
+                                valueText = surfaceTheme.shortName,
+                                groups = themeDropdownGroups,
+                                optionLabel = { it.displayName },
+                                selectedOption = surfaceTheme,
+                                accent = themeAccent,
+                                onSelect = onSelectTheme,
+                                dropdownTagPrefix = "theme_chip",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("look_theme_dropdown"),
+                            )
+                        }
+
+                        // Row 2: Compact Status & Mode Bars trigger + Themes/Photo shortcut
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            InspectorChip(
+                                label = "Status & Mode Bars",
+                                selected = showInlineBarEditor,
+                                accent = themeAccent,
+                                onClick = { showInlineBarEditor = !showInlineBarEditor },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("look_bars_toggle"),
+                            )
+                            if (onOpenThemes != null) {
+                                InspectorChip(
+                                    label = "Themes & Photo",
+                                    selected = false,
+                                    accent = themeAccent,
+                                    onClick = onOpenThemes,
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(lookScrollState),
+                                        .weight(0.86f)
+                                        .testTag("look_open_themes"),
+                                )
+                            }
+                        }
+
+                        if (showInlineBarEditor) {
+                            val editingTransport = editingBarKind == "TRANSPORT"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                InspectorSegmentedToggle(
+                                    options = listOf("TRANSPORT", "MODE"),
+                                    selectedOption = editingBarKind,
+                                    optionLabel = { if (it == "TRANSPORT") "BT/Wi-Fi" else "Mode Bar" },
+                                    accent = themeAccent,
+                                    onSelect = { editingBarKind = it },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val isSplit = if (editingTransport) transportBarConfig.isSplit else modeTabBarConfig.isSplit
+                                InspectorSegmentedToggle(
+                                    options = listOf(false, true),
+                                    selectedOption = isSplit,
+                                    optionLabel = { if (it) "Split" else "Grouped" },
+                                    accent = themeAccent,
+                                    onSelect = { split ->
+                                        if (editingTransport) applyTransportSplit(split) else applyModeSplit(split)
+                                    },
+                                    modifier = Modifier.weight(0.92f),
+                                )
+                            }
+
+                            if (editingTransport) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
                                 ) {
-                                    RemoteModelsAndThemesPicker(
-                                        selectedModel = selectedModel,
-                                        selectedTheme = surfaceTheme,
-                                        selectedDPadStyle = dPadStyle,
-                                        onSelectModel = onSelectModel,
-                                        onSelectTheme = onSelectTheme,
-                                        onSelectDPadStyle = onSelectDPadStyle,
-                                        customBackground = customBackground,
-                                        onCustomBackgroundChange = onCustomBackgroundChange,
-                                        onClearCustomBackground = onClearCustomBackground,
-                                        transportBarConfig = transportBarConfig,
-                                        modeTabBarConfig = modeTabBarConfig,
-                                        showMediaTab = showMediaTab,
-                                        showNumpadTab = showNumpadTab,
-                                        onTransportBarConfigChange = onTransportBarConfigChange,
-                                        onModeTabBarConfigChange = onModeTabBarConfigChange,
-                                        onToggleMediaTab = onToggleMediaTab,
-                                        onToggleNumpadTab = onToggleNumpadTab,
-                                        onResetBars = resetAllBarsAndSplitItems,
-                                        onSplitTransportChange = applyTransportSplit,
-                                        onSplitModeChange = applyModeSplit,
-                                        focusedBarTarget = focusedBarTarget,
-                                        maxCanvasRows = totalRows,
-                                        showThemesAndBackground = false,
-                                        onOpenThemes = onOpenThemes,
+                                    InspectorDropdownField(
+                                        label = "Display",
+                                        valueText = transportBarConfig.displayStyle.label,
+                                        options = ModeTabDisplayStyle.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = transportBarConfig.displayStyle,
+                                        accent = themeAccent,
+                                        onSelect = { onTransportBarConfigChange(transportBarConfig.copy(displayStyle = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InspectorDropdownField(
+                                        label = "Size",
+                                        valueText = transportBarConfig.size.label,
+                                        options = TransportBarSize.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = transportBarConfig.size,
+                                        accent = themeAccent,
+                                        onSelect = { onTransportBarConfigChange(transportBarConfig.copy(size = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                ) {
+                                    InspectorDropdownField(
+                                        label = "Shape",
+                                        valueText = transportBarConfig.shape.label,
+                                        options = BarShapeOption.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = transportBarConfig.shape,
+                                        accent = themeAccent,
+                                        onSelect = { onTransportBarConfigChange(transportBarConfig.copy(shape = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InspectorDropdownField(
+                                        label = "Place",
+                                        valueText = transportBarConfig.placement.label,
+                                        options = BarPlacement.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = transportBarConfig.placement,
+                                        accent = themeAccent,
+                                        onSelect = { onTransportBarConfigChange(transportBarConfig.copy(placement = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    InspectorChip(
+                                        label = if (transportBarConfig.visible) "Shown" else "Hidden",
+                                        selected = transportBarConfig.visible,
+                                        accent = themeAccent,
+                                        onClick = { onTransportBarConfigChange(transportBarConfig.copy(visible = !transportBarConfig.visible)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InspectorChip(
+                                        label = "Latency",
+                                        selected = transportBarConfig.showLatencyBadge,
+                                        accent = themeAccent,
+                                        onClick = { onTransportBarConfigChange(transportBarConfig.copy(showLatencyBadge = !transportBarConfig.showLatencyBadge)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.RestartAlt,
+                                        contentDescription = "Reset bars",
+                                        tint = colors.textSecondary,
+                                        onClick = resetAllBarsAndSplitItems,
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                ) {
+                                    InspectorDropdownField(
+                                        label = "Display",
+                                        valueText = modeTabBarConfig.displayStyle.label,
+                                        options = ModeTabDisplayStyle.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = modeTabBarConfig.displayStyle,
+                                        accent = themeAccent,
+                                        onSelect = { onModeTabBarConfigChange(modeTabBarConfig.copy(displayStyle = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InspectorDropdownField(
+                                        label = "Size",
+                                        valueText = modeTabBarConfig.size.label,
+                                        options = ModeBarSize.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = modeTabBarConfig.size,
+                                        accent = themeAccent,
+                                        onSelect = { onModeTabBarConfigChange(modeTabBarConfig.copy(size = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                ) {
+                                    InspectorDropdownField(
+                                        label = "Shape",
+                                        valueText = modeTabBarConfig.shape.label,
+                                        options = BarShapeOption.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = modeTabBarConfig.shape,
+                                        accent = themeAccent,
+                                        onSelect = { onModeTabBarConfigChange(modeTabBarConfig.copy(shape = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InspectorDropdownField(
+                                        label = "Place",
+                                        valueText = modeTabBarConfig.placement.label,
+                                        options = BarPlacement.entries,
+                                        optionLabel = { it.label },
+                                        selectedOption = modeTabBarConfig.placement,
+                                        accent = themeAccent,
+                                        onSelect = { onModeTabBarConfigChange(modeTabBarConfig.copy(placement = it)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(INSPECTOR_GAP),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    InspectorChip(
+                                        label = if (modeTabBarConfig.visible) "Shown" else "Hidden",
+                                        selected = modeTabBarConfig.visible,
+                                        accent = themeAccent,
+                                        onClick = { onModeTabBarConfigChange(modeTabBarConfig.copy(visible = !modeTabBarConfig.visible)) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    InspectorChip(
+                                        label = "Media",
+                                        selected = showMediaTab,
+                                        accent = themeAccent,
+                                        onClick = { onToggleMediaTab(!showMediaTab) },
+                                        modifier = Modifier.weight(0.75f),
+                                    )
+                                    InspectorChip(
+                                        label = "123",
+                                        selected = showNumpadTab,
+                                        accent = themeAccent,
+                                        onClick = { onToggleNumpadTab(!showNumpadTab) },
+                                        modifier = Modifier.weight(0.65f),
+                                    )
+                                    InspectorIconAction(
+                                        icon = Icons.Rounded.RestartAlt,
+                                        contentDescription = "Reset bars",
+                                        tint = colors.textSecondary,
+                                        onClick = resetAllBarsAndSplitItems,
                                     )
                                 }
                             }
-
                         }
                     }
+                }
+            }
         }
     }
 
@@ -3407,7 +3511,7 @@ fun FreeformRemoteCanvas(
             canvasPane(Modifier.fillMaxSize())
         } else {
             val totalAxisPx = with(density) { (if (isVerticalSplit) maxHeight else maxWidth).toPx() }
-            val dividerReservePx = with(density) { (if (isVerticalSplit) 48.dp else 56.dp).toPx() }
+            val dividerReservePx = with(density) { (if (isVerticalSplit) 44.dp else 56.dp).toPx() }
             val usableAxisPx = (totalAxisPx - dividerReservePx).coerceAtLeast(1f)
             val latestInspectorOnStart by rememberUpdatedState(effectiveInspectorStart)
             val latestUsablePx by rememberUpdatedState(usableAxisPx)
@@ -3460,43 +3564,43 @@ fun FreeformRemoteCanvas(
             }
 
             if (isVerticalSplit) {
+                val maxInspectorHeightDp = (
+                    (maxHeight - 44.dp).coerceAtLeast(160.dp) *
+                        effectiveSplitFraction.coerceIn(0.25f, 0.70f)
+                    ).coerceAtLeast(120.dp)
+                val verticalInspectorModifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = 0.88f,
+                            stiffness = 480f,
+                        ),
+                    )
+                    .wrapContentHeight(align = Alignment.Top)
+                    .heightIn(max = maxInspectorHeightDp)
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (effectiveInspectorStart) {
                         if (!isInspectorCollapsed) {
-                            inspectorPane(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .weight(effectiveSplitFraction.coerceIn(0.25f, 0.70f)),
-                            )
+                            inspectorPane(verticalInspectorModifier)
                         }
                         renderDivider()
                         canvasPane(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(
-                                    if (isInspectorCollapsed) 1f
-                                    else (1f - effectiveSplitFraction).coerceIn(0.30f, 0.75f),
-                                ),
+                                .weight(1f),
                         )
                     } else {
                         canvasPane(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(
-                                    if (isInspectorCollapsed) 1f
-                                    else (1f - effectiveSplitFraction).coerceIn(0.30f, 0.75f),
-                                ),
+                                .weight(1f),
                         )
                         renderDivider()
                         if (!isInspectorCollapsed) {
-                            inspectorPane(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .weight(effectiveSplitFraction.coerceIn(0.25f, 0.70f)),
-                            )
+                            inspectorPane(verticalInspectorModifier)
                         }
                     }
                 }
@@ -3777,22 +3881,31 @@ private fun CompactOptionChip(
     accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = JaasTheme.colors
+    val alpha = if (enabled) 1f else 0.42f
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .height(48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent.copy(alpha = 0.22f) else colors.buttonSurface)
-            .border(1.dp, if (selected) accent else colors.buttonBorder, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .background(
+                if (selected) accent.copy(alpha = 0.22f * alpha)
+                else colors.buttonSurface.copy(alpha = alpha),
+            )
+            .border(
+                1.dp,
+                if (selected) accent.copy(alpha = alpha) else colors.buttonBorder.copy(alpha = alpha),
+                RoundedCornerShape(12.dp),
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) accent else colors.textPrimary,
+            color = if (selected) accent.copy(alpha = alpha) else colors.textPrimary.copy(alpha = alpha),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -4196,12 +4309,16 @@ private fun GridControlTile(
                 val iconSpacing = if (isNarrow) 4.dp else 6.dp
 
                 if (stackVertical) {
+                    val rotateLabel = item.orientation == RemoteButtonOrientation.VERTICAL
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = horizPad, vertical = 2.dp),
+                            .padding(
+                                horizontal = if (rotateLabel) 4.dp else horizPad,
+                                vertical = if (rotateLabel) 8.dp else 2.dp,
+                            ),
                     ) {
                         if (isSplitTransportTile && splitDotTargetColor != null) {
                             Box(
@@ -4236,17 +4353,27 @@ private fun GridControlTile(
                             }
                         }
                         if (effectiveLabelMode == RemoteCanvasLabelMode.ICON_AND_TEXT && !isSplitStatusTile) {
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(if (rotateLabel) 8.dp else 2.dp))
                         }
                         if (effectiveLabelMode != RemoteCanvasLabelMode.ICON_ONLY || isSplitStatusTile) {
-                            Text(
-                                text = dynamicLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
-                                fontWeight = if (isSplitActive) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSplitStatusTile) dotColor else textColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (rotateLabel) {
+                                RotatedVerticalLabel(
+                                    text = dynamicLabel,
+                                    fontSize = fittedFontSp,
+                                    fontWeight = if (isSplitActive) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSplitStatusTile) dotColor else textColor,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            } else {
+                                Text(
+                                    text = dynamicLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = fittedFontSp),
+                                    fontWeight = if (isSplitActive) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSplitStatusTile) dotColor else textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 } else {

@@ -28,7 +28,7 @@ class EditInspectorWorkspaceTest {
     @Test
     fun `split fraction defaults and clamping enforce 0_25 to 0_70 range`() {
         val defaults = AppSettings()
-        assertEquals(0.40f, defaults.editInspectorSplitFraction, 0.0001f)
+        assertEquals(0.36f, defaults.editInspectorSplitFraction, 0.0001f)
         assertEquals(DEFAULT_EDIT_INSPECTOR_SPLIT, defaults.editInspectorSplitFraction, 0.0001f)
         assertFalse(defaults.editInspectorOnStart)
         assertNull(defaults.editInspectorVerticalMode)
