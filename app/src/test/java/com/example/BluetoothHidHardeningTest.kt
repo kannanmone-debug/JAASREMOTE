@@ -55,98 +55,33 @@ class BluetoothHidHardeningTest {
     }
 
     @Test
-    fun `runRegisterWithUnregisterRetry calls unregister once before retrying registerApp failure`() {
-        var registerAttempts = 0
-        var unregisterAttempts = 0
-        val events = mutableListOf<String>()
-
-        val outcome = BluetoothHidDiagnostics.runRegisterWithUnregisterRetry(
-            register = {
-                registerAttempts++
-                events.add("register_$registerAttempts")
-                registerAttempts == 2
-            },
-            unregister = {
-                unregisterAttempts++
-                events.add("unregister_$unregisterAttempts")
-                true
-            },
-        )
-
-        assertTrue(outcome.succeeded)
-        assertTrue(outcome.retriedAfterUnregister)
-        assertEquals(2, registerAttempts)
-        assertEquals(1, unregisterAttempts)
-        assertEquals(listOf("register_1", "unregister_1", "register_2"), events)
+    fun `AndroidBluetoothHidBackend dispatches callbacks on main executor`() {
+        val backend = AndroidBluetoothHidBackend(appContext)
+        assertEquals(ContextCompat.getMainExecutor(appContext), backend.resolvedCallbackExecutor)
     }
 
     @Test
-    fun `runRegisterWithUnregisterRetry preserves failure error when both attempts fail`() {
-        val boom = IllegalStateException("binder busy")
-        var unregisterAttempts = 0
-        var registerAttempts = 0
-
-        val outcome = BluetoothHidDiagnostics.runRegisterWithUnregisterRetry(
-            register = {
-                registerAttempts++
-                if (registerAttempts == 1) false else throw boom
-            },
-            unregister = {
-                unregisterAttempts++
-                true
-            },
-        )
-
-        assertFalse(outcome.succeeded)
-        assertTrue(outcome.retriedAfterUnregister)
-        assertEquals(2, registerAttempts)
-        assertEquals(1, unregisterAttempts)
-        assertSame(boom, outcome.error)
-    }
-
-    @Test
-    fun `getProfileProxy retry closes stale proxy before each gentle backoff attempt and succeeds on 3rd try`() = runBlocking {
-        assertEquals(listOf(600L, 1_200L), BluetoothHidManager.PROXY_RETRY_DELAYS_MS)
-
+    fun `openProxyAndRegister is called once with no premature unregister or proxy teardown`() = runBlocking {
         val backend = ScriptedBluetoothHidBackend().apply {
-            outcomes.addAll(
-                listOf(
-                    AttemptOutcome(false, BluetoothHidFailureReason.PROXY_REFUSED, BluetoothHidDiagnostics.MSG_PROXY_REFUSED, BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED),
-                    AttemptOutcome(false, BluetoothHidFailureReason.PROXY_REFUSED, BluetoothHidDiagnostics.MSG_PROXY_REFUSED, BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED),
-                    AttemptOutcome(true),
-                ),
-            )
+            outcomes.add(AttemptOutcome(true))
         }
-        val manager = BluetoothHidManager(backend, prefs, logger).apply {
-            proxyRetryDelaysMs = listOf(10L, 20L)
-        }
+        val manager = BluetoothHidManager(backend, prefs, logger)
 
         val res = manager.registerHidDevice()
         assertTrue(res.isSuccess)
-        assertEquals(3, backend.openAttempts)
-        assertEquals(2, backend.closeProxyCalls)
-        assertTrue(logger.warnings.any { it.contains("manufacturer=") && it.contains("sdk=") })
+        assertEquals(1, backend.openAttempts)
+        assertEquals(0, backend.unregisterCalls)
+        assertEquals(0, backend.closeProxyCalls)
+        assertEquals(BluetoothHidStatus.REGISTERING, manager.state.value.status)
         manager.release()
     }
 
     @Test
-    fun `async registerApp failure closes stale proxy, retries with backoff, and reports exact errorDetail`() = runBlocking {
+    fun `async registerApp failure stops in one shot without closeProxy churning and preserves exact errorDetail`() = runBlocking {
         val backend = ScriptedBluetoothHidBackend().apply {
-            outcomes.addAll(
-                listOf(
-                    AttemptOutcome(true),
-                    AttemptOutcome(
-                        false,
-                        BluetoothHidFailureReason.REGISTER_APP_FAILED,
-                        BluetoothHidDiagnostics.MSG_REGISTER_FAILED,
-                        BluetoothHidDiagnostics.DETAIL_REGISTER_FAILED,
-                    ),
-                ),
-            )
+            outcomes.add(AttemptOutcome(true))
         }
-        val manager = BluetoothHidManager(backend, prefs, logger).apply {
-            proxyRetryDelaysMs = listOf(15L)
-        }
+        val manager = BluetoothHidManager(backend, prefs, logger)
 
         assertTrue(manager.registerHidDevice().isSuccess)
         backend.callbacks?.onProxyConnected(true)
@@ -156,18 +91,12 @@ class BluetoothHidHardeningTest {
             errorDetail = BluetoothHidDiagnostics.DETAIL_REGISTER_FAILED,
         )
 
-        val deadline = System.currentTimeMillis() + 1_000L
-        while (manager.state.value.status != BluetoothHidStatus.UNAVAILABLE_OEM &&
-            System.currentTimeMillis() < deadline
-        ) {
-            delay(15L)
-        }
-
         assertEquals(BluetoothHidStatus.UNAVAILABLE_OEM, manager.state.value.status)
         assertEquals(BluetoothHidDiagnostics.MSG_REGISTER_FAILED, manager.state.value.statusMessage)
         assertEquals(BluetoothHidDiagnostics.DETAIL_REGISTER_FAILED, manager.state.value.errorDetail)
-        assertTrue("Expected stale proxy cleanup before retry", backend.closeProxyCalls >= 2)
-        assertEquals(2, backend.openAttempts)
+        assertEquals(1, backend.openAttempts)
+        assertEquals(0, backend.unregisterCalls)
+        assertEquals(0, backend.closeProxyCalls)
 
         // refreshCapability() and onAppStatusChanged(false) must NOT wipe exact reason or flip to HID ready
         val refreshed = manager.refreshCapability(resetOemCache = false)
@@ -194,12 +123,11 @@ class BluetoothHidHardeningTest {
                 ),
             )
         }
-        val permManager = BluetoothHidManager(permBackend, prefs, logger).apply {
-            proxyRetryDelaysMs = listOf(10L, 20L)
-        }
+        val permManager = BluetoothHidManager(permBackend, prefs, logger)
         val permRes = permManager.registerHidDevice()
         assertTrue(permRes.isFailure)
         assertEquals(1, permBackend.openAttempts)
+        assertEquals(0, permBackend.closeProxyCalls)
         assertEquals(BluetoothHidStatus.PERMISSION_REQUIRED, permManager.state.value.status)
         assertEquals(BluetoothHidDiagnostics.DETAIL_PERMISSION_CONNECT, permManager.state.value.errorDetail)
         permManager.release()
@@ -214,19 +142,18 @@ class BluetoothHidHardeningTest {
                 ),
             )
         }
-        val btOffManager = BluetoothHidManager(btOffBackend, prefs, logger).apply {
-            proxyRetryDelaysMs = listOf(10L, 20L)
-        }
+        val btOffManager = BluetoothHidManager(btOffBackend, prefs, logger)
         val btOffRes = btOffManager.registerHidDevice()
         assertTrue(btOffRes.isFailure)
         assertEquals(1, btOffBackend.openAttempts)
+        assertEquals(0, btOffBackend.closeProxyCalls)
         assertEquals(BluetoothHidStatus.BLUETOOTH_DISABLED, btOffManager.state.value.status)
         assertEquals(BluetoothHidDiagnostics.DETAIL_BT_DISABLED, btOffManager.state.value.errorDetail)
         btOffManager.release()
     }
 
     @Test
-    fun `distinct failure detail is reported when getProfileProxy stays refused after retries`() = runBlocking {
+    fun `PROXY_REFUSED fails cleanly in one shot with passive detail and no proxy teardown`() = runBlocking {
         val backend = ScriptedBluetoothHidBackend().apply {
             defaultOutcome = AttemptOutcome(
                 false,
@@ -235,13 +162,12 @@ class BluetoothHidHardeningTest {
                 BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED,
             )
         }
-        val manager = BluetoothHidManager(backend, prefs, logger).apply {
-            proxyRetryDelaysMs = listOf(5L, 10L)
-        }
+        val manager = BluetoothHidManager(backend, prefs, logger)
         val res = manager.registerHidDevice()
         assertTrue(res.isFailure)
-        assertEquals(3, backend.openAttempts)
-        assertEquals(3, backend.closeProxyCalls)
+        assertEquals(1, backend.openAttempts)
+        assertEquals(0, backend.unregisterCalls)
+        assertEquals(0, backend.closeProxyCalls)
         assertEquals(BluetoothHidStatus.UNAVAILABLE_OEM, manager.state.value.status)
         assertEquals(BluetoothHidDiagnostics.MSG_PROXY_REFUSED, manager.state.value.statusMessage)
         assertEquals(BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED, manager.state.value.errorDetail)
@@ -250,18 +176,12 @@ class BluetoothHidHardeningTest {
     }
 
     @Test
-    fun `AndroidBluetoothHidBackend dispatches callbacks on main executor`() {
-        val backend = AndroidBluetoothHidBackend(appContext)
-        assertEquals(ContextCompat.getMainExecutor(appContext), backend.resolvedCallbackExecutor)
-    }
-
-    @Test
     fun `REGISTER_TIMEOUT_MS is 15 seconds`() {
         assertEquals(15_000L, BluetoothHidManager.REGISTER_TIMEOUT_MS)
     }
 
     @Test
-    fun `timeout at step 1 closes proxy, preserves exact errorDetail, and survives refreshCapability`() = runBlocking {
+    fun `timeout at step 1 preserves exact errorDetail, survives refreshCapability, and does not close proxy aggressively`() = runBlocking {
         val backend = ScriptedBluetoothHidBackend()
         val manager = BluetoothHidManager(backend, prefs, logger).apply {
             registerTimeoutMs = 40L
@@ -282,7 +202,7 @@ class BluetoothHidHardeningTest {
             "Expected timeout errorDetail to contain Step 1, got: ${timedOut.errorDetail}",
             timedOut.errorDetail?.contains(BluetoothHidDiagnostics.STEP_1_WAITING_PROXY) == true,
         )
-        assertTrue("Expected closeProxy() on timeout", backend.closeProxyCalls >= 1)
+        assertEquals("Timeout must remain passive without closing proxy", 0, backend.closeProxyCalls)
 
         val refreshed = manager.refreshCapability(resetOemCache = false)
         assertEquals(BluetoothHidStatus.IDLE, refreshed.status)
@@ -292,7 +212,7 @@ class BluetoothHidHardeningTest {
     }
 
     @Test
-    fun `timeout after step 3 reports step 3 stalled stage`() = runBlocking {
+    fun `timeout after step 3 reports step 3 stalled stage passively`() = runBlocking {
         val backend = ScriptedBluetoothHidBackend()
         val manager = BluetoothHidManager(backend, prefs, logger).apply {
             registerTimeoutMs = 80L
@@ -315,7 +235,7 @@ class BluetoothHidHardeningTest {
             "Expected timeout errorDetail to contain Step 3, got: ${timedOut.errorDetail}",
             timedOut.errorDetail?.contains(BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE) == true,
         )
-        assertTrue("Expected closeProxy() on timeout", backend.closeProxyCalls >= 1)
+        assertEquals("Timeout must remain passive without closing proxy", 0, backend.closeProxyCalls)
         manager.release()
     }
 
@@ -384,6 +304,7 @@ class BluetoothHidHardeningTest {
         override val apiLevel: Int = 35
         var callbacks: BluetoothHidCallbacks? = null
         var openAttempts = 0
+        var unregisterCalls = 0
         var closeProxyCalls = 0
         val outcomes = ArrayDeque<AttemptOutcome>()
         var defaultOutcome = AttemptOutcome(true)
@@ -404,7 +325,10 @@ class BluetoothHidHardeningTest {
             lastDetail = outcome.detail
             return outcome.success
         }
-        override fun unregisterApp(): Boolean = true
+        override fun unregisterApp(): Boolean {
+            unregisterCalls++
+            return true
+        }
         override fun closeProxy() {
             closeProxyCalls++
         }

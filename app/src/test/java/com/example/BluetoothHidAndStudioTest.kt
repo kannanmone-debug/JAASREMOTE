@@ -486,19 +486,26 @@ class BluetoothHidAndStudioTest {
     }
 
     @Test
-    fun `transient openProxyAndRegister false followed by true succeeds without poisoning UNAVAILABLE_OEM`() = runBlocking {
+    fun `single-shot openProxyAndRegister failure sets UNAVAILABLE_OEM and refresh allows clean manual retry`() = runBlocking {
         val flakyBackend = FakeBluetoothHidBackend(bondedList = listOf(miBoxHost))
         flakyBackend.proxyResultsQueue.addAll(listOf(false, true))
-        val flakyManager = BluetoothHidManager(flakyBackend, prefs, AndroidRemoteLogger()).apply {
-            proxyRetryDelayMs = 20L
-        }
+        val flakyManager = BluetoothHidManager(flakyBackend, prefs, AndroidRemoteLogger())
 
-        val res = flakyManager.registerHidDevice()
-        assertTrue("Expected retry after single transient refusal to succeed", res.isSuccess)
+        // First call is single-shot (no aggressive retry/unregister churning)
+        val firstRes = flakyManager.registerHidDevice()
+        assertTrue("Expected single-shot refusal to fail cleanly", firstRes.isFailure)
+        assertEquals(1, flakyBackend.openProxyAttempts)
+        assertEquals(0, flakyBackend.closeProxyCalls)
+        assertEquals(BluetoothHidStatus.UNAVAILABLE_OEM, flakyManager.state.value.status)
+
+        // Manual refresh clears UNAVAILABLE_OEM so a fresh retry succeeds cleanly
+        val refreshed = flakyManager.refreshCapability(resetOemCache = true)
+        assertTrue(refreshed.status != BluetoothHidStatus.UNAVAILABLE_OEM)
+        assertNull(refreshed.oemHidSupported)
+
+        val retryRes = flakyManager.registerHidDevice()
+        assertTrue("Expected fresh manual retry to succeed", retryRes.isSuccess)
         assertEquals(2, flakyBackend.openProxyAttempts)
-        assertTrue(flakyManager.state.value.status != BluetoothHidStatus.UNAVAILABLE_OEM)
-        assertTrue(flakyManager.state.value.oemHidSupported != false)
-        assertTrue(prefs.settingsFlow.first().btHidAvailable != false)
 
         // Complete registration and confirm state reaches REGISTERED_DISCONNECTED
         flakyBackend.callbacks?.onProxyConnected(true)
@@ -509,9 +516,9 @@ class BluetoothHidAndStudioTest {
         // Refresh clears a transient in-memory UNAVAILABLE_OEM state
         flakyBackend.callbacks?.onProxyConnected(false)
         assertEquals(BluetoothHidStatus.UNAVAILABLE_OEM, flakyManager.state.value.status)
-        val refreshed = flakyManager.refreshCapability(resetOemCache = true)
-        assertTrue(refreshed.status != BluetoothHidStatus.UNAVAILABLE_OEM)
-        assertNull(refreshed.oemHidSupported)
+        val refreshedAgain = flakyManager.refreshCapability(resetOemCache = true)
+        assertTrue(refreshedAgain.status != BluetoothHidStatus.UNAVAILABLE_OEM)
+        assertNull(refreshedAgain.oemHidSupported)
         flakyManager.release()
     }
 
@@ -523,7 +530,7 @@ class BluetoothHidAndStudioTest {
             connectTimeoutMs = 80L
         }
 
-        // 1. REGISTERING watchdog closes stale proxy and returns to IDLE
+        // 1. REGISTERING watchdog exits passively to IDLE without closing proxy aggressively
         assertTrue(watchdogManager.registerHidDevice().isSuccess)
         assertEquals(BluetoothHidStatus.REGISTERING, watchdogManager.state.value.status)
         val regDeadline = System.currentTimeMillis() + 1_000L
@@ -534,7 +541,7 @@ class BluetoothHidAndStudioTest {
         }
         assertEquals(BluetoothHidStatus.IDLE, watchdogManager.state.value.status)
         assertEquals("BT stack busy — tap retry", watchdogManager.state.value.statusMessage)
-        assertTrue("Expected closeProxy() to be called on register timeout", stuckBackend.closeProxyCalls >= 1)
+        assertEquals("Register timeout must remain passive without closing proxy", 0, stuckBackend.closeProxyCalls)
 
         // 2. CONNECTING watchdog after connectHost()==true exits cleanly to REGISTERED_DISCONNECTED
         assertTrue(watchdogManager.ensureRegisteredAndConnect(miBoxHost.address).isSuccess)

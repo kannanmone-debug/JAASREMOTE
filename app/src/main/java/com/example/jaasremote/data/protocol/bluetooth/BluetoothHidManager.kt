@@ -104,20 +104,13 @@ class BluetoothHidManager private constructor(
     @Volatile private var receiverStarted: Boolean = false
     @Volatile private var lastReportSentMs: Long = 0L
     private var autoConnectRetryJob: Job? = null
-    private var registerRetryJob: Job? = null
     private var registerWatchdogJob: Job? = null
     private var connectWatchdogJob: Job? = null
-    @Volatile private var asyncRegisterRetryIndex: Int = 0
     @Volatile private var registerTargetHostForUi: String? = null
     @Volatile internal var lastRegisterStep: String = BluetoothHidDiagnostics.STEP_1_WAITING_PROXY
 
-    internal var proxyRetryDelayMs: Long = PROXY_RETRY_DELAY_MS
-    internal var proxyRetryDelaysMs: List<Long>? = null
     internal var registerTimeoutMs: Long = REGISTER_TIMEOUT_MS
     internal var connectTimeoutMs: Long = CONNECT_TIMEOUT_MS
-
-    private fun retryScheduleMs(): List<Long> =
-        proxyRetryDelaysMs ?: listOf(proxyRetryDelayMs, proxyRetryDelayMs * 2L)
 
     init {
         refreshCapability()
@@ -392,9 +385,6 @@ class BluetoothHidManager private constructor(
             return Result.success(Unit)
         }
 
-        registerRetryJob?.cancel()
-        registerRetryJob = null
-        asyncRegisterRetryIndex = 0
         registerTargetHostForUi = targetHostForUi
         lastRegisterStep = BluetoothHidDiagnostics.STEP_1_WAITING_PROXY
 
@@ -414,22 +404,23 @@ class BluetoothHidManager private constructor(
             )
         }
 
-        val backoffDelays = retryScheduleMs()
-        var started = backend.openProxyAndRegister(this)
-        var attemptIndex = 0
-        while (!started) {
-            val reason = backend.getLastFailureReason()
+        val started = backend.openProxyAndRegister(this)
+        if (!started) {
+            val reason = backend.getLastFailureReason() ?: BluetoothHidFailureReason.PROXY_REFUSED
             val statusMsg = backend.getLastFailureStatusMessage()
-            val detail = backend.getLastFailureDetail() ?: BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED
+            val detail = backend.getLastFailureDetail()
+                ?: if (reason == BluetoothHidFailureReason.REGISTER_APP_FAILED) {
+                    BluetoothHidDiagnostics.DETAIL_REGISTER_FAILED
+                } else {
+                    BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED
+                }
+            cancelWatchdogs()
+            appContext?.let { BluetoothHidService.stop(it) }
 
-            // Do not waste backoff cycles on deterministic preflight blockers
             if (reason == BluetoothHidFailureReason.PERMISSION_MISSING ||
                 reason == BluetoothHidFailureReason.BLUETOOTH_DISABLED
             ) {
                 logger.w(TAG, "HID registration blocked: $detail [${BluetoothHidDiagnostics.deviceInfo()}]")
-                cancelWatchdogs()
-                runCatching { backend.closeProxy() }
-                appContext?.let { BluetoothHidService.stop(it) }
                 val targetStatus = if (reason == BluetoothHidFailureReason.PERMISSION_MISSING) {
                     BluetoothHidStatus.PERMISSION_REQUIRED
                 } else {
@@ -454,66 +445,36 @@ class BluetoothHidManager private constructor(
                 )
             }
 
-            if (attemptIndex >= backoffDelays.size) break
-            val waitMs = backoffDelays[attemptIndex]
-            attemptIndex++
-            logger.w(
-                TAG,
-                "HID open/register attempt $attemptIndex failed: $detail; " +
-                    "closing stale proxy and retrying after ${waitMs}ms [${BluetoothHidDiagnostics.deviceInfo()}]",
-            )
-            runCatching { backend.closeProxy() }
-            delay(waitMs)
-            if (activeGeneration != gen) {
-                return Result.failure(IllegalStateException("Registration cancelled"))
-            }
-            started = backend.openProxyAndRegister(this)
-        }
-
-        if (!started) {
-            val reason = backend.getLastFailureReason() ?: BluetoothHidFailureReason.PROXY_REFUSED
-            val finalStatusMsg = backend.getLastFailureStatusMessage()
+            val finalStatusMsg = statusMsg
                 ?: if (reason == BluetoothHidFailureReason.REGISTER_APP_FAILED) {
                     BluetoothHidDiagnostics.MSG_REGISTER_FAILED
                 } else {
                     BluetoothHidDiagnostics.MSG_PROXY_REFUSED
                 }
-            val finalDetail = backend.getLastFailureDetail()
-                ?: if (reason == BluetoothHidFailureReason.REGISTER_APP_FAILED) {
-                    BluetoothHidDiagnostics.DETAIL_REGISTER_FAILED
-                } else {
-                    BluetoothHidDiagnostics.DETAIL_PROXY_REFUSED
-                }
             logger.w(
                 TAG,
-                "Bluetooth HID unavailable after retries: $finalDetail [${BluetoothHidDiagnostics.deviceInfo()}]",
+                "Bluetooth HID unavailable: $detail [${BluetoothHidDiagnostics.deviceInfo()}]",
             )
-            cancelWatchdogs()
-            runCatching { backend.closeProxy() }
-            appContext?.let { BluetoothHidService.stop(it) }
             _state.update {
                 it.copy(
                     status = BluetoothHidStatus.UNAVAILABLE_OEM,
                     oemHidSupported = false,
                     isRegistered = false,
                     statusMessage = finalStatusMsg,
-                    errorDetail = finalDetail,
+                    errorDetail = detail,
                 )
             }
-            return Result.failure(UnsupportedOperationException(finalDetail))
+            return Result.failure(UnsupportedOperationException(detail))
         }
         startRegisterWatchdog(gen)
         return Result.success(Unit)
     }
 
     suspend fun unregisterHidDevice() = lifecycleMutex.withLock {
-        registerRetryJob?.cancel()
-        registerRetryJob = null
         autoConnectRetryJob?.cancel()
         cancelWatchdogs()
         pendingConnectHostAddress = null
         registerTargetHostForUi = null
-        asyncRegisterRetryIndex = 0
         activeGeneration = sessionGen.incrementAndGet()
         releaseAllKeysAndButtons()
         runCatching { backend.unregisterApp() }
@@ -892,8 +853,6 @@ class BluetoothHidManager private constructor(
     }
 
     fun release() {
-        registerRetryJob?.cancel()
-        registerRetryJob = null
         autoConnectRetryJob?.cancel()
         cancelWatchdogs()
         pendingConnectHostAddress = null
@@ -926,8 +885,6 @@ class BluetoothHidManager private constructor(
             // Do NOT permanently persist false — a binder reset or restart should re-probe fresh.
             persistAvailability(null)
             cancelWatchdogs()
-            registerRetryJob?.cancel()
-            registerRetryJob = null
             val detail = backend.getLastFailureDetail() ?: BluetoothHidDiagnostics.DETAIL_UNSUPPORTED_PROFILE
             val msg = backend.getLastFailureStatusMessage() ?: BluetoothHidDiagnostics.MSG_UNSUPPORTED_PROFILE
             logger.w(TAG, "HID proxy unsupported: $detail [${BluetoothHidDiagnostics.deviceInfo()}]")
@@ -957,58 +914,10 @@ class BluetoothHidManager private constructor(
         errorDetail: String,
     ) {
         registerWatchdogJob?.cancel()
-        val gen = activeGeneration
         logger.w(
             TAG,
             "onRegistrationFailed reason=$reason detail=$errorDetail [${BluetoothHidDiagnostics.deviceInfo()}]",
         )
-        runCatching { backend.closeProxy() }
-
-        val schedule = retryScheduleMs()
-        val retryIndex = asyncRegisterRetryIndex
-        if (reason == BluetoothHidFailureReason.REGISTER_APP_FAILED && retryIndex < schedule.size) {
-            asyncRegisterRetryIndex = retryIndex + 1
-            val waitMs = schedule[retryIndex]
-            logger.w(
-                TAG,
-                "Retrying HID proxy+register after async registerApp() failure (attempt ${retryIndex + 1}/${schedule.size}, wait=${waitMs}ms)",
-            )
-            registerRetryJob?.cancel()
-            registerRetryJob = scope.launch {
-                delay(waitMs)
-                if (activeGeneration != gen) return@launch
-                lifecycleMutex.withLock {
-                    if (activeGeneration != gen) return@withLock
-                    val started = backend.openProxyAndRegister(this@BluetoothHidManager)
-                    if (!started) {
-                        val fallbackMsg = backend.getLastFailureStatusMessage() ?: statusMessage
-                        val fallbackDetail = backend.getLastFailureDetail() ?: errorDetail
-                        logger.w(
-                            TAG,
-                            "Retry after registerApp() failure failed: $fallbackDetail [${BluetoothHidDiagnostics.deviceInfo()}]",
-                        )
-                        runCatching { backend.closeProxy() }
-                        pendingConnectHostAddress = null
-                        appContext?.let { BluetoothHidService.stop(it) }
-                        _state.update {
-                            it.copy(
-                                oemHidSupported = false,
-                                isRegistered = false,
-                                status = BluetoothHidStatus.UNAVAILABLE_OEM,
-                                statusMessage = fallbackMsg,
-                                errorDetail = fallbackDetail,
-                            )
-                        }
-                    } else {
-                        startRegisterWatchdog(gen)
-                    }
-                }
-            }
-            return
-        }
-
-        registerRetryJob?.cancel()
-        registerRetryJob = null
         pendingConnectHostAddress = null
         appContext?.let { BluetoothHidService.stop(it) }
         _state.update {
@@ -1217,8 +1126,6 @@ class BluetoothHidManager private constructor(
     override fun onAdapterStateChanged(enabled: Boolean) {
         logger.d(TAG, "onAdapterStateChanged enabled=$enabled")
         if (!enabled) {
-            registerRetryJob?.cancel()
-            registerRetryJob = null
             autoConnectRetryJob?.cancel()
             cancelWatchdogs()
             pendingConnectHostAddress = null
@@ -1288,7 +1195,6 @@ class BluetoothHidManager private constructor(
                 logger.w(TAG, "HID registration timed out after ${registerTimeoutMs}ms (gen=$gen, $step) [${BluetoothHidDiagnostics.deviceInfo()}]")
                 pendingConnectHostAddress = null
                 activeGeneration = sessionGen.incrementAndGet()
-                runCatching { backend.closeProxy() }
                 appContext?.let { BluetoothHidService.stop(it) }
                 _state.update {
                     it.copy(
@@ -1340,9 +1246,6 @@ class BluetoothHidManager private constructor(
         const val CLICK_HOLD_DELAY_MS = 40L
         const val IDLE_WAKE_THRESHOLD_MS = 2_500L
         const val WAKE_PULSE_SETTLE_MS = 12L
-        const val PROXY_RETRY_DELAY_MS = 600L
-        const val PROXY_SECOND_RETRY_DELAY_MS = 1_200L
-        val PROXY_RETRY_DELAYS_MS = listOf(PROXY_RETRY_DELAY_MS, PROXY_SECOND_RETRY_DELAY_MS)
         const val REGISTER_TIMEOUT_MS = 15_000L
         const val CONNECT_TIMEOUT_MS = 10_000L
         val CONNECT_BACKOFF_DELAYS_MS = listOf(800L, 1_800L)

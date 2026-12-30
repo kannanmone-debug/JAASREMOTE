@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -34,6 +35,7 @@ import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -96,6 +98,7 @@ class AndroidTvRemoteConnection private constructor(
     @Volatile private var remoteOutput: OutputStream? = null
     @Volatile private var readerJob: Job? = null
     @Volatile private var activeDevice: TvDevice? = null
+    private val retriedHandshakeDeviceIds = ConcurrentHashMap.newKeySet<String>()
 
     // Pending pairing session held only while waiting for the user's 6-hex code
     @Volatile private var pairingSocket: SSLSocket? = null
@@ -160,6 +163,7 @@ class AndroidTvRemoteConnection private constructor(
             socket.startHandshake()
 
             authenticated = true
+            retriedHandshakeDeviceIds.remove(device.id)
             logger.d(TAG, "mTLS handshake authenticated gen=$gen pinPresent=$hasPin")
 
             val inp = socket.inputStream
@@ -303,10 +307,36 @@ class AndroidTvRemoteConnection private constructor(
         } catch (sslEx: SSLException) {
             if (currentSessionGen == gen) {
                 closeRemoteSocket()
-                logger.w(TAG, "mTLS handshake failed (${sslEx.javaClass.simpleName}) -> starting pairing on ${device.pairingPort}")
             }
-            // Untrusted client cert means one-time pairing is required on port 6467.
-            startPairingSession(gen, device, identity)
+            val alreadyPaired = device.isPaired || hasPin
+            if (!alreadyPaired) {
+                logger.w(TAG, "Unpaired TV mTLS handshake failed (${sslEx.javaClass.simpleName}) -> starting pairing on ${device.pairingPort}")
+                startPairingSession(gen, device, identity)
+            } else {
+                val handshakeOnly = isHandshakeFailureAlert(sslEx)
+                val alreadyRetriedHandshake = retriedHandshakeDeviceIds.contains(device.id)
+                val shouldRePair = isExplicitCertRejection(sslEx, handshakeFailureRetried = alreadyRetriedHandshake)
+                if (shouldRePair) {
+                    retriedHandshakeDeviceIds.remove(device.id)
+                    logger.w(TAG, "Explicit TLS cert rejection (${sslEx.message ?: sslEx.javaClass.simpleName}) -> starting pairing on ${device.pairingPort}")
+                    startPairingSession(gen, device, identity)
+                } else {
+                    if (handshakeOnly) {
+                        retriedHandshakeDeviceIds.add(device.id)
+                    }
+                    val detail = sslEx.message?.takeIf { it.isNotBlank() }
+                        ?: sslEx.javaClass.simpleName
+                    logger.w(TAG, "Transient SSLException on paired TV gen=$gen ($detail) -> retryable Failed (no re-pair)")
+                    if (currentSessionGen == gen) {
+                        _state.value = ConnectionState.Failed(
+                            device = device,
+                            message = "Connection interrupted ($detail). Retrying…",
+                            protocolTried = protocol,
+                        )
+                    }
+                    Result.failure(sslEx)
+                }
+            }
         } catch (e: Exception) {
             if (currentSessionGen == gen) {
                 closeRemoteSocket()
@@ -452,6 +482,7 @@ class AndroidTvRemoteConnection private constructor(
 
             // Persist pinned TV certificate fingerprint for future verified mTLS sessions.
             certificateStore.saveTrustedServerCert(device.id, serverCert)
+            retriedHandshakeDeviceIds.remove(device.id)
             closePairingSocket()
             logger.d(TAG, "Pairing secret accepted & server cert pinned; opening control channel")
 
@@ -860,5 +891,62 @@ class AndroidTvRemoteConnection private constructor(
         private const val SOCKET_SO_TIMEOUT_MS = 25_000
         private const val MAX_IDLE_TIMEOUTS = 3
         private val CHAR_EMPTY = CharArray(0)
+
+        internal fun isHandshakeFailureAlert(sslEx: SSLException): Boolean {
+            var cur: Throwable? = sslEx
+            val visited = HashSet<Throwable>()
+            while (cur != null && visited.add(cur)) {
+                val msg = cur.message?.lowercase().orEmpty()
+                if (msg.contains("handshake_failure")) return true
+                cur = cur.cause
+            }
+            return false
+        }
+
+        /**
+         * Returns `true` ONLY when the TV explicitly rejected the client certificate/trust.
+         * Transient network/socket blips (`Connection reset by peer`, `Read error`,
+         * `Connection closed by peer`, `SocketTimeoutException`, `Broken pipe`, `EOFException`)
+         * return `false` so already-paired TVs silently auto-reconnect instead of forcing re-pairing.
+         */
+        internal fun isExplicitCertRejection(
+            sslEx: SSLException,
+            handshakeFailureRetried: Boolean = true,
+        ): Boolean {
+            var cur: Throwable? = sslEx
+            val visited = HashSet<Throwable>()
+            while (cur != null && visited.add(cur)) {
+                val msg = cur.message?.lowercase().orEmpty()
+                if (
+                    msg.contains("certificate_unknown") ||
+                    msg.contains("bad_certificate") ||
+                    msg.contains("unknown_ca") ||
+                    msg.contains("certificate_required") ||
+                    msg.contains("access_denied") ||
+                    msg.contains("certificate changed")
+                ) {
+                    return true
+                }
+                if (msg.contains("handshake_failure")) {
+                    return handshakeFailureRetried
+                }
+                if (
+                    cur is SocketTimeoutException ||
+                    cur is EOFException ||
+                    msg.contains("connection reset") ||
+                    msg.contains("read error") ||
+                    msg.contains("connection closed") ||
+                    msg.contains("broken pipe") ||
+                    msg.contains("unexpected end of stream") ||
+                    msg.contains("software caused connection abort") ||
+                    msg.contains("timed out") ||
+                    msg.contains("timeout")
+                ) {
+                    return false
+                }
+                cur = cur.cause
+            }
+            return false
+        }
     }
 }

@@ -30,7 +30,7 @@ enum class BluetoothHidFailureReason {
     UNSUPPORTED_PROFILE,
 }
 
-/** Shared human-readable diagnostics for Bluetooth HID failures. */
+/** Shared passive human-readable diagnostics for Bluetooth HID failures. */
 object BluetoothHidDiagnostics {
     const val MSG_PERMISSION_MISSING = "Permission needed"
     const val MSG_BT_DISABLED = "Bluetooth off"
@@ -57,43 +57,6 @@ object BluetoothHidDiagnostics {
 
     fun deviceInfo(): String =
         "manufacturer=${Build.MANUFACTURER} model=${Build.MODEL} sdk=${Build.VERSION.SDK_INT}"
-
-    data class RegisterRetryOutcome(
-        val succeeded: Boolean,
-        val retriedAfterUnregister: Boolean,
-        val error: Throwable? = null,
-    )
-
-    /**
-     * Runs `register()`. If it returns `false` or throws, invokes `unregister()` once
-     * to clear any stale registration on the Bluetooth stack and retries `register()` once.
-     */
-    internal fun runRegisterWithUnregisterRetry(
-        register: () -> Boolean,
-        unregister: () -> Boolean,
-        onBeforeRetry: (Throwable?) -> Unit = {},
-    ): RegisterRetryOutcome {
-        var firstError: Throwable? = null
-        val firstOk = runCatching { register() }
-            .onFailure { firstError = it }
-            .getOrDefault(false)
-        if (firstOk) {
-            return RegisterRetryOutcome(succeeded = true, retriedAfterUnregister = false)
-        }
-
-        onBeforeRetry(firstError)
-        runCatching { unregister() }
-
-        var secondError: Throwable? = null
-        val secondOk = runCatching { register() }
-            .onFailure { secondError = it }
-            .getOrDefault(false)
-        return RegisterRetryOutcome(
-            succeeded = secondOk,
-            retriedAfterUnregister = true,
-            error = if (secondOk) null else (secondError ?: firstError),
-        )
-    }
 }
 
 /** Callback events emitted by the native BluetoothHidDevice profile layer. */
@@ -138,13 +101,15 @@ interface BluetoothHidBackend {
 }
 
 /**
- * Real Android platform backend using ONLY official Android APIs:
+ * Clean single-shot Android platform backend using ONLY official Android APIs:
  *  - [BluetoothHidDevice]
  *  - [BluetoothHidDeviceAppSdpSettings]
  *  - [BluetoothHidDevice.Callback]
  *  - [BluetoothProfile.HID_DEVICE]
  *
- * Strictly zero BLE GATT or RFCOMM substitutes.
+ * Restores the proven Dec 28 flow: bind profile proxy once on `applicationContext`,
+ * call `registerApp(...)` cleanly once on main executor inside `onServiceConnected`,
+ * and report passive read-only diagnostics if a real failure occurs.
  */
 class AndroidBluetoothHidBackend(
     context: Context,
@@ -166,7 +131,6 @@ class AndroidBluetoothHidBackend(
     internal val resolvedCallbackExecutor: Executor get() = callbackExecutor
 
     @Volatile private var hidDeviceProxy: BluetoothHidDevice? = null
-    @Volatile private var proxyGeneration: Long = 0L
     @Volatile private var serviceListener: BluetoothProfile.ServiceListener? = null
     @Volatile private var systemReceiver: BroadcastReceiver? = null
     @Volatile private var lastFailureReason: BluetoothHidFailureReason? = null
@@ -279,23 +243,14 @@ class AndroidBluetoothHidBackend(
             return false
         }
 
-        val gen = ++proxyGeneration
         val existingProxy = hidDeviceProxy
         if (existingProxy != null) {
             callbacks.onRegistrationStep(BluetoothHidDiagnostics.STEP_2_SERVICE_CONNECTED)
-            val ok = registerAppOnProxy(existingProxy, callbacks, gen)
-            if (!ok) {
-                releaseProxyInstance(adapter, existingProxy)
-            }
-            return ok
+            return registerAppOnProxy(existingProxy, callbacks)
         }
 
         val listener = object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                if (gen != proxyGeneration) {
-                    runCatching { adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, proxy) }
-                    return
-                }
                 if (profile != BluetoothProfile.HID_DEVICE) return
                 val hid = proxy as? BluetoothHidDevice
                 if (hid == null) {
@@ -311,18 +266,16 @@ class AndroidBluetoothHidBackend(
                 hidDeviceProxy = hid
                 callbacks.onProxyConnected(true)
                 callbacks.onRegistrationStep(BluetoothHidDiagnostics.STEP_2_SERVICE_CONNECTED)
-                val ok = registerAppOnProxy(hid, callbacks, gen)
+                val ok = registerAppOnProxy(hid, callbacks)
                 if (!ok) {
                     val reason = lastFailureReason ?: BluetoothHidFailureReason.REGISTER_APP_FAILED
                     val statusMsg = lastFailureStatusMessage ?: BluetoothHidDiagnostics.MSG_REGISTER_FAILED
                     val detail = lastFailureDetail ?: BluetoothHidDiagnostics.DETAIL_REGISTER_FAILED
-                    releaseProxyInstance(adapter, hid)
                     callbacks.onRegistrationFailed(reason, statusMsg, detail)
                 }
             }
 
             override fun onServiceDisconnected(profile: Int) {
-                if (gen != proxyGeneration) return
                 if (profile == BluetoothProfile.HID_DEVICE) {
                     hidDeviceProxy = null
                     callbacks.onProxyDisconnected()
@@ -354,7 +307,6 @@ class AndroidBluetoothHidBackend(
     private fun registerAppOnProxy(
         hid: BluetoothHidDevice,
         callbacks: BluetoothHidCallbacks,
-        gen: Long,
     ): Boolean {
         val sdp = BluetoothHidDeviceAppSdpSettings(
             "JAAS Remote",
@@ -365,19 +317,18 @@ class AndroidBluetoothHidBackend(
         )
         val hidCallback = object : BluetoothHidDevice.Callback() {
             override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
-                if (gen != proxyGeneration) return
                 val host = pluggedDevice?.toHostInfo(isConnected = false)
                 callbacks.onAppStatusChanged(registered, host)
             }
 
             override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
-                if (gen != proxyGeneration || device == null) return
+                if (device == null) return
                 val host = device.toHostInfo(isConnected = state == BluetoothProfile.STATE_CONNECTED)
                 callbacks.onConnectionStateChanged(host, state)
             }
 
             override fun onGetReport(device: BluetoothDevice?, type: Byte, id: Byte, bufferSize: Int) {
-                if (gen != proxyGeneration || device == null) return
+                if (device == null) return
                 val reply = BluetoothHidReports.releaseReportFor(id.toInt() and 0xFF)
                 runCatching {
                     hid.replyReport(device, type, id, reply.data)
@@ -387,41 +338,37 @@ class AndroidBluetoothHidBackend(
             }
 
             override fun onSetReport(device: BluetoothDevice?, type: Byte, id: Byte, data: ByteArray?) {
-                if (gen != proxyGeneration) return
                 Log.d(TAG, "onSetReport type=$type id=${id.toInt()} len=${data?.size ?: 0}")
             }
 
             override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
-                if (gen != proxyGeneration) return
                 Log.d(TAG, "onSetProtocol protocol=$protocol")
             }
 
             override fun onVirtualCableUnplug(device: BluetoothDevice?) {
-                if (gen != proxyGeneration || device == null) return
+                if (device == null) return
                 callbacks.onConnectionStateChanged(
                     device.toHostInfo(isConnected = false),
                     BluetoothProfile.STATE_DISCONNECTED,
                 )
             }
         }
-        val outcome = BluetoothHidDiagnostics.runRegisterWithUnregisterRetry(
-            register = { hid.registerApp(sdp, null, null, callbackExecutor, hidCallback) },
-            unregister = { hid.unregisterApp() },
-            onBeforeRetry = { firstError ->
-                Log.w(
-                    TAG,
-                    "registerApp() attempt 1 failed (${firstError?.message ?: "returned false"}); " +
-                        "calling unregisterApp() before retrying [${BluetoothHidDiagnostics.deviceInfo()}]",
-                )
-            },
-        )
-        if (outcome.succeeded) {
+
+        // Single clean registerApp() call on main executor — no premature unregisterApp() churning.
+        var callError: Throwable? = null
+        val ok = runCatching {
+            hid.registerApp(sdp, null, null, callbackExecutor, hidCallback)
+        }.onFailure { err ->
+            callError = err
+        }.getOrDefault(false)
+
+        if (ok) {
             clearFailure()
             callbacks.onRegistrationStep(BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE)
             return true
         }
 
-        val errSuffix = outcome.error?.message?.let { ": $it" }.orEmpty()
+        val errSuffix = callError?.message?.let { ": $it" }.orEmpty()
         recordFailure(
             BluetoothHidFailureReason.REGISTER_APP_FAILED,
             BluetoothHidDiagnostics.MSG_REGISTER_FAILED,
@@ -438,20 +385,7 @@ class AndroidBluetoothHidBackend(
         return runCatching { hid.unregisterApp() }.getOrDefault(false)
     }
 
-    private fun releaseProxyInstance(adapter: BluetoothAdapter?, hid: BluetoothHidDevice) {
-        if (hidDeviceProxy === hid) {
-            hidDeviceProxy = null
-        }
-        serviceListener = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching {
-                adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, hid)
-            }
-        }
-    }
-
     override fun closeProxy() {
-        proxyGeneration++
         val hid = hidDeviceProxy
         hidDeviceProxy = null
         serviceListener = null
@@ -511,28 +445,16 @@ class AndroidBluetoothHidBackend(
     override fun sendReport(address: String, reportId: Int, data: ByteArray): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         if (!hasRequiredPermissions()) return false
-        val hid = hidDeviceProxy
-        if (hid == null) {
-            Log.w(TAG, "sendReport($reportId) skipped: hidDeviceProxy is null")
-            return false
-        }
+        val hid = hidDeviceProxy ?: return false
         val connectedDevice = runCatching {
             val connected = hid.connectedDevices.orEmpty()
             connected.firstOrNull { it.address.equals(address, ignoreCase = true) }
                 ?: connected.firstOrNull()
         }.getOrNull()
-        val device = connectedDevice ?: findDevice(address)
-        if (device == null) {
-            Log.w(TAG, "sendReport($reportId) skipped: host device not found for $address")
-            return false
-        }
-        val sent = runCatching { hid.sendReport(device, reportId, data) }
+        val device = connectedDevice ?: findDevice(address) ?: return false
+        return runCatching { hid.sendReport(device, reportId, data) }
             .onFailure { err -> Log.w(TAG, "sendReport($reportId) threw: ${err.message}") }
             .getOrDefault(false)
-        if (!sent) {
-            Log.w(TAG, "hid.sendReport(id=$reportId, len=${data.size}, dev=${device.address}) returned false")
-        }
-        return sent
     }
 
     override fun startListeningSystemEvents(callbacks: BluetoothHidCallbacks) {

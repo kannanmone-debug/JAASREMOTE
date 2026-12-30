@@ -3,6 +3,7 @@ package com.example.jaasremote.data.security
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.KeyFactory
@@ -37,6 +38,11 @@ class ClientCertificateStore @Inject constructor(
     private val pinDir: File by lazy { File(certDir, "pins").apply { mkdirs() } }
 
     private val lock = Any()
+    @Volatile private var lastLoadError: Throwable? = null
+
+    /** Test hook to simulate transient/persistent keystore load failures deterministically in JVM tests. */
+    internal var identityLoaderOverride: (() -> ClientTlsIdentity?)? = null
+    internal var retryDelayMs: Long = LOAD_RETRY_DELAY_MS
 
     data class ClientTlsIdentity(
         val privateKey: PrivateKey,
@@ -44,13 +50,53 @@ class ClientCertificateStore @Inject constructor(
     )
 
     fun getOrCreateIdentity(): ClientTlsIdentity = synchronized(lock) {
-        loadExistingIdentity()?.let { return it }
+        val anyFileExists = certFile.exists() || keyCipherFile.exists() || keyIvFile.exists()
+        if (anyFileExists) {
+            attemptLoadIdentity()?.let { return it }
+            Log.w(TAG, "Transient failure loading existing TLS identity; retrying once in ${retryDelayMs}ms")
+            if (retryDelayMs > 0L) {
+                try {
+                    Thread.sleep(retryDelayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+            attemptLoadIdentity()?.let { return it }
+            // Never silently overwrite existing identity files on transient decryption/keystore errors.
+            throw IllegalStateException(
+                "Unable to load existing TLS client identity; existing files preserved.",
+                lastLoadError,
+            )
+        }
+        return generateAndPersistIdentity()
+    }
+
+    /** Explicitly replaces the client TLS identity when the user manually resets pairing. */
+    fun regenerateIdentity(): ClientTlsIdentity = synchronized(lock) {
+        return generateAndPersistIdentity()
+    }
+
+    private fun attemptLoadIdentity(): ClientTlsIdentity? {
+        val override = identityLoaderOverride
+        if (override != null) {
+            return runCatching { override() }
+                .onFailure {
+                    lastLoadError = it
+                    Log.w(TAG, "Failed to load existing TLS identity: ${it.message}")
+                }
+                .getOrNull()
+        }
+        return loadExistingIdentity()
+    }
+
+    private fun generateAndPersistIdentity(): ClientTlsIdentity {
         val generated = X509CertGenerator.generateIdentity(
             commonName = "JAAS Remote",
             organization = "JAAS Local",
         )
         persistIdentity(generated.keyPair.private, generated.certificate)
-        ClientTlsIdentity(generated.keyPair.private, generated.certificate)
+        lastLoadError = null
+        return ClientTlsIdentity(generated.keyPair.private, generated.certificate)
     }
 
     fun saveTrustedServerCert(deviceId: String, serverCert: X509Certificate) = synchronized(lock) {
@@ -93,7 +139,11 @@ class ClientCertificateStore @Inject constructor(
             val privateKey = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
             // Zero decrypted buffer quickly
             pkcs8.fill(0)
+            lastLoadError = null
             ClientTlsIdentity(privateKey = privateKey, certificate = cert)
+        }.onFailure { err ->
+            lastLoadError = err
+            Log.w(TAG, "Failed to load existing TLS identity: ${err.javaClass.simpleName}: ${err.message}")
         }.getOrNull()
     }
 
@@ -127,6 +177,8 @@ class ClientCertificateStore @Inject constructor(
     }
 
     companion object {
+        private const val TAG = "ClientCertStore"
+        private const val LOAD_RETRY_DELAY_MS = 100L
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "jaas_remote_tls_master_v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
