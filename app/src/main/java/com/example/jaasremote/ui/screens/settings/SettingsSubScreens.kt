@@ -41,6 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -48,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,10 +71,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.jaasremote.domain.connection.TransportFailoverPolicy
 import com.example.jaasremote.domain.model.AppThemeMode
+import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.ConnectionState
 import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.ProtocolType
+import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.JaasHapticType
 import com.example.jaasremote.ui.components.ThemeAndBackgroundPicker
@@ -400,30 +407,69 @@ fun TvConnectionSettingsScreen(
 @Composable
 fun BluetoothRemoteSettingsScreen(
     onBack: () -> Unit,
+    onOpenTvConnection: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val btState = uiState.bluetoothState
+    val autoSwitch = uiState.settings.autoSwitchTransport
+    var lastNotifiedError by remember { mutableStateOf<String?>(null) }
 
-    SettingsPageScaffold(
-        title = SettingsDestination.BLUETOOTH_REMOTE.title,
-        onBack = onBack,
-        backTag = "bt_settings_back_button",
-    ) {
-        SettingsGroupCard {
-            BluetoothRemoteSettingsSection(
-                btState = uiState.bluetoothState,
-                requiredPermissions = viewModel.bluetoothRequiredPermissions(),
-                onRefreshCapability = viewModel::refreshBluetoothCapability,
-                onRegister = viewModel::registerBluetoothHid,
-                onUnregister = viewModel::unregisterBluetoothHid,
-                onRequestDiscoverable = { viewModel.buildBluetoothDiscoverableIntent(120) },
-                onDiscoverableResult = viewModel::onBluetoothDiscoverableResult,
-                onConnectHost = viewModel::connectBluetoothHost,
-                onDisconnectHost = viewModel::disconnectBluetoothHost,
-                onReconnectLast = viewModel::reconnectLastBluetoothHost,
-                onRefreshHosts = viewModel::refreshBluetoothBondedHosts,
-            )
+    LaunchedEffect(btState.status, btState.errorDetail, autoSwitch) {
+        if (btState.status == BluetoothHidStatus.UNAVAILABLE_OEM && autoSwitch) {
+            val key = btState.errorDetail ?: btState.statusMessage
+            if (lastNotifiedError != key) {
+                lastNotifiedError = key
+                val hint = if (uiState.selectedDevice != null) {
+                    TransportFailoverPolicy.MSG_BT_TO_WIFI
+                } else {
+                    "BT HID unavailable — tap Use Wi-Fi to connect over Wi-Fi"
+                }
+                snackbarHostState.showSnackbar(
+                    message = hint,
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        } else if (btState.status != BluetoothHidStatus.UNAVAILABLE_OEM) {
+            lastNotifiedError = null
         }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        SettingsPageScaffold(
+            title = SettingsDestination.BLUETOOTH_REMOTE.title,
+            onBack = onBack,
+            backTag = "bt_settings_back_button",
+        ) {
+            SettingsGroupCard {
+                BluetoothRemoteSettingsSection(
+                    btState = btState,
+                    requiredPermissions = viewModel.bluetoothRequiredPermissions(),
+                    onRefreshCapability = viewModel::refreshBluetoothCapability,
+                    onRegister = viewModel::registerBluetoothHid,
+                    onUnregister = viewModel::unregisterBluetoothHid,
+                    onRequestDiscoverable = { viewModel.buildBluetoothDiscoverableIntent(120) },
+                    onDiscoverableResult = viewModel::onBluetoothDiscoverableResult,
+                    onConnectHost = viewModel::connectBluetoothHost,
+                    onDisconnectHost = viewModel::disconnectBluetoothHost,
+                    onReconnectLast = viewModel::reconnectLastBluetoothHost,
+                    onRefreshHosts = viewModel::refreshBluetoothBondedHosts,
+                    onUseWifi = {
+                        viewModel.setPreferredTransport(RemoteTransport.WIFI)
+                        onOpenTvConnection()
+                    },
+                )
+            }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .testTag("bt_settings_snackbar"),
+        )
     }
 }
 

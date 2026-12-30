@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +79,7 @@ fun BluetoothRemoteSettingsSection(
     onDisconnectHost: () -> Unit,
     onReconnectLast: () -> Unit,
     onRefreshHosts: () -> Unit,
+    onUseWifi: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = JaasTheme.colors
@@ -155,8 +158,12 @@ fun BluetoothRemoteSettingsSection(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = btState.connectedHost?.name?.let { "${btState.status.displayLabel} · $it" }
-                    ?: btState.status.displayLabel,
+                text = when {
+                    btState.connectedHost?.name != null -> "${btState.status.displayLabel} · ${btState.connectedHost.name}"
+                    btState.status == BluetoothHidStatus.UNAVAILABLE_OEM && btState.statusMessage.isNotBlank() ->
+                        btState.statusMessage
+                    else -> btState.status.displayLabel
+                },
                 style = MaterialTheme.typography.titleSmall,
                 color = statusColor,
                 maxLines = 1,
@@ -231,12 +238,94 @@ fun BluetoothRemoteSettingsSection(
             }
         }
 
-        // Primary controls when supported, permitted, and enabled
+        // Compact warning banner on UNAVAILABLE_OEM — never hides the rest of the BT screen
+        if (btState.status == BluetoothHidStatus.UNAVAILABLE_OEM) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.error.copy(alpha = 0.10f))
+                    .border(1.dp, colors.error.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("bt_unavailable_banner"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = colors.error,
+                        modifier = Modifier.size(18.dp).padding(top = 1.dp),
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = btState.statusMessage.ifBlank { "HID unavailable" },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = btState.errorDetail
+                                ?: "OEM Bluetooth stack refused the HID profile. Try Retry or switch to Wi-Fi.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("bt_unavailable_reason"),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onRegister,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("bt_unavailable_retry_button"),
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Retry", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
+                    if (onUseWifi != null) {
+                        OutlinedButton(
+                            onClick = onUseWifi,
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("bt_unavailable_use_wifi_button"),
+                        ) {
+                            Icon(Icons.Rounded.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Use Wi-Fi", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Primary controls remain visible even when status == UNAVAILABLE_OEM
         if (btState.hasBluetoothHardware &&
             btState.supportsHidApi &&
             btState.hasPermissions &&
-            btState.isBluetoothEnabled &&
-            btState.oemHidSupported != false
+            btState.isBluetoothEnabled
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

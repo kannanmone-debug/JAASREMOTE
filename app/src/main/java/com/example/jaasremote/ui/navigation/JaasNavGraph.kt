@@ -162,6 +162,7 @@ fun JaasNavGraph(
         composable(JaasRoutes.ROUTE_SETTINGS_BT) {
             BluetoothRemoteSettingsScreen(
                 onBack = { navController.popBackStack() },
+                onOpenTvConnection = { navController.navigate(SettingsDestination.TV_CONNECTION.route) },
             )
         }
         composable(JaasRoutes.ROUTE_SETTINGS_THEMES) {
