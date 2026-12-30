@@ -56,15 +56,17 @@ fun Modifier.remoteAppearanceSurface(
 ): Modifier {
     val colors = JaasTheme.colors
     val isDark = colors.isDark
-    val themeIsFlat = JaasTheme.isPlainFlat
+    val sp = JaasTheme.surfaceParams
+    val liveFlat = sp.isVisuallyFlat
     val effectiveAppearance = when {
-        appearance == RemoteCanvasAppearance.PLAIN_FLAT -> RemoteCanvasAppearance.PLAIN_FLAT
-        appearance == RemoteCanvasAppearance.SOLID && themeIsFlat -> RemoteCanvasAppearance.PLAIN_FLAT
-        appearance == RemoteCanvasAppearance.SOLID && uiStyle == UiStyle.LIQUID_GLASS ->
+        appearance == RemoteCanvasAppearance.PLAIN_FLAT && liveFlat -> RemoteCanvasAppearance.PLAIN_FLAT
+        appearance == RemoteCanvasAppearance.PLAIN_FLAT -> RemoteCanvasAppearance.LIQUID_GLASS
+        appearance == RemoteCanvasAppearance.SOLID && liveFlat -> RemoteCanvasAppearance.PLAIN_FLAT
+        appearance == RemoteCanvasAppearance.SOLID && (uiStyle == UiStyle.LIQUID_GLASS || sp.buttonProjection > 0.02f) ->
             RemoteCanvasAppearance.LIQUID_GLASS
         else -> appearance
     }
-    val safeOpacity = opacity.coerceIn(0.35f, 1f)
+    val safeOpacity = (opacity * sp.buttonOpacity).coerceIn(0.20f, 1f)
     val baseSurface = tintOverride ?: colors.buttonSurface
     val selectionBorder = if (isSelected) colors.accent else if (isActive) accentColor else null
 
@@ -80,7 +82,7 @@ fun Modifier.remoteAppearanceSurface(
                 )
                 pressed -> colors.buttonElevated
                 else -> solidBase
-            }.copy(alpha = (safeOpacity).coerceIn(0.35f, 1f))
+            }.copy(alpha = safeOpacity)
             val borderCol = selectionBorder ?: when {
                 tintOverride != null -> tintOverride.copy(alpha = if (isDark) 0.44f else 0.32f)
                 else -> colors.buttonBorder
@@ -113,18 +115,18 @@ fun Modifier.remoteAppearanceSurface(
                 pressed -> if (isActive || tintOverride != null) accentColor.copy(alpha = if (isDark) 0.28f else 0.22f) else colors.buttonElevated
                 isActive -> accentColor.copy(alpha = (0.18f * safeOpacity).coerceIn(0.12f, 0.42f))
                 tintOverride != null -> tintOverride.copy(alpha = if (isDark) 0.20f else 0.14f)
-                else -> baseSurface.copy(alpha = (baseSurface.alpha * safeOpacity).coerceIn(0.20f, 1f))
+                else -> baseSurface.copy(alpha = safeOpacity)
             }
             val borderCol = selectionBorder ?: when {
                 tintOverride != null -> tintOverride.copy(alpha = if (isDark) 0.48f else 0.36f)
                 customization.glowIntensity > 0.65f -> accentColor.copy(alpha = (0.28f + 0.35f * customization.glowIntensity).coerceIn(0.25f, 0.68f))
                 else -> colors.buttonBorder
             }
+            val elevDp = (sp.buttonShadow / 0.45f * (if (pressed) 1.5f else 3.5f)).coerceIn(0f, 10f).dp
             this
-                .alpha(safeOpacity)
                 .then(
-                    if (themeIsFlat) Modifier
-                    else Modifier.shadow(elevation = if (pressed) 1.dp else if (isDark) 2.dp else 3.dp, shape = shape, ambientColor = colors.shadow, spotColor = colors.shadow),
+                    if (sp.buttonShadow <= 0.01f) Modifier
+                    else Modifier.shadow(elevation = elevDp, shape = shape, ambientColor = colors.shadow, spotColor = colors.shadow),
                 )
                 .clip(shape)
                 .background(fill)

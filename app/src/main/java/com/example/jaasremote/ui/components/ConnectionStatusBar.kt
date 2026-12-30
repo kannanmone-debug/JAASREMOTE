@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -189,9 +190,10 @@ fun ConnectionStatusBar(
     val borderColor = if (translucent) glass.statusBarBorder else colors.statusBarBorder
     val shape = RoundedCornerShape(18.dp)
 
-    val shadowMod = if (!colors.isDark && !JaasTheme.isPlainFlat) {
+    val barSp = JaasTheme.surfaceParams
+    val shadowMod = if (barSp.buttonShadow > 0.01f) {
         Modifier.shadow(
-            elevation = 3.dp,
+            elevation = ((3f * barSp.buttonShadow / 0.45f).coerceIn(0f, 10f)).dp,
             shape = shape,
             ambientColor = colors.shadow,
             spotColor = colors.shadow,
@@ -643,34 +645,39 @@ fun CompactRemoteStatusBar(
                 ).forEach { (transport, labelText) ->
                     val selected = transport == activeTransport
                     val icon = if (transport == RemoteTransport.WIFI) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth
-                    val isPlainFlatBar = JaasTheme.isPlainFlat || config.appearance == RemoteCanvasAppearance.PLAIN_FLAT
+                    val spPill = JaasTheme.surfaceParams
+                    val pillProj = spPill.buttonProjection.coerceIn(0f, 1f)
+                    val pillFrost = spPill.buttonFrost.coerceIn(0f, 1f)
+                    val pillShadow = spPill.buttonShadow.coerceIn(0f, 1f)
+                    val pillOpacity = spPill.buttonOpacity.coerceIn(0.20f, 1f)
+                    val isPlainFlatBar = spPill.isVisuallyFlat || config.appearance == RemoteCanvasAppearance.PLAIN_FLAT
                     val activeCircleFill = when {
-                        isPlainFlatBar -> Brush.verticalGradient(listOf(colors.accent, colors.accent))
+                        isPlainFlatBar -> Brush.verticalGradient(listOf(colors.accent.copy(alpha = pillOpacity.coerceAtLeast(0.55f)), colors.accent.copy(alpha = pillOpacity.coerceAtLeast(0.55f))))
                         isDarkBar -> Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.92f),
-                                Color.White.copy(alpha = 0.80f),
+                                Color.White.copy(alpha = (0.92f * pillOpacity.coerceAtLeast(0.45f)).coerceIn(0.4f, 0.98f)),
+                                Color.White.copy(alpha = (0.80f * pillOpacity.coerceAtLeast(0.45f)).coerceIn(0.35f, 0.94f)),
                             ),
                         )
                         else -> Brush.verticalGradient(
                             listOf(
-                                colors.buttonElevated.copy(alpha = 0.80f),
-                                colors.okSurface.copy(alpha = 0.62f),
+                                colors.buttonElevated.copy(alpha = ((0.55f + 0.35f * pillFrost) * pillOpacity).coerceIn(0.22f, 0.96f)),
+                                colors.okSurface.copy(alpha = ((0.42f + 0.30f * pillFrost) * pillOpacity).coerceIn(0.18f, 0.92f)),
                             ),
                         )
                     }
                     val inactiveCircleFill = when {
-                        isPlainFlatBar -> Brush.verticalGradient(listOf(colors.buttonSurface, colors.buttonSurface))
+                        isPlainFlatBar -> Brush.verticalGradient(listOf(colors.buttonSurface.copy(alpha = pillOpacity), colors.buttonSurface.copy(alpha = pillOpacity)))
                         isDarkBar -> Brush.verticalGradient(
                             listOf(
-                                Color.Black.copy(alpha = 0.24f),
-                                Color.White.copy(alpha = 0.12f),
+                                Color.Black.copy(alpha = 0.24f * pillOpacity),
+                                Color.White.copy(alpha = ((0.06f + 0.16f * pillFrost) * pillOpacity).coerceIn(0.04f, 0.48f)),
                             ),
                         )
                         else -> Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.60f),
-                                Color.White.copy(alpha = 0.38f),
+                                Color.White.copy(alpha = ((0.38f + 0.40f * pillFrost) * pillOpacity).coerceIn(0.14f, 0.95f)),
+                                Color.White.copy(alpha = ((0.20f + 0.30f * pillFrost) * pillOpacity).coerceIn(0.10f, 0.88f)),
                             ),
                         )
                     }
@@ -681,16 +688,16 @@ fun CompactRemoteStatusBar(
                         }
                         isDarkBar -> Brush.linearGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (selected) 0.88f else 0.56f),
-                                Color.White.copy(alpha = 0.18f),
-                                Color.White.copy(alpha = if (selected) 0.60f else 0.38f),
+                                lerp(colors.buttonBorder, Color.White.copy(alpha = if (selected) 0.88f else 0.56f), pillProj),
+                                lerp(colors.buttonBorder, Color.White.copy(alpha = 0.18f), pillProj),
+                                lerp(colors.buttonBorder, Color.White.copy(alpha = if (selected) 0.60f else 0.38f), pillProj),
                             ),
                         )
                         else -> Brush.linearGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.96f),
-                                colors.accent.copy(alpha = if (selected) 0.36f else 0.18f),
-                                Color.White.copy(alpha = 0.76f),
+                                lerp(colors.buttonBorder, Color.White.copy(alpha = 0.96f), pillProj),
+                                colors.accent.copy(alpha = (if (selected) 0.36f else 0.18f) * (0.35f + 0.65f * pillProj)),
+                                lerp(colors.buttonBorder, Color.White.copy(alpha = 0.76f), pillProj),
                             ),
                         )
                     }
@@ -722,9 +729,9 @@ fun CompactRemoteStatusBar(
                             .jaasSpringPress()
                             .then(sizeMod)
                             .then(
-                                if (isPlainFlatBar) Modifier
+                                if (isPlainFlatBar || pillShadow <= 0.01f) Modifier
                                 else Modifier.shadow(
-                                    elevation = if (selected) 7.dp else 5.dp,
+                                    elevation = (((if (selected) 7f else 5f) * pillShadow / 0.45f).coerceIn(0f, 14f)).dp,
                                     shape = btnShape,
                                     ambientColor = if (isDarkBar) Color.Black.copy(alpha = 0.36f) else colors.accent.copy(alpha = if (selected) 0.24f else 0.14f),
                                     spotColor = if (isDarkBar) Color.Black.copy(alpha = 0.42f) else colors.shadow,

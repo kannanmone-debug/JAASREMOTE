@@ -85,6 +85,7 @@ data class RemoteUiState(
     val customButtons: List<CustomButtonDefinition> = emptyList(),
     val activeInputProfile: InputStudioProfile = InputStudioProfile.builtInDefaults().first(),
     val canvasItems: List<RemoteCanvasItem> = emptyList(),
+    val isPreferencesLoaded: Boolean = false,
 ) {
     val activeTransport: RemoteTransport
         get() = settings.preferredTransport
@@ -139,21 +140,21 @@ class RemoteViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<RemoteUiState> = combine(
-        repository.settings,
-        repository.devices,
-        repository.selectedDevice,
+        repository.hydratedPreferences,
         repository.connectionState,
         repository.isWifiOnline,
-    ) { settings, devices, selected, connState, wifiOnline ->
+    ) { hydrated, connState, wifiOnline ->
         RemoteUiState(
-            settings = settings,
-            devices = devices,
-            selectedDevice = selected,
+            settings = hydrated.settings,
+            devices = hydrated.devices,
+            selectedDevice = hydrated.selectedDevice,
             connectionState = connState,
             isWifiOnline = wifiOnline,
             pairingError = _pairingError.value,
             activeMode = _activeMode.value,
             imeState = repository.imeState.value,
+            canvasItems = hydrated.canvasItems,
+            isPreferencesLoaded = true,
         )
     }.combine(
         combine(
@@ -193,12 +194,10 @@ class RemoteViewModel @Inject constructor(
         state.copy(activeInputProfile = inputProfile)
     }.combine(allTvAppsFlow) { state, allApps ->
         state.copy(allInstalledApps = allApps.filter { it.isInstalled })
-    }.combine(repository.remoteCanvasLayout) { state, canvasItems ->
-        state.copy(canvasItems = canvasItems)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = RemoteUiState(),
+        initialValue = RemoteUiState(isPreferencesLoaded = false),
     )
 
     private data class RemoteUiExtras(

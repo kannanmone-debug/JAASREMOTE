@@ -114,7 +114,9 @@ import com.example.jaasremote.ui.screens.modes.MediaControlsPanel
 import com.example.jaasremote.ui.screens.modes.MouseStudioPanel
 import com.example.jaasremote.ui.screens.modes.NumberPadPanel
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.LocalJaasButtonFinish
 import com.example.ui.theme.LocalJaasColors
+import com.example.ui.theme.LocalJaasSurfaceParams
 import com.example.ui.theme.ResolvedRemotePalette
 import com.example.ui.theme.rememberResolvedRemotePalette
 import java.io.File
@@ -416,7 +418,11 @@ fun ClassicRemoteScreen(
         }
     }
 
-    CompositionLocalProvider(LocalJaasColors provides palette.extendedColors) {
+    CompositionLocalProvider(
+        LocalJaasColors provides palette.extendedColors,
+        LocalJaasButtonFinish provides palette.buttonFinish,
+        LocalJaasSurfaceParams provides palette.surfaceParams,
+    ) {
     MaterialTheme(
         colorScheme = palette.colorScheme,
         typography = MaterialTheme.typography,

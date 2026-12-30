@@ -482,6 +482,12 @@ enum class RemoteSurfaceTheme(
         gradientEndHex = "#120A24",
     );
 
+    val defaultButtonProjection: Float
+        get() = if (buttonFinish == ThemeButtonFinish.PLAIN_FLAT) 0f else 0.85f
+
+    val defaultButtonShadow: Float
+        get() = if (buttonFinish == ThemeButtonFinish.PLAIN_FLAT) 0f else 0.45f
+
     companion object {
         fun fromStored(raw: String?): RemoteSurfaceTheme = when {
             raw.isNullOrBlank() -> MIDNIGHT_OLED
@@ -527,7 +533,7 @@ enum class PhotoScaleMode(val label: String) {
     }
 }
 
-/** Persisted Custom Color / Gradient / Photo background settings. */
+/** Persisted Custom Color / Gradient / Photo background & live surface finish settings. */
 data class CustomBackgroundConfig(
     val mode: RemoteBackgroundMode = RemoteBackgroundMode.THEME_DEFAULT,
     val colorHex: String = "#1E293B",
@@ -541,12 +547,28 @@ data class CustomBackgroundConfig(
     val overlayDim: Float = 0.25f,
     val overlayIsLight: Boolean = false,
     val buttonGlassOpacity: Float = 0.85f,
+    val bgBlurPercent: Float = 0f,
+    val buttonFrost: Float = DEFAULT_BUTTON_FROST,
+    /** Nullable override (`0f..1f`); `null` defers to the active theme's [RemoteSurfaceTheme.defaultButtonProjection]. */
+    val buttonProjection: Float? = null,
+    /** Nullable override (`0f..1f`); `null` defers to the active theme's [RemoteSurfaceTheme.defaultButtonShadow]. */
+    val buttonShadow: Float? = null,
 ) {
+    fun effectiveButtonProjection(theme: RemoteSurfaceTheme): Float =
+        (buttonProjection ?: theme.defaultButtonProjection).coerceIn(0f, 1f)
+
+    fun effectiveButtonShadow(theme: RemoteSurfaceTheme): Float =
+        (buttonShadow ?: theme.defaultButtonShadow).coerceIn(0f, 1f)
+
     fun clamped(): CustomBackgroundConfig = copy(
         photoRotationDeg = RemoteGridEngine.normalizeRotation(photoRotationDeg),
         photoZoom = photoZoom.coerceIn(MIN_PHOTO_ZOOM, MAX_PHOTO_ZOOM),
         overlayDim = overlayDim.coerceIn(0f, MAX_OVERLAY_DIM),
         buttonGlassOpacity = buttonGlassOpacity.coerceIn(MIN_BUTTON_OPACITY, MAX_BUTTON_OPACITY),
+        bgBlurPercent = bgBlurPercent.coerceIn(0f, 1f),
+        buttonFrost = buttonFrost.coerceIn(0f, 1f),
+        buttonProjection = buttonProjection?.coerceIn(0f, 1f),
+        buttonShadow = buttonShadow?.coerceIn(0f, 1f),
     )
 
     companion object {
@@ -555,6 +577,7 @@ data class CustomBackgroundConfig(
         const val MAX_OVERLAY_DIM = 0.75f
         const val MIN_BUTTON_OPACITY = 0.20f
         const val MAX_BUTTON_OPACITY = 1.0f
+        const val DEFAULT_BUTTON_FROST = 0.50f
 
         val COLOR_PRESETS: List<String> = listOf(
             "#F8FAFC", "#F5EFE6", "#E2F2EE", "#EFE8FB",
@@ -580,6 +603,10 @@ object CustomBackgroundCodec {
             put("overlayDim", c.overlayDim.toDouble())
             put("overlayLight", c.overlayIsLight)
             put("glassOpacity", c.buttonGlassOpacity.toDouble())
+            put("bgBlur", c.bgBlurPercent.toDouble())
+            put("btnFrost", c.buttonFrost.toDouble())
+            c.buttonProjection?.let { put("btnProjection", it.toDouble()) }
+            c.buttonShadow?.let { put("btnShadow", it.toDouble()) }
         }.toString()
     }
 
@@ -587,6 +614,16 @@ object CustomBackgroundCodec {
         if (raw.isNullOrBlank()) return CustomBackgroundConfig()
         return runCatching {
             val obj = JSONObject(raw)
+            val projection = if (obj.has("btnProjection") && !obj.isNull("btnProjection")) {
+                obj.optDouble("btnProjection").toFloat().takeIf { !it.isNaN() }
+            } else null
+            val shadow = if (obj.has("btnShadow") && !obj.isNull("btnShadow")) {
+                obj.optDouble("btnShadow").toFloat().takeIf { !it.isNaN() }
+            } else null
+            val blur = obj.optDouble("bgBlur", 0.0).toFloat().let { if (it.isNaN()) 0f else it }
+            val frost = obj.optDouble("btnFrost", CustomBackgroundConfig.DEFAULT_BUTTON_FROST.toDouble())
+                .toFloat()
+                .let { if (it.isNaN()) CustomBackgroundConfig.DEFAULT_BUTTON_FROST else it }
             CustomBackgroundConfig(
                 mode = RemoteBackgroundMode.fromStored(obj.optString("mode")),
                 colorHex = obj.optString("colorHex", "#1E293B").ifBlank { "#1E293B" },
@@ -600,6 +637,10 @@ object CustomBackgroundCodec {
                 overlayDim = obj.optDouble("overlayDim", 0.25).toFloat(),
                 overlayIsLight = obj.optBoolean("overlayLight", false),
                 buttonGlassOpacity = obj.optDouble("glassOpacity", 0.85).toFloat(),
+                bgBlurPercent = blur,
+                buttonFrost = frost,
+                buttonProjection = projection,
+                buttonShadow = shadow,
             ).clamped()
         }.getOrDefault(CustomBackgroundConfig())
     }

@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -43,7 +44,9 @@ import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.DeviceSwitcherSheet
 import com.example.jaasremote.ui.components.PairingCodeDialog
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.LocalJaasButtonFinish
 import com.example.ui.theme.LocalJaasColors
+import com.example.ui.theme.LocalJaasSurfaceParams
 import com.example.ui.theme.rememberResolvedRemotePalette
 
 @Composable
@@ -281,13 +284,30 @@ fun RemoteHostScreen(
         }
     }
 
-    val resolvedPalette = rememberResolvedRemotePalette(
+    if (!uiState.isPreferencesLoaded) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(JaasTheme.colors.background),
+        )
+        return
+    }
+
+    val baseResolvedPalette = rememberResolvedRemotePalette(
         surfaceTheme = uiState.settings.remoteSurfaceTheme,
         customBackground = uiState.settings.customBackground,
         baseColors = JaasTheme.colors,
     )
+    val accentHex = uiState.activeProfile.customization.accentColorHex
+    val resolvedPalette = remember(baseResolvedPalette, accentHex, uiState.settings.remoteSurfaceTheme) {
+        baseResolvedPalette.withProfileAccent(accentHex, uiState.settings.remoteSurfaceTheme)
+    }
 
-    CompositionLocalProvider(LocalJaasColors provides resolvedPalette.extendedColors) {
+    CompositionLocalProvider(
+        LocalJaasColors provides resolvedPalette.extendedColors,
+        LocalJaasButtonFinish provides resolvedPalette.buttonFinish,
+        LocalJaasSurfaceParams provides resolvedPalette.surfaceParams,
+    ) {
         MaterialTheme(
             colorScheme = resolvedPalette.colorScheme,
             typography = MaterialTheme.typography,

@@ -2,6 +2,7 @@ package com.example.jaasremote.data.repository
 
 import com.example.jaasremote.data.discovery.TvDiscoveryManager
 import com.example.jaasremote.data.network.NetworkMonitor
+import com.example.jaasremote.data.preferences.HydratedAppPreferences
 import com.example.jaasremote.data.preferences.JaasPreferencesStore
 import com.example.jaasremote.data.protocol.bluetooth.BluetoothHidManager
 import com.example.jaasremote.data.security.ClientCertificateStore
@@ -52,6 +53,7 @@ class TvRepository @Inject constructor(
 ) {
     val devices: Flow<List<TvDevice>> = preferencesStore.devicesFlow
     val settings: Flow<AppSettings> = preferencesStore.settingsFlow
+    val hydratedPreferences: Flow<HydratedAppPreferences> = preferencesStore.hydratedPreferencesFlow
     val remoteCanvasLayout: Flow<List<RemoteCanvasItem>> = preferencesStore.remoteCanvasLayoutFlow
     val connectionState: StateFlow<ConnectionState> = connectionManager.connectionState
     val bluetoothState: StateFlow<BluetoothHidState> = bluetoothHidManager.state

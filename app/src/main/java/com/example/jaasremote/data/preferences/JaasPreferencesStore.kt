@@ -46,6 +46,17 @@ import javax.inject.Singleton
 private val Context.jaasDataStore: DataStore<Preferences> by preferencesDataStore(name = "jaas_remote_prefs")
 
 /**
+ * Atomic snapshot of all DataStore-backed startup preferences decoded from a single emission
+ * so cold-start rendering never mixes default fallbacks with persisted values.
+ */
+data class HydratedAppPreferences(
+    val settings: AppSettings,
+    val devices: List<TvDevice>,
+    val selectedDevice: TvDevice?,
+    val canvasItems: List<RemoteCanvasItem>,
+)
+
+/**
  * Local-only DataStore persistence for saved TVs and P1 preferences.
  * Zero cloud sync, zero analytics, zero sensitive private keys stored here.
  */
@@ -102,69 +113,87 @@ class JaasPreferencesStore @Inject constructor(
     }
 
     val remoteCanvasLayoutFlow: Flow<List<RemoteCanvasItem>> = context.jaasDataStore.data.map { prefs ->
+        decodeCanvasLayout(prefs)
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.jaasDataStore.data.map { prefs ->
+        decodeSettings(prefs)
+    }
+
+    val hydratedPreferencesFlow: Flow<HydratedAppPreferences> = context.jaasDataStore.data.map { prefs ->
+        val settings = decodeSettings(prefs)
+        val devices = decodeDevices(prefs[Keys.SAVED_DEVICES_JSON].orEmpty())
+        val selected = devices.firstOrNull { it.id == settings.selectedDeviceId } ?: devices.firstOrNull()
+        HydratedAppPreferences(
+            settings = settings,
+            devices = devices,
+            selectedDevice = selected,
+            canvasItems = decodeCanvasLayout(prefs),
+        )
+    }
+
+    private fun decodeCanvasLayout(prefs: Preferences): List<RemoteCanvasItem> {
         val schema = prefs[Keys.REMOTE_LAYOUT_SCHEMA_VERSION] ?: 1
-        if (schema < RemoteGridEngine.LEGACY_V2_SCHEMA) {
+        return if (schema < RemoteGridEngine.LEGACY_V2_SCHEMA) {
             emptyList()
         } else {
             RemoteCanvasCodec.decode(prefs[Keys.REMOTE_CANVAS_LAYOUT_JSON].orEmpty())
         }
     }
 
-    val settingsFlow: Flow<AppSettings> = context.jaasDataStore.data.map { prefs ->
-        AppSettings(
-            selectedDeviceId = prefs[Keys.SELECTED_DEVICE_ID],
-            uiStyle = prefs[Keys.UI_STYLE]?.let { raw ->
-                runCatching { UiStyle.valueOf(raw) }.getOrNull()
-            } ?: UiStyle.LIQUID_GLASS,
-            autoConnect = prefs[Keys.AUTO_CONNECT] ?: true,
-            autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
-            vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
-            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
-            touchpadSensitivity = (prefs[Keys.TOUCHPAD_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
-            showFavoriteAppsStrip = prefs[Keys.SHOW_FAVORITE_APPS_STRIP] ?: true,
-            activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: RemoteProfile.ID_STANDARD,
-            themeMode = prefs[Keys.APP_THEME_MODE]?.let { raw ->
-                runCatching { AppThemeMode.valueOf(raw) }.getOrNull()
-            } ?: AppThemeMode.LIGHT,
-            preferredTransport = prefs[Keys.PREFERRED_TRANSPORT]?.let { raw ->
-                runCatching { RemoteTransport.valueOf(raw) }.getOrNull()
-            } ?: RemoteTransport.BLUETOOTH,
-            lastBtHostAddress = prefs[Keys.LAST_BT_HOST_ADDRESS]?.takeIf { it.isNotBlank() },
-            lastBtHostName = prefs[Keys.LAST_BT_HOST_NAME]?.takeIf { it.isNotBlank() },
-            btHidAvailable = when (prefs[Keys.BT_HID_AVAILABLE]) {
-                "true" -> true
-                "false" -> false
-                else -> null
-            },
-            usePhoneVolumeKeys = prefs[Keys.USE_PHONE_VOLUME_KEYS] ?: true,
-            showMediaTab = prefs[Keys.SHOW_MEDIA_TAB] ?: false,
-            showNumpadTab = prefs[Keys.SHOW_NUMPAD_TAB] ?: false,
-            remoteScreenModel = RemoteScreenModel.fromStored(prefs[Keys.REMOTE_SCREEN_MODEL]),
-            remoteSurfaceTheme = prefs[Keys.REMOTE_SURFACE_THEME]?.let { raw ->
-                RemoteSurfaceTheme.fromStored(raw)
-            } ?: RemoteSurfaceTheme.MINT_BREEZE,
-            dPadStyle = DPadStyle.fromStored(prefs[Keys.D_PAD_STYLE]),
-            quadCornerButtons = QuadCornerCodec.decode(prefs[Keys.QUAD_CORNER_BUTTONS_JSON]),
-            gridSpacing = GridSpacingPreset.fromStored(prefs[Keys.GRID_SPACING_PRESET]),
-            customBackground = CustomBackgroundCodec.decode(prefs[Keys.CUSTOM_BACKGROUND_JSON]),
-            transportBarConfig = TransportBarCodec.decode(prefs[Keys.TRANSPORT_BAR_CONFIG_JSON]),
-            modeTabBarConfig = ModeTabBarCodec.decode(prefs[Keys.MODE_TAB_BAR_CONFIG_JSON]),
-            editorPanelDockPosition = EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]),
-            editInspectorSplitFraction = clampEditInspectorSplitFraction(
-                prefs[Keys.EDIT_INSPECTOR_SPLIT_FRACTION] ?: DEFAULT_EDIT_INSPECTOR_SPLIT,
-            ),
-            editInspectorOnStart = prefs[Keys.EDIT_INSPECTOR_ON_START]
-                ?: (EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]) == EditorPanelDockPosition.TOP),
-            editInspectorVerticalMode = when (prefs[Keys.EDIT_INSPECTOR_VERTICAL_MODE]) {
-                "vertical" -> true
-                "horizontal" -> false
-                else -> null
-            },
-            canvasLayoutMode = CanvasLayoutMode.fromStored(prefs[Keys.CANVAS_LAYOUT_MODE]),
-            hapticIntensity = HapticIntensity.fromStored(prefs[Keys.HAPTIC_INTENSITY]),
-            autoSwitchTransport = prefs[Keys.AUTO_SWITCH_TRANSPORT] ?: true,
-        )
-    }
+    private fun decodeSettings(prefs: Preferences): AppSettings = AppSettings(
+        selectedDeviceId = prefs[Keys.SELECTED_DEVICE_ID],
+        uiStyle = prefs[Keys.UI_STYLE]?.let { raw ->
+            runCatching { UiStyle.valueOf(raw) }.getOrNull()
+        } ?: UiStyle.LIQUID_GLASS,
+        autoConnect = prefs[Keys.AUTO_CONNECT] ?: true,
+        autoReconnect = prefs[Keys.AUTO_RECONNECT] ?: true,
+        vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
+        keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
+        touchpadSensitivity = (prefs[Keys.TOUCHPAD_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
+        showFavoriteAppsStrip = prefs[Keys.SHOW_FAVORITE_APPS_STRIP] ?: true,
+        activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: RemoteProfile.ID_STANDARD,
+        themeMode = prefs[Keys.APP_THEME_MODE]?.let { raw ->
+            runCatching { AppThemeMode.valueOf(raw) }.getOrNull()
+        } ?: AppThemeMode.LIGHT,
+        preferredTransport = prefs[Keys.PREFERRED_TRANSPORT]?.let { raw ->
+            runCatching { RemoteTransport.valueOf(raw) }.getOrNull()
+        } ?: RemoteTransport.BLUETOOTH,
+        lastBtHostAddress = prefs[Keys.LAST_BT_HOST_ADDRESS]?.takeIf { it.isNotBlank() },
+        lastBtHostName = prefs[Keys.LAST_BT_HOST_NAME]?.takeIf { it.isNotBlank() },
+        btHidAvailable = when (prefs[Keys.BT_HID_AVAILABLE]) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        },
+        usePhoneVolumeKeys = prefs[Keys.USE_PHONE_VOLUME_KEYS] ?: true,
+        showMediaTab = prefs[Keys.SHOW_MEDIA_TAB] ?: false,
+        showNumpadTab = prefs[Keys.SHOW_NUMPAD_TAB] ?: false,
+        remoteScreenModel = RemoteScreenModel.fromStored(prefs[Keys.REMOTE_SCREEN_MODEL]),
+        remoteSurfaceTheme = prefs[Keys.REMOTE_SURFACE_THEME]?.let { raw ->
+            RemoteSurfaceTheme.fromStored(raw)
+        } ?: RemoteSurfaceTheme.MINT_BREEZE,
+        dPadStyle = DPadStyle.fromStored(prefs[Keys.D_PAD_STYLE]),
+        quadCornerButtons = QuadCornerCodec.decode(prefs[Keys.QUAD_CORNER_BUTTONS_JSON]),
+        gridSpacing = GridSpacingPreset.fromStored(prefs[Keys.GRID_SPACING_PRESET]),
+        customBackground = CustomBackgroundCodec.decode(prefs[Keys.CUSTOM_BACKGROUND_JSON]),
+        transportBarConfig = TransportBarCodec.decode(prefs[Keys.TRANSPORT_BAR_CONFIG_JSON]),
+        modeTabBarConfig = ModeTabBarCodec.decode(prefs[Keys.MODE_TAB_BAR_CONFIG_JSON]),
+        editorPanelDockPosition = EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]),
+        editInspectorSplitFraction = clampEditInspectorSplitFraction(
+            prefs[Keys.EDIT_INSPECTOR_SPLIT_FRACTION] ?: DEFAULT_EDIT_INSPECTOR_SPLIT,
+        ),
+        editInspectorOnStart = prefs[Keys.EDIT_INSPECTOR_ON_START]
+            ?: (EditorPanelDockPosition.fromStored(prefs[Keys.EDITOR_PANEL_DOCK_POSITION]) == EditorPanelDockPosition.TOP),
+        editInspectorVerticalMode = when (prefs[Keys.EDIT_INSPECTOR_VERTICAL_MODE]) {
+            "vertical" -> true
+            "horizontal" -> false
+            else -> null
+        },
+        canvasLayoutMode = CanvasLayoutMode.fromStored(prefs[Keys.CANVAS_LAYOUT_MODE]),
+        hapticIntensity = HapticIntensity.fromStored(prefs[Keys.HAPTIC_INTENSITY]),
+        autoSwitchTransport = prefs[Keys.AUTO_SWITCH_TRANSPORT] ?: true,
+    )
 
     suspend fun upsertDevice(device: TvDevice, select: Boolean = true) {
         context.jaasDataStore.edit { prefs ->

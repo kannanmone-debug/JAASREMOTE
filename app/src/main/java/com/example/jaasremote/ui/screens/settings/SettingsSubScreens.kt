@@ -63,6 +63,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -75,16 +79,24 @@ import com.example.jaasremote.domain.connection.TransportFailoverPolicy
 import com.example.jaasremote.domain.model.AppThemeMode
 import com.example.jaasremote.domain.model.BluetoothHidStatus
 import com.example.jaasremote.domain.model.ConnectionState
+import com.example.jaasremote.domain.model.GradientDirection
 import com.example.jaasremote.domain.model.HapticIntensity
 import com.example.jaasremote.domain.model.ProtocolType
+import com.example.jaasremote.domain.model.RemoteBackgroundMode
 import com.example.jaasremote.domain.model.RemoteTransport
 import com.example.jaasremote.domain.model.UiStyle
 import com.example.jaasremote.ui.components.JaasHapticType
+import com.example.jaasremote.ui.components.RemoteBackgroundPhotoLayer
 import com.example.jaasremote.ui.components.ThemeAndBackgroundPicker
+import com.example.jaasremote.ui.components.iosLiquidGlassSurface
 import com.example.jaasremote.ui.components.jaasSpringPress
 import com.example.jaasremote.ui.components.performJaasHaptic
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.LocalJaasButtonFinish
+import com.example.ui.theme.LocalJaasColors
+import com.example.ui.theme.LocalJaasSurfaceParams
 import com.example.ui.theme.rememberResolvedRemotePalette
+import java.io.File
 
 @Composable
 internal fun SettingsPageScaffold(
@@ -481,40 +493,46 @@ fun ThemesAndBackgroundSettingsScreen(
     val colors = JaasTheme.colors
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val customBg = uiState.settings.customBackground
     val previewPalette = rememberResolvedRemotePalette(
         surfaceTheme = uiState.settings.remoteSurfaceTheme,
-        customBackground = uiState.settings.customBackground,
+        customBackground = customBg,
         baseColors = colors,
     )
     val previewBrush = if (previewPalette.gradientStops.size >= 2) {
-        Brush.linearGradient(previewPalette.gradientStops)
+        if (previewPalette.gradientDirection == GradientDirection.DIAGONAL) {
+            Brush.linearGradient(previewPalette.gradientStops)
+        } else {
+            Brush.verticalGradient(previewPalette.gradientStops)
+        }
     } else {
-        Brush.linearGradient(
+        Brush.verticalGradient(
             listOf(previewPalette.extendedColors.background, previewPalette.extendedColors.surface),
         )
     }
     val previewAccent = previewPalette.extendedColors.accent
     val previewDark = previewPalette.extendedColors.isDark
-    val previewIsFlat = previewPalette.buttonFinish.isFlat
+    val previewParams = previewPalette.surfaceParams
+    val previewIsFlat = previewParams.isVisuallyFlat
+    val previewPhotoFile = remember(previewPalette.customPhotoPath) {
+        previewPalette.customPhotoPath?.let { path -> File(path).takeIf { it.exists() } }
+    }
+    val bgBlur = previewParams.bgBlurPercent.coerceIn(0f, 1f)
+    val orbSpread = 1f + bgBlur * 0.55f
+    val orbSoften = 1f - bgBlur * 0.30f
 
     SettingsPageScaffold(
         title = SettingsDestination.THEMES_BACKGROUND.title,
         onBack = onBack,
         backTag = "themes_bg_back_button",
     ) {
-        // Compact live Theme Preview Card
+        // Live Interactive Surface Preview Card reflecting exact BG Blur, Opacity, Frost, Projection & Shadow
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(84.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .then(
-                    if (previewIsFlat) {
-                        Modifier.background(previewPalette.extendedColors.background)
-                    } else {
-                        Modifier.background(previewBrush)
-                    },
-                )
+                .height(138.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(previewBrush)
                 .border(
                     1.dp,
                     when {
@@ -522,76 +540,169 @@ fun ThemesAndBackgroundSettingsScreen(
                         previewDark -> Color.White.copy(alpha = 0.24f)
                         else -> previewAccent.copy(alpha = 0.28f)
                     },
-                    RoundedCornerShape(20.dp),
+                    RoundedCornerShape(22.dp),
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp)
                 .testTag("themes_live_preview_card"),
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = uiState.settings.remoteSurfaceTheme.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = previewPalette.extendedColors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            if (customBg.mode == RemoteBackgroundMode.CUSTOM_PHOTO && previewPhotoFile != null) {
+                RemoteBackgroundPhotoLayer(
+                    photoFile = previewPhotoFile,
+                    config = customBg,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (!previewIsFlat || bgBlur > 0.02f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val primaryAlpha = (if (previewDark) 0.28f else 0.24f) * orbSoften
+                    val secondaryAlpha = (if (previewDark) 0.22f else 0.18f) * orbSoften
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(previewAccent.copy(alpha = primaryAlpha), Color.Transparent),
+                            center = Offset(size.width * 0.18f, size.height * 0.22f),
+                            radius = size.maxDimension * 0.52f * orbSpread,
+                        ),
+                        center = Offset(size.width * 0.18f, size.height * 0.22f),
+                        radius = size.maxDimension * 0.52f * orbSpread,
                     )
-                    Text(
-                        text = "${previewPalette.buttonFinish.label} · ${uiState.settings.uiStyle.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }} · ${uiState.settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = previewPalette.extendedColors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                (if (previewDark) Color(0xFF6366F1) else Color(0xFFFFFFFF)).copy(alpha = secondaryAlpha),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.85f, size.height * 0.80f),
+                            radius = size.maxDimension * 0.56f * orbSpread,
+                        ),
+                        center = Offset(size.width * 0.85f, size.height * 0.80f),
+                        radius = size.maxDimension * 0.56f * orbSpread,
                     )
                 }
+            }
+            if (previewPalette.overlayScrimColor.alpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(previewPalette.overlayScrimColor),
+                )
+            }
+
+            CompositionLocalProvider(
+                LocalJaasColors provides previewPalette.extendedColors,
+                LocalJaasButtonFinish provides previewPalette.buttonFinish,
+                LocalJaasSurfaceParams provides previewParams,
+            ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(previewAccent)
-                            .border(
-                                width = if (previewIsFlat) 1.dp else 1.5.dp,
-                                color = if (previewIsFlat) previewPalette.extendedColors.buttonBorder else Color.White.copy(alpha = 0.85f),
-                                shape = CircleShape,
-                            ),
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                when {
-                                    previewIsFlat -> previewPalette.extendedColors.buttonSurface
-                                    previewDark -> Color.White.copy(alpha = 0.88f)
-                                    else -> Color.White.copy(alpha = 0.72f)
-                                },
-                            )
-                            .border(
-                                1.dp,
-                                if (previewIsFlat) previewPalette.extendedColors.buttonBorder else Color.White.copy(alpha = 0.90f),
-                                RoundedCornerShape(16.dp),
-                            )
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "Remote",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                previewIsFlat -> previewPalette.extendedColors.textPrimary
-                                previewDark -> Color(0xFF14181F)
-                                else -> previewAccent
-                            },
+                            text = uiState.settings.remoteSurfaceTheme.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = previewPalette.extendedColors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        Text(
+                            text = "${if (previewIsFlat) "Plain Flat" else "Glass Projection"} · ${customBg.mode.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = previewPalette.extendedColors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(previewAccent),
+                            )
+                            Text(
+                                text = "Opacity ${(previewParams.buttonOpacity * 100f).toInt()}% · Frost ${(previewParams.buttonFrost * 100f).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = previewPalette.extendedColors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    // Live mini remote buttons reflecting every surface slider in real time
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .iosLiquidGlassSurface(
+                                        shape = CircleShape,
+                                        transparency = previewParams.buttonOpacity,
+                                        tintOverride = previewPalette.extendedColors.error,
+                                        accentColor = previewAccent,
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PowerSettingsNew,
+                                    contentDescription = "Preview power button",
+                                    tint = previewPalette.extendedColors.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .iosLiquidGlassSurface(
+                                        shape = CircleShape,
+                                        transparency = previewParams.buttonOpacity,
+                                        accentColor = previewAccent,
+                                        isActive = false,
+                                    ),
+                            ) {
+                                Text(
+                                    text = "OK",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = previewPalette.extendedColors.textPrimary,
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .iosLiquidGlassSurface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    transparency = previewParams.buttonOpacity,
+                                    accentColor = previewAccent,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = "Remote",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = previewPalette.extendedColors.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

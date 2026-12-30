@@ -1,5 +1,6 @@
 package com.example.jaasremote.ui.components
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -309,9 +311,19 @@ fun ThemeAndBackgroundPicker(
                         .sizeIn(minWidth = 56.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
+                            val wasCustom = customBackground.mode != RemoteBackgroundMode.THEME_DEFAULT
                             onSelectTheme(theme)
-                            if (customBackground.mode != RemoteBackgroundMode.THEME_DEFAULT) {
-                                onCustomBackgroundChange(customBackground.copy(mode = RemoteBackgroundMode.THEME_DEFAULT))
+                            if (wasCustom || customBackground.buttonProjection != null || customBackground.buttonShadow != null) {
+                                onCustomBackgroundChange(
+                                    customBackground.copy(
+                                        mode = RemoteBackgroundMode.THEME_DEFAULT,
+                                        buttonProjection = null,
+                                        buttonShadow = null,
+                                    ),
+                                )
+                            }
+                            if (wasCustom) {
+                                Toast.makeText(context, "Theme applied", Toast.LENGTH_SHORT).show()
                             }
                         }
                         .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -469,11 +481,6 @@ fun ThemeAndBackgroundPicker(
                         }
                     }
                 }
-                GlassOpacitySliderRow(
-                    opacity = customBackground.buttonGlassOpacity,
-                    accent = colors.accent,
-                    onChange = { onCustomBackgroundChange(customBackground.copy(buttonGlassOpacity = it)) },
-                )
             }
 
             RemoteBackgroundMode.CUSTOM_GRADIENT -> {
@@ -544,7 +551,7 @@ fun ThemeAndBackgroundPicker(
                         }
                     }
                 }
-                ScrimAndGlassSliders(
+                ScrimSliderRow(
                     customBackground = customBackground,
                     accent = colors.accent,
                     onChange = onCustomBackgroundChange,
@@ -682,7 +689,7 @@ fun ThemeAndBackgroundPicker(
                             .testTag("photo_zoom_slider"),
                     )
                 }
-                ScrimAndGlassSliders(
+                ScrimSliderRow(
                     customBackground = customBackground,
                     accent = colors.accent,
                     onChange = onCustomBackgroundChange,
@@ -691,6 +698,13 @@ fun ThemeAndBackgroundPicker(
 
             RemoteBackgroundMode.THEME_DEFAULT -> Unit
         }
+
+        SurfaceFinishSlidersSection(
+            selectedTheme = selectedTheme,
+            customBackground = customBackground,
+            accent = colors.accent,
+            onChange = onCustomBackgroundChange,
+        )
     }
 }
 
@@ -1470,7 +1484,7 @@ private fun BarOptionPill(
 }
 
 @Composable
-private fun ScrimAndGlassSliders(
+private fun ScrimSliderRow(
     customBackground: CustomBackgroundConfig,
     accent: Color,
     onChange: (CustomBackgroundConfig) -> Unit,
@@ -1502,40 +1516,148 @@ private fun ScrimAndGlassSliders(
                 .testTag("scrim_dim_slider"),
         )
     }
-    GlassOpacitySliderRow(
-        opacity = customBackground.buttonGlassOpacity,
-        accent = accent,
-        onChange = { onChange(customBackground.copy(buttonGlassOpacity = it)) },
-    )
 }
 
 @Composable
-private fun GlassOpacitySliderRow(
-    opacity: Float,
+private fun SurfaceFinishSlidersSection(
+    selectedTheme: RemoteSurfaceTheme,
+    customBackground: CustomBackgroundConfig,
     accent: Color,
-    onChange: (Float) -> Unit,
+    onChange: (CustomBackgroundConfig) -> Unit,
 ) {
     val colors = JaasTheme.colors
-    val safeOpacity = opacity.coerceIn(
+    val latestBg by rememberUpdatedState(customBackground)
+    val safeOpacity = customBackground.buttonGlassOpacity.coerceIn(
         CustomBackgroundConfig.MIN_BUTTON_OPACITY,
         CustomBackgroundConfig.MAX_BUTTON_OPACITY,
     )
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val safeBlur = customBackground.bgBlurPercent.coerceIn(0f, 1f)
+    val safeFrost = customBackground.buttonFrost.coerceIn(0f, 1f)
+    val effectiveProjection = customBackground.effectiveButtonProjection(selectedTheme)
+    val effectiveShadow = customBackground.effectiveButtonShadow(selectedTheme)
+    val hasCustomFinish = safeBlur > 0.005f ||
+        kotlin.math.abs(safeFrost - CustomBackgroundConfig.DEFAULT_BUTTON_FROST) > 0.005f ||
+        customBackground.buttonProjection != null ||
+        customBackground.buttonShadow != null ||
+        kotlin.math.abs(safeOpacity - 0.85f) > 0.005f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceElevated.copy(alpha = if (colors.isDark) 0.55f else 0.72f))
+            .border(1.dp, colors.buttonBorder.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Surface & Glass Controls",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textSecondary,
+            )
+            if (hasCustomFinish) {
+                TextButton(
+                    onClick = {
+                        onChange(
+                            latestBg.copy(
+                                buttonGlassOpacity = 0.85f,
+                                bgBlurPercent = 0f,
+                                buttonFrost = CustomBackgroundConfig.DEFAULT_BUTTON_FROST,
+                                buttonProjection = null,
+                                buttonShadow = null,
+                            ),
+                        )
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("reset_surface_finish_button"),
+                ) {
+                    Text("Reset Finish", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
+        SurfaceSliderRow(
+            label = "Button Opacity",
+            value = safeOpacity,
+            valueRange = CustomBackgroundConfig.MIN_BUTTON_OPACITY..CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+            valueText = "${(safeOpacity * 100f).roundToInt()}%",
+            accent = accent,
+            testTag = "button_opacity_slider",
+            onValueChange = { onChange(latestBg.copy(buttonGlassOpacity = it)) },
+        )
+        SurfaceSliderRow(
+            label = "BG Blur",
+            value = safeBlur,
+            valueRange = 0f..1f,
+            valueText = "${(safeBlur * 100f).roundToInt()}%",
+            accent = accent,
+            testTag = "bg_blur_slider",
+            onValueChange = { onChange(latestBg.copy(bgBlurPercent = it)) },
+        )
+        SurfaceSliderRow(
+            label = "Button Frost",
+            value = safeFrost,
+            valueRange = 0f..1f,
+            valueText = "${(safeFrost * 100f).roundToInt()}%",
+            accent = accent,
+            testTag = "button_frost_slider",
+            onValueChange = { onChange(latestBg.copy(buttonFrost = it)) },
+        )
+        SurfaceSliderRow(
+            label = "Button Projection",
+            value = effectiveProjection,
+            valueRange = 0f..1f,
+            valueText = "${(effectiveProjection * 100f).roundToInt()}%",
+            accent = accent,
+            testTag = "button_projection_slider",
+            onValueChange = { onChange(latestBg.copy(buttonProjection = it)) },
+        )
+        SurfaceSliderRow(
+            label = "Button Shadow",
+            value = effectiveShadow,
+            valueRange = 0f..1f,
+            valueText = "${(effectiveShadow * 100f).roundToInt()}%",
+            accent = accent,
+            testTag = "button_shadow_slider",
+            onValueChange = { onChange(latestBg.copy(buttonShadow = it)) },
+        )
+    }
+}
+
+@Composable
+private fun SurfaceSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    accent: Color,
+    testTag: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val colors = JaasTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Button Transparency", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
-            Text("${(safeOpacity * 100f).roundToInt()}%", style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+            Text(valueText, style = MaterialTheme.typography.labelSmall, color = colors.textPrimary)
         }
         Slider(
-            value = safeOpacity,
-            onValueChange = onChange,
-            valueRange = CustomBackgroundConfig.MIN_BUTTON_OPACITY..CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("button_transparency_slider"),
+                .testTag(testTag),
         )
     }
 }

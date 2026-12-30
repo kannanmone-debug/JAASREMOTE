@@ -186,7 +186,11 @@ fun ModeSelectorBar(
                 label = "mode_sliding_pill_x",
             )
             val pillHeight = tabMinHeight + if (config.size == ModeBarSize.SLIM) 4.dp else 8.dp
-            val isPlainFlatTheme = JaasTheme.isPlainFlat || config.appearance == RemoteCanvasAppearance.PLAIN_FLAT
+            val sp = JaasTheme.surfaceParams
+            val pillProj = sp.buttonProjection.coerceIn(0f, 1f)
+            val pillShadow = sp.buttonShadow.coerceIn(0f, 1f)
+            val pillOpacity = sp.buttonOpacity.coerceIn(0.20f, 1f)
+            val isPlainFlatTheme = sp.isVisuallyFlat || config.appearance == RemoteCanvasAppearance.PLAIN_FLAT
             // Sliding active pill gliding smoothly on GPU translationX
             Box(
                 modifier = Modifier
@@ -197,27 +201,34 @@ fun ModeSelectorBar(
                         if (isPlainFlatTheme) {
                             Modifier
                                 .clip(innerTabShape)
-                                .background(colors.accent)
+                                .background(colors.accent.copy(alpha = pillOpacity.coerceAtLeast(0.55f)))
                                 .border(0.dp, Color.Transparent, innerTabShape)
                         } else {
                             Modifier
-                                .shadow(
-                                    elevation = 6.dp,
-                                    shape = innerTabShape,
-                                    ambientColor = if (colors.isDark) Color.White.copy(alpha = 0.22f) else colors.accent.copy(alpha = 0.22f),
-                                    spotColor = colors.shadow,
+                                .then(
+                                    if (pillShadow > 0.01f) {
+                                        Modifier.shadow(
+                                            elevation = ((6f * pillShadow / 0.45f).coerceIn(0f, 14f)).dp,
+                                            shape = innerTabShape,
+                                            ambientColor = if (colors.isDark) Color.White.copy(alpha = 0.22f) else colors.accent.copy(alpha = 0.22f),
+                                            spotColor = colors.shadow,
+                                        )
+                                    } else Modifier,
                                 )
                                 .clip(innerTabShape)
                                 .background(
                                     if (colors.isDark) {
                                         Brush.verticalGradient(
-                                            listOf(Color.White.copy(alpha = 0.94f), Color.White.copy(alpha = 0.86f)),
+                                            listOf(
+                                                Color.White.copy(alpha = (0.94f * pillOpacity.coerceAtLeast(0.45f)).coerceIn(0.4f, 0.98f)),
+                                                Color.White.copy(alpha = (0.86f * pillOpacity.coerceAtLeast(0.45f)).coerceIn(0.35f, 0.95f)),
+                                            ),
                                         )
                                     } else {
                                         Brush.verticalGradient(
                                             listOf(
-                                                Color.White.copy(alpha = 0.97f),
-                                                colors.okSurface.copy(alpha = 0.93f),
+                                                Color.White.copy(alpha = (0.97f * pillOpacity.coerceAtLeast(0.45f)).coerceIn(0.4f, 0.99f)),
+                                                colors.okSurface.copy(alpha = (0.93f * pillOpacity.coerceAtLeast(0.45f)).coerceIn(0.35f, 0.96f)),
                                             ),
                                         )
                                     },
@@ -226,9 +237,9 @@ fun ModeSelectorBar(
                                     width = if (colors.isDark) 1.dp else 1.25.dp,
                                     brush = Brush.linearGradient(
                                         listOf(
-                                            Color.White.copy(alpha = 0.96f),
-                                            colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.52f),
-                                            Color.White.copy(alpha = 0.80f),
+                                            lerp(colors.buttonBorder, Color.White.copy(alpha = 0.96f), pillProj),
+                                            colors.accent.copy(alpha = (if (colors.isDark) 0.22f else 0.52f) * (0.4f + 0.6f * pillProj)),
+                                            lerp(colors.buttonBorder, Color.White.copy(alpha = 0.80f), pillProj),
                                         ),
                                     ),
                                     shape = innerTabShape,
@@ -395,11 +406,16 @@ fun ModeSelectorBar(
         }
         RemoteCanvasAppearance.SOLID,
         RemoteCanvasAppearance.LIQUID_GLASS -> {
-            if (JaasTheme.isPlainFlat) {
+            val spBar = JaasTheme.surfaceParams
+            val barOpacity = spBar.buttonOpacity.coerceIn(0.20f, 1f)
+            val barProj = spBar.buttonProjection.coerceIn(0f, 1f)
+            val barFrost = spBar.buttonFrost.coerceIn(0f, 1f)
+            val barShadow = spBar.buttonShadow.coerceIn(0f, 1f)
+            if (spBar.isVisuallyFlat) {
                 Box(
                     modifier = outerMod
                         .clip(shape)
-                        .background(colors.buttonSurface)
+                        .background(colors.buttonSurface.copy(alpha = barOpacity))
                         .border(1.dp, if (isEditMode && isSelected) colors.accent else colors.buttonBorder, shape)
                         .then(if (isEditMode && onEditTap != null) Modifier.clickable { onEditTap() } else Modifier),
                 ) {
@@ -408,13 +424,22 @@ fun ModeSelectorBar(
             } else if (!colors.isDark) {
                 Box(
                     modifier = outerMod
-                        .shadow(5.dp, shape, ambientColor = colors.accent.copy(alpha = 0.14f), spotColor = colors.shadow)
+                        .then(
+                            if (barShadow > 0.01f) {
+                                Modifier.shadow(
+                                    ((5f * barShadow / 0.45f).coerceIn(0f, 12f)).dp,
+                                    shape,
+                                    ambientColor = colors.accent.copy(alpha = 0.14f),
+                                    spotColor = colors.shadow,
+                                )
+                            } else Modifier,
+                        )
                         .clip(shape)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.42f),
-                                    colors.divider.copy(alpha = 0.36f),
+                                    Color.White.copy(alpha = ((0.26f + 0.44f * barFrost) * barOpacity).coerceIn(0.12f, 0.94f)),
+                                    colors.divider.copy(alpha = ((0.26f + 0.24f * barFrost) * barOpacity).coerceIn(0.10f, 0.86f)),
                                 ),
                             ),
                         )
@@ -422,9 +447,9 @@ fun ModeSelectorBar(
                             1.25.dp,
                             Brush.linearGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.92f),
-                                    colors.accent.copy(alpha = 0.18f),
-                                    Color.White.copy(alpha = 0.68f),
+                                    lerp(colors.buttonBorder, Color.White.copy(alpha = 0.92f), barProj),
+                                    colors.accent.copy(alpha = 0.18f * barProj),
+                                    lerp(colors.buttonBorder, Color.White.copy(alpha = 0.68f), barProj),
                                 ),
                             ),
                             shape,

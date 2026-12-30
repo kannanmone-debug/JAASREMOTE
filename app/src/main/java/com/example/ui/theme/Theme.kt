@@ -245,9 +245,27 @@ val JaasShapes = Shapes(
     extraLarge = RoundedCornerShape(36.dp),
 )
 
+/**
+ * Live surface parameters shared across every remote button, bar, D-Pad, slider, and preview card
+ * so changes to BG Blur, Button Opacity, Button Frost, Button Projection, and Button Shadow apply
+ * instantaneously with zero restart and zero `Modifier.blur(`.
+ */
+@Immutable
+data class JaasSurfaceParams(
+    val bgBlurPercent: Float = 0f,
+    val buttonOpacity: Float = 0.85f,
+    val buttonFrost: Float = CustomBackgroundConfig.DEFAULT_BUTTON_FROST,
+    val buttonProjection: Float = 0.85f,
+    val buttonShadow: Float = 0.45f,
+) {
+    val isVisuallyFlat: Boolean
+        get() = buttonProjection <= 0.02f && buttonShadow <= 0.02f
+}
+
 val LocalJaasColors = staticCompositionLocalOf { DarkJaasColors }
 val LocalJaasThemeTokens = LocalJaasColors
 val LocalJaasButtonFinish = staticCompositionLocalOf { ThemeButtonFinish.GLASS_PROJECTION }
+val LocalJaasSurfaceParams = staticCompositionLocalOf { JaasSurfaceParams() }
 
 object JaasTheme {
     val colors: JaasExtendedColors
@@ -270,10 +288,16 @@ object JaasTheme {
         @ReadOnlyComposable
         get() = LocalJaasButtonFinish.current
 
+    val surfaceParams: JaasSurfaceParams
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalJaasSurfaceParams.current
+
     val isPlainFlat: Boolean
         @Composable
         @ReadOnlyComposable
-        get() = LocalJaasButtonFinish.current == ThemeButtonFinish.PLAIN_FLAT
+        get() = LocalJaasButtonFinish.current == ThemeButtonFinish.PLAIN_FLAT &&
+            LocalJaasSurfaceParams.current.isVisuallyFlat
 
     /**
      * Resolves a user-selected accent hex color safely with high contrast in both themes.
@@ -357,9 +381,45 @@ fun JaasRemoteTheme(
         resolvedScheme = baseScheme
     }
 
+    val resolvedSurfaceParams = if (surfaceTheme != null) {
+        remember(surfaceTheme, customBackground) {
+            val proj = customBackground.effectiveButtonProjection(surfaceTheme)
+            val shdw = customBackground.effectiveButtonShadow(surfaceTheme)
+            JaasSurfaceParams(
+                bgBlurPercent = customBackground.bgBlurPercent.coerceIn(0f, 1f),
+                buttonOpacity = customBackground.buttonGlassOpacity.coerceIn(
+                    CustomBackgroundConfig.MIN_BUTTON_OPACITY,
+                    CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+                ),
+                buttonFrost = customBackground.buttonFrost.coerceIn(0f, 1f),
+                buttonProjection = proj,
+                buttonShadow = shdw,
+            )
+        }
+    } else {
+        JaasSurfaceParams(
+            bgBlurPercent = customBackground.bgBlurPercent.coerceIn(0f, 1f),
+            buttonOpacity = customBackground.buttonGlassOpacity.coerceIn(
+                CustomBackgroundConfig.MIN_BUTTON_OPACITY,
+                CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+            ),
+            buttonFrost = customBackground.buttonFrost.coerceIn(0f, 1f),
+            buttonProjection = customBackground.buttonProjection?.coerceIn(0f, 1f)
+                ?: if (resolvedColors.buttonFinish == ThemeButtonFinish.PLAIN_FLAT) 0f else 0.85f,
+            buttonShadow = customBackground.buttonShadow?.coerceIn(0f, 1f)
+                ?: if (resolvedColors.buttonFinish == ThemeButtonFinish.PLAIN_FLAT) 0f else 0.45f,
+        )
+    }
+    val effectiveFinish = if (resolvedSurfaceParams.isVisuallyFlat) {
+        ThemeButtonFinish.PLAIN_FLAT
+    } else {
+        ThemeButtonFinish.GLASS_PROJECTION
+    }
+
     CompositionLocalProvider(
         LocalJaasColors provides resolvedColors,
-        LocalJaasButtonFinish provides resolvedColors.buttonFinish,
+        LocalJaasButtonFinish provides effectiveFinish,
+        LocalJaasSurfaceParams provides resolvedSurfaceParams,
     ) {
         MaterialTheme(
             colorScheme = resolvedScheme,
@@ -401,6 +461,7 @@ data class ResolvedRemotePalette(
     val buttonSurfaceOpacity: Float,
     val isDark: Boolean,
     val buttonFinish: ThemeButtonFinish = extendedColors.buttonFinish,
+    val surfaceParams: JaasSurfaceParams = JaasSurfaceParams(),
 ) {
     fun withProfileAccent(
         accentColorHex: String?,
@@ -543,13 +604,24 @@ fun rememberResolvedRemotePalette(
                         surfaceTheme.gradientEndHex?.let { parseAccentColor(it) },
                     )
                 }
-                val finalColors = if (!isFlatTheme && stops.isNotEmpty()) {
-                    baseExtended.copy(
-                        buttonSurface = baseExtended.buttonSurface.copy(alpha = customBackground.buttonGlassOpacity),
-                    )
-                } else {
-                    baseExtended
-                }
+                val safeOpacity = customBackground.buttonGlassOpacity.coerceIn(
+                    CustomBackgroundConfig.MIN_BUTTON_OPACITY,
+                    CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+                )
+                val proj = customBackground.effectiveButtonProjection(surfaceTheme)
+                val shdw = customBackground.effectiveButtonShadow(surfaceTheme)
+                val effParams = JaasSurfaceParams(
+                    bgBlurPercent = customBackground.bgBlurPercent.coerceIn(0f, 1f),
+                    buttonOpacity = safeOpacity,
+                    buttonFrost = customBackground.buttonFrost.coerceIn(0f, 1f),
+                    buttonProjection = proj,
+                    buttonShadow = shdw,
+                )
+                val isFlatNow = effParams.isVisuallyFlat
+                val finalColors = baseExtended.copy(
+                    buttonSurface = baseExtended.buttonSurface.copy(alpha = safeOpacity),
+                    buttonFinish = if (isFlatNow) ThemeButtonFinish.PLAIN_FLAT else ThemeButtonFinish.GLASS_PROJECTION,
+                )
                 ResolvedRemotePalette(
                     extendedColors = finalColors,
                     colorScheme = finalColors.toMaterialColorScheme(dynamicScheme),
@@ -557,9 +629,10 @@ fun rememberResolvedRemotePalette(
                     gradientDirection = GradientDirection.VERTICAL,
                     customPhotoPath = null,
                     overlayScrimColor = Color.Transparent,
-                    buttonSurfaceOpacity = if (!isFlatTheme && stops.isNotEmpty()) customBackground.buttonGlassOpacity else 1f,
+                    buttonSurfaceOpacity = safeOpacity,
                     isDark = surfaceTheme.isDark,
-                    buttonFinish = surfaceTheme.buttonFinish,
+                    buttonFinish = finalColors.buttonFinish,
+                    surfaceParams = effParams,
                 )
             }
 
@@ -573,15 +646,29 @@ fun rememberResolvedRemotePalette(
                     buttonOpacity = customBackground.buttonGlassOpacity,
                     accent = baseExtended.accent,
                 )
+                val safeOpacity = customBackground.buttonGlassOpacity.coerceIn(
+                    CustomBackgroundConfig.MIN_BUTTON_OPACITY,
+                    CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+                )
+                val effParams = JaasSurfaceParams(
+                    bgBlurPercent = customBackground.bgBlurPercent.coerceIn(0f, 1f),
+                    buttonOpacity = safeOpacity,
+                    buttonFrost = customBackground.buttonFrost.coerceIn(0f, 1f),
+                    buttonProjection = customBackground.effectiveButtonProjection(surfaceTheme),
+                    buttonShadow = customBackground.effectiveButtonShadow(surfaceTheme),
+                )
+                val finishNow = if (effParams.isVisuallyFlat) ThemeButtonFinish.PLAIN_FLAT else ThemeButtonFinish.GLASS_PROJECTION
                 ResolvedRemotePalette(
-                    extendedColors = adjusted,
+                    extendedColors = adjusted.copy(buttonFinish = finishNow),
                     colorScheme = adjusted.toMaterialColorScheme(),
                     gradientStops = emptyList(),
                     gradientDirection = GradientDirection.VERTICAL,
                     customPhotoPath = null,
                     overlayScrimColor = Color.Transparent,
-                    buttonSurfaceOpacity = customBackground.buttonGlassOpacity,
+                    buttonSurfaceOpacity = safeOpacity,
                     isDark = dark,
+                    buttonFinish = finishNow,
+                    surfaceParams = effParams,
                 )
             }
 
@@ -596,46 +683,74 @@ fun rememberResolvedRemotePalette(
                     blue = (startC.blue + endC.blue) / 2f,
                     alpha = 1f,
                 )
+                val safeOpacity = customBackground.buttonGlassOpacity.coerceIn(
+                    CustomBackgroundConfig.MIN_BUTTON_OPACITY,
+                    CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+                )
                 val adjusted = buildContrastAdjustedColors(
                     base = baseExtended,
                     bg = midBg,
                     isDark = dark,
-                    buttonOpacity = customBackground.buttonGlassOpacity,
+                    buttonOpacity = safeOpacity,
                     accent = baseExtended.accent,
                 )
+                val effParams = JaasSurfaceParams(
+                    bgBlurPercent = customBackground.bgBlurPercent.coerceIn(0f, 1f),
+                    buttonOpacity = safeOpacity,
+                    buttonFrost = customBackground.buttonFrost.coerceIn(0f, 1f),
+                    buttonProjection = customBackground.effectiveButtonProjection(surfaceTheme),
+                    buttonShadow = customBackground.effectiveButtonShadow(surfaceTheme),
+                )
+                val finishNow = if (effParams.isVisuallyFlat) ThemeButtonFinish.PLAIN_FLAT else ThemeButtonFinish.GLASS_PROJECTION
                 val scrimTint = if (customBackground.overlayIsLight) Color.White else Color.Black
                 ResolvedRemotePalette(
-                    extendedColors = adjusted,
+                    extendedColors = adjusted.copy(buttonFinish = finishNow),
                     colorScheme = adjusted.toMaterialColorScheme(),
                     gradientStops = listOf(startC, endC),
                     gradientDirection = customBackground.gradientDirection,
                     customPhotoPath = null,
                     overlayScrimColor = scrimTint.copy(alpha = customBackground.overlayDim.coerceIn(0f, 0.75f)),
-                    buttonSurfaceOpacity = customBackground.buttonGlassOpacity,
+                    buttonSurfaceOpacity = safeOpacity,
                     isDark = dark,
+                    buttonFinish = finishNow,
+                    surfaceParams = effParams,
                 )
             }
 
             RemoteBackgroundMode.CUSTOM_PHOTO -> {
                 val dark = !customBackground.overlayIsLight
                 val fallbackBg = if (dark) Color(0xFF0A0D14) else Color(0xFFF4F7FB)
+                val safeOpacity = customBackground.buttonGlassOpacity.coerceIn(
+                    CustomBackgroundConfig.MIN_BUTTON_OPACITY,
+                    CustomBackgroundConfig.MAX_BUTTON_OPACITY,
+                )
                 val adjusted = buildContrastAdjustedColors(
                     base = baseExtended,
                     bg = fallbackBg,
                     isDark = dark,
-                    buttonOpacity = customBackground.buttonGlassOpacity,
+                    buttonOpacity = safeOpacity,
                     accent = baseExtended.accent,
                 )
+                val effParams = JaasSurfaceParams(
+                    bgBlurPercent = customBackground.bgBlurPercent.coerceIn(0f, 1f),
+                    buttonOpacity = safeOpacity,
+                    buttonFrost = customBackground.buttonFrost.coerceIn(0f, 1f),
+                    buttonProjection = customBackground.effectiveButtonProjection(surfaceTheme),
+                    buttonShadow = customBackground.effectiveButtonShadow(surfaceTheme),
+                )
+                val finishNow = if (effParams.isVisuallyFlat) ThemeButtonFinish.PLAIN_FLAT else ThemeButtonFinish.GLASS_PROJECTION
                 val scrimTint = if (customBackground.overlayIsLight) Color.White else Color.Black
                 ResolvedRemotePalette(
-                    extendedColors = adjusted,
+                    extendedColors = adjusted.copy(buttonFinish = finishNow),
                     colorScheme = adjusted.toMaterialColorScheme(),
                     gradientStops = emptyList(),
                     gradientDirection = GradientDirection.VERTICAL,
                     customPhotoPath = customBackground.photoPath,
                     overlayScrimColor = scrimTint.copy(alpha = customBackground.overlayDim.coerceIn(0f, 0.75f)),
-                    buttonSurfaceOpacity = customBackground.buttonGlassOpacity,
+                    buttonSurfaceOpacity = safeOpacity,
                     isDark = dark,
+                    buttonFinish = finishNow,
+                    surfaceParams = effParams,
                 )
             }
         }

@@ -122,7 +122,9 @@ import com.example.jaasremote.ui.screens.modes.MediaControlsPanel
 import com.example.jaasremote.ui.screens.modes.MouseStudioPanel
 import com.example.jaasremote.ui.screens.modes.NumberPadPanel
 import com.example.ui.theme.JaasTheme
+import com.example.ui.theme.LocalJaasButtonFinish
 import com.example.ui.theme.LocalJaasColors
+import com.example.ui.theme.LocalJaasSurfaceParams
 import com.example.ui.theme.ResolvedRemotePalette
 import com.example.ui.theme.rememberResolvedRemotePalette
 import dev.chrisbanes.haze.hazeSource
@@ -433,7 +435,11 @@ fun LiquidGlassRemoteScreen(
         }
     }
 
-    CompositionLocalProvider(LocalJaasColors provides palette.extendedColors) {
+    CompositionLocalProvider(
+        LocalJaasColors provides palette.extendedColors,
+        LocalJaasButtonFinish provides palette.buttonFinish,
+        LocalJaasSurfaceParams provides palette.surfaceParams,
+    ) {
     MaterialTheme(
         colorScheme = palette.colorScheme,
         typography = MaterialTheme.typography,
@@ -593,73 +599,76 @@ fun LiquidGlassRemoteScreen(
                         y = size.height * 0.18f + driftAmpPx * 0.5f * drift,
                     )
                     val glowFactor = (0.55f + 0.45f * resolvedGlow).coerceIn(0.45f, 1.15f)
+                    val bgBlur = customBackground.bgBlurPercent.coerceIn(0f, 1f)
+                    val orbSpread = 1f + bgBlur * 0.55f
+                    val orbSoften = 1f - bgBlur * 0.30f
                     if (isDark) {
-                        val glowAlphaA = (0.30f * glowFactor).coerceIn(0f, 0.48f)
-                        val glowAlphaB = (0.28f * glowFactor).coerceIn(0f, 0.46f)
-                        val glowAlphaC = (0.24f * glowFactor).coerceIn(0f, 0.42f)
+                        val glowAlphaA = (0.30f * glowFactor * orbSoften).coerceIn(0f, 0.48f)
+                        val glowAlphaB = (0.28f * glowFactor * orbSoften).coerceIn(0f, 0.46f)
+                        val glowAlphaC = (0.24f * glowFactor * orbSoften).coerceIn(0f, 0.42f)
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(resolvedAccent.copy(alpha = glowAlphaA), Color.Transparent),
                                 center = orbOneCenter,
-                                radius = size.minDimension * 0.78f,
+                                radius = size.minDimension * 0.78f * orbSpread,
                             ),
                             center = orbOneCenter,
-                            radius = size.minDimension * 0.78f,
+                            radius = size.minDimension * 0.78f * orbSpread,
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(glass.ambientB.copy(alpha = glowAlphaB), Color.Transparent),
                                 center = orbTwoCenter,
-                                radius = size.minDimension * 0.84f,
+                                radius = size.minDimension * 0.84f * orbSpread,
                             ),
                             center = orbTwoCenter,
-                            radius = size.minDimension * 0.84f,
+                            radius = size.minDimension * 0.84f * orbSpread,
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(glass.ambientC.copy(alpha = glowAlphaC), Color.Transparent),
                                 center = orbThreeCenter,
-                                radius = size.minDimension * 0.70f,
+                                radius = size.minDimension * 0.70f * orbSpread,
                             ),
                             center = orbThreeCenter,
-                            radius = size.minDimension * 0.70f,
+                            radius = size.minDimension * 0.70f * orbSpread,
                         )
                     } else {
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(lightPrimaryOrb.copy(alpha = 0.56f), Color.Transparent),
+                                colors = listOf(lightPrimaryOrb.copy(alpha = 0.56f * orbSoften), Color.Transparent),
                                 center = orbOneCenter,
-                                radius = size.minDimension * 0.78f,
+                                radius = size.minDimension * 0.78f * orbSpread,
                             ),
                             center = orbOneCenter,
-                            radius = size.minDimension * 0.78f,
+                            radius = size.minDimension * 0.78f * orbSpread,
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(lightSecondaryOrb.copy(alpha = 0.48f), Color.Transparent),
+                                colors = listOf(lightSecondaryOrb.copy(alpha = 0.48f * orbSoften), Color.Transparent),
                                 center = orbTwoCenter,
-                                radius = size.minDimension * 0.84f,
+                                radius = size.minDimension * 0.84f * orbSpread,
                             ),
                             center = orbTwoCenter,
-                            radius = size.minDimension * 0.84f,
+                            radius = size.minDimension * 0.84f * orbSpread,
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(lightPrimaryOrb.copy(alpha = 0.44f), Color.Transparent),
+                                colors = listOf(lightPrimaryOrb.copy(alpha = 0.44f * orbSoften), Color.Transparent),
                                 center = orbThreeCenter,
-                                radius = size.minDimension * 0.72f,
+                                radius = size.minDimension * 0.72f * orbSpread,
                             ),
                             center = orbThreeCenter,
-                            radius = size.minDimension * 0.72f,
+                            radius = size.minDimension * 0.72f * orbSpread,
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(lightWarmOrb.copy(alpha = 0.36f), Color.Transparent),
+                                colors = listOf(lightWarmOrb.copy(alpha = 0.36f * orbSoften), Color.Transparent),
                                 center = orbFourCenter,
-                                radius = size.minDimension * 0.58f,
+                                radius = size.minDimension * 0.58f * orbSpread,
                             ),
                             center = orbFourCenter,
-                            radius = size.minDimension * 0.58f,
+                            radius = size.minDimension * 0.58f * orbSpread,
                         )
                     }
                 }

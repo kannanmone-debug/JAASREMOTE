@@ -350,15 +350,19 @@ fun ExtendedDPadGeometry(
                     )
                     .then(if (isEditMode) Modifier.clickable(onClick = onSelectTile) else Modifier),
             ) {
-                val isPlainFlatTheme = JaasTheme.isPlainFlat
+                val proj = JaasTheme.surfaceParams.buttonProjection.coerceIn(0f, 1f)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val r = size.minDimension / 2f
-                    if (!isPlainFlatTheme) {
+                    if (proj > 0.02f) {
                         // Concave dished TV remote bevel rings
                         drawCircle(
                             brush = Brush.radialGradient(
-                                colors = listOf(Color.Black.copy(alpha = 0.28f), Color.Transparent, Color.White.copy(alpha = 0.14f)),
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.28f * proj),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.14f * proj),
+                                ),
                                 center = c,
                                 radius = r * 0.92f,
                             ),

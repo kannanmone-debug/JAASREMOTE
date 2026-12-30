@@ -4988,16 +4988,23 @@ private fun CircularDPadCore(
         ) {
             Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = "Right", tint = chevronTint, modifier = Modifier.size(arrowIconSize))
         }
-        val isPlainFlatTheme = JaasTheme.isPlainFlat
+        val sp = JaasTheme.surfaceParams
+        val proj = sp.buttonProjection.coerceIn(0f, 1f)
+        val shadowAmt = sp.buttonShadow.coerceIn(0f, 1f)
+        val frost = sp.buttonFrost.coerceIn(0f, 1f)
+        val opacity = sp.buttonOpacity.coerceIn(0.20f, 1.0f)
+        val isPlainFlatTheme = sp.isVisuallyFlat
         val okFlatFill = if (colors.isDark) {
             blendLightGlass(colors.buttonSurface, themeAccent, 0.22f)
         } else {
             blendLightGlass(colors.buttonSurface, colors.accent, 0.14f)
-        }
+        }.copy(alpha = opacity)
         val okFlatFg = if (colors.isDark) colors.textPrimary else {
             if (colors.accent.luminance() > 0.35f) lerp(colors.accent, Color(0xFF0F172A), 0.50f)
             else colors.accent
         }
+        val okShadowScale = (shadowAmt / 0.45f).coerceIn(0f, 2.0f)
+        val okElevDp = ((if (isLightGlass) 8f else 7f) * okShadowScale).coerceIn(0f, 18f).dp
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -5010,37 +5017,50 @@ private fun CircularDPadCore(
                             .background(okFlatFill)
                             .border(1.dp, colors.accent.copy(alpha = if (colors.isDark) 0.52f else 0.42f), CircleShape)
                         isLightGlass -> Modifier
-                            .shadow(9.dp, CircleShape, ambientColor = colors.accent.copy(alpha = 0.24f), spotColor = colors.shadow)
-                            .shadow(3.dp, CircleShape, ambientColor = Color(0x2A102620), spotColor = Color(0x2A102620))
+                            .then(
+                                if (shadowAmt > 0.01f) {
+                                    Modifier
+                                        .shadow(okElevDp, CircleShape, ambientColor = colors.accent.copy(alpha = 0.24f), spotColor = colors.shadow)
+                                        .shadow((okElevDp.value * 0.35f).dp, CircleShape, ambientColor = Color(0x2A102620), spotColor = Color(0x2A102620))
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        colors.buttonElevated.copy(alpha = 0.74f),
-                                        colors.okSurface.copy(alpha = 0.54f),
+                                        colors.buttonElevated.copy(alpha = (0.54f + 0.36f * frost) * opacity.coerceAtLeast(0.4f)),
+                                        colors.okSurface.copy(alpha = (0.38f + 0.32f * frost) * opacity.coerceAtLeast(0.4f)),
                                     ),
                                     center = Offset.Unspecified,
                                 ),
                             )
                             .border(
-                                1.35.dp,
+                                1.25.dp,
                                 Brush.linearGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.98f),
-                                        colors.accent.copy(alpha = 0.34f),
-                                        Color.White.copy(alpha = 0.76f),
+                                        lerp(colors.buttonBorder, Color.White, proj).copy(alpha = 0.45f + 0.53f * proj),
+                                        colors.accent.copy(alpha = 0.28f + 0.14f * proj),
+                                        lerp(colors.buttonBorder, Color.White, proj).copy(alpha = 0.42f + 0.34f * proj),
                                     ),
                                 ),
                                 CircleShape,
                             )
                         else -> Modifier
-                            .shadow(8.dp, CircleShape, ambientColor = themeAccent.copy(alpha = 0.30f), spotColor = Color(0x99000000))
+                            .then(
+                                if (shadowAmt > 0.01f) {
+                                    Modifier.shadow(okElevDp, CircleShape, ambientColor = themeAccent.copy(alpha = 0.30f), spotColor = Color(0x99000000))
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        themeAccent.copy(alpha = 0.32f),
-                                        themeAccent.copy(alpha = 0.16f),
+                                        themeAccent.copy(alpha = ((0.22f + 0.20f * frost) * opacity).coerceIn(0.10f, 0.72f)),
+                                        themeAccent.copy(alpha = ((0.12f + 0.14f * frost) * opacity).coerceIn(0.06f, 0.55f)),
                                     ),
                                 ),
                             )
@@ -5048,9 +5068,9 @@ private fun CircularDPadCore(
                                 1.25.dp,
                                 Brush.linearGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.72f),
-                                        themeAccent.copy(alpha = 0.55f),
-                                        Color.White.copy(alpha = 0.35f),
+                                        lerp(colors.buttonBorder, Color.White.copy(alpha = 0.72f), proj),
+                                        themeAccent.copy(alpha = 0.45f + 0.15f * proj),
+                                        lerp(colors.buttonBorder, Color.White.copy(alpha = 0.35f), proj),
                                     ),
                                 ),
                                 CircleShape,
@@ -5067,10 +5087,10 @@ private fun CircularDPadCore(
                 }
                 .testTag("dpad_center_ok"),
         ) {
-            if (isLightGlass && !isPlainFlatTheme) {
+            if (isLightGlass && proj > 0.02f) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawArc(
-                        color = Color.White.copy(alpha = 0.84f),
+                        color = Color.White.copy(alpha = 0.86f * proj),
                         startAngle = 210f,
                         sweepAngle = 120f,
                         useCenter = false,
