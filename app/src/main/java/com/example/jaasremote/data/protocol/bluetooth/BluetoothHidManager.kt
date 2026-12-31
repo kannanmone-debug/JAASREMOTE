@@ -108,9 +108,11 @@ class BluetoothHidManager private constructor(
     private var connectWatchdogJob: Job? = null
     @Volatile private var registerTargetHostForUi: String? = null
     @Volatile internal var lastRegisterStep: String = BluetoothHidDiagnostics.STEP_1_WAITING_PROXY
+    @Volatile private var lastRegisterFailureReason: BluetoothHidFailureReason? = null
 
     internal var registerTimeoutMs: Long = REGISTER_TIMEOUT_MS
     internal var connectTimeoutMs: Long = CONNECT_TIMEOUT_MS
+    internal var staleSlotResetDelayMs: Long = STALE_SLOT_RESET_DELAY_MS
 
     init {
         refreshCapability()
@@ -354,7 +356,28 @@ class BluetoothHidManager private constructor(
     /** Registers JAAS Remote with Android's BluetoothHidDevice profile without duplicating registrations. */
     suspend fun registerHidDevice(): Result<Unit> = registerHidDeviceInternal(targetHostForUi = null)
 
-    private suspend fun registerHidDeviceInternal(targetHostForUi: String?): Result<Unit> = lifecycleMutex.withLock {
+    /**
+     * Explicit user-initiated Retry after a registration rejection or Step 3 timeout.
+     * Clears a stale BT stack registration slot once (`unregisterApp()` -> 400ms settle -> single
+     * `openProxyAndRegister`) without looping.
+     */
+    suspend fun retryRegisterHidDevice(): Result<Unit> {
+        val snap = _state.value
+        val hadRegisterFailure = lastRegisterFailureReason == BluetoothHidFailureReason.REGISTER_APP_FAILED ||
+            snap.errorDetail?.contains("registerApp()") == true
+        val hadStep3Timeout = lastRegisterStep == BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE ||
+            snap.errorDetail?.contains(BluetoothHidDiagnostics.STEP_3_REGISTER_RETURNED_TRUE) == true
+        val clearStaleSlot = backend.hasOpenProxy() || hadRegisterFailure || hadStep3Timeout
+        return registerHidDeviceInternal(
+            targetHostForUi = null,
+            clearStaleSlotBeforeRegister = clearStaleSlot,
+        )
+    }
+
+    private suspend fun registerHidDeviceInternal(
+        targetHostForUi: String?,
+        clearStaleSlotBeforeRegister: Boolean = false,
+    ): Result<Unit> = lifecycleMutex.withLock {
         val snap = refreshCapability(resetOemCache = true)
         if (!snap.hasBluetoothHardware) {
             val detail = BluetoothHidDiagnostics.DETAIL_NO_ADAPTER
@@ -387,6 +410,7 @@ class BluetoothHidManager private constructor(
 
         registerTargetHostForUi = targetHostForUi
         lastRegisterStep = BluetoothHidDiagnostics.STEP_1_WAITING_PROXY
+        lastRegisterFailureReason = null
 
         val gen = sessionGen.incrementAndGet()
         activeGeneration = gen
@@ -404,9 +428,21 @@ class BluetoothHidManager private constructor(
             )
         }
 
+        if (clearStaleSlotBeforeRegister) {
+            logger.d(TAG, "Manual retry: clearing stale HID slot via unregisterApp() once before re-registering")
+            runCatching { backend.unregisterApp() }
+            if (staleSlotResetDelayMs > 0L) {
+                delay(staleSlotResetDelayMs)
+            }
+            if (activeGeneration != gen) {
+                return Result.failure(IllegalStateException("Registration cancelled"))
+            }
+        }
+
         val started = backend.openProxyAndRegister(this)
         if (!started) {
             val reason = backend.getLastFailureReason() ?: BluetoothHidFailureReason.PROXY_REFUSED
+            lastRegisterFailureReason = reason
             val statusMsg = backend.getLastFailureStatusMessage()
             val detail = backend.getLastFailureDetail()
                 ?: if (reason == BluetoothHidFailureReason.REGISTER_APP_FAILED) {
@@ -914,6 +950,7 @@ class BluetoothHidManager private constructor(
         errorDetail: String,
     ) {
         registerWatchdogJob?.cancel()
+        lastRegisterFailureReason = reason
         logger.w(
             TAG,
             "onRegistrationFailed reason=$reason detail=$errorDetail [${BluetoothHidDiagnostics.deviceInfo()}]",
@@ -1248,6 +1285,7 @@ class BluetoothHidManager private constructor(
         const val WAKE_PULSE_SETTLE_MS = 12L
         const val REGISTER_TIMEOUT_MS = 15_000L
         const val CONNECT_TIMEOUT_MS = 10_000L
+        const val STALE_SLOT_RESET_DELAY_MS = 400L
         val CONNECT_BACKOFF_DELAYS_MS = listOf(800L, 1_800L)
     }
 }

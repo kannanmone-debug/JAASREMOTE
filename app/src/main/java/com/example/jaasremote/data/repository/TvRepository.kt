@@ -137,6 +137,7 @@ class TvRepository @Inject constructor(
         bluetoothHidManager.onDiscoverableResult(granted)
     fun refreshBluetoothBondedHosts() = bluetoothHidManager.refreshBondedHosts()
     suspend fun registerBluetoothHid(): Result<Unit> = bluetoothHidManager.registerHidDevice()
+    suspend fun retryRegisterBluetoothHid(): Result<Unit> = bluetoothHidManager.retryRegisterHidDevice()
     suspend fun ensureBluetoothRegisteredAndConnect(address: String? = null): Result<Unit> =
         bluetoothHidManager.ensureRegisteredAndConnect(address)
     suspend fun unregisterBluetoothHid() = bluetoothHidManager.unregisterHidDevice()

@@ -460,6 +460,7 @@ fun BluetoothRemoteSettingsScreen(
                     requiredPermissions = viewModel.bluetoothRequiredPermissions(),
                     onRefreshCapability = viewModel::refreshBluetoothCapability,
                     onRegister = viewModel::registerBluetoothHid,
+                    onRetryRegister = viewModel::retryRegisterBluetoothHid,
                     onUnregister = viewModel::unregisterBluetoothHid,
                     onRequestDiscoverable = { viewModel.buildBluetoothDiscoverableIntent(120) },
                     onDiscoverableResult = viewModel::onBluetoothDiscoverableResult,

@@ -75,6 +75,7 @@ fun BluetoothRemoteSettingsSection(
     requiredPermissions: Array<String>,
     onRefreshCapability: () -> Unit,
     onRegister: () -> Unit,
+    onRetryRegister: () -> Unit = onRegister,
     onUnregister: () -> Unit,
     onRequestDiscoverable: () -> Intent,
     onDiscoverableResult: (Boolean) -> Unit,
@@ -291,7 +292,7 @@ fun BluetoothRemoteSettingsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
-                        onClick = onRegister,
+                        onClick = onRetryRegister,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
                             contentColor = Color.White,

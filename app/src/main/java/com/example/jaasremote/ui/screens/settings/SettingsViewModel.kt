@@ -140,6 +140,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun retryRegisterBluetoothHid() {
+        viewModelScope.launch {
+            val res = repository.retryRegisterBluetoothHid()
+            if (res.isFailure) {
+                _statusNote.value = res.exceptionOrNull()?.message
+            }
+        }
+    }
+
     fun unregisterBluetoothHid() {
         viewModelScope.launch {
             repository.unregisterBluetoothHid()
